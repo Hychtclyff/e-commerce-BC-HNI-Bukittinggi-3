@@ -5,11 +5,28 @@ import { useLocale } from "next-intl";
 import { Link } from "@/lib/i18n/navigation";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { ArrowRight } from "lucide-react";
+import { storeApi } from "@/modules/store/api/store.api";
 
 export function HeroSection() {
   const locale = useLocale();
   const isEn = locale === "en";
   const [activeSlide, setActiveSlide] = useState(0);
+  const [dbAssets, setDbAssets] = useState<any[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    storeApi
+      .getPublicLandingAssets("home_hero")
+      .then((rows) => {
+        if (mounted && Array.isArray(rows) && rows.length > 0) {
+          setDbAssets(rows);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const slides = isEn
     ? [
@@ -90,23 +107,30 @@ export function HeroSection() {
     return () => clearInterval(timer);
   }, [slides.length]);
 
-  const current = slides[activeSlide] || slides[0];
+  const current = slides[activeSlide % slides.length] || slides[0];
+  const activeDbAsset = dbAssets.length > 0 ? dbAssets[activeSlide % dbAssets.length] : null;
+  const desktopBg = activeDbAsset?.desktopUrl || "/images/bc3-storefront.jpg";
+  const mobileBg = activeDbAsset?.mobileUrl || desktopBg;
+  const heroAlt = activeDbAsset?.altText || "Business Center HNI 3 Bukittinggi";
 
   return (
     <section
       id="hero"
       className="relative w-screen left-1/2 -translate-x-1/2 -mt-6 overflow-hidden min-h-[540px] sm:min-h-[620px] lg:min-h-[680px] flex flex-col justify-between text-white"
     >
-      {/* Full-bleed background photo with subtle 10% bottom feather */}
-      <img
-        src="/images/bc3-storefront.jpg"
-        alt="Business Center HNI 3 Bukittinggi"
-        style={{
-          maskImage: "linear-gradient(to bottom, black 90%, transparent 100%)",
-          WebkitMaskImage: "linear-gradient(to bottom, black 90%, transparent 100%)",
-        }}
-        className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-1000 scale-[1.02]"
-      />
+      {/* Full-bleed responsive background photo (landscape desktop / portrait mobile from DB) */}
+      <picture>
+        <source media="(max-width: 767px)" srcSet={mobileBg} />
+        <img
+          src={desktopBg}
+          alt={heroAlt}
+          style={{
+            maskImage: "linear-gradient(to bottom, black 90%, transparent 100%)",
+            WebkitMaskImage: "linear-gradient(to bottom, black 90%, transparent 100%)",
+          }}
+          className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-1000 scale-[1.02]"
+        />
+      </picture>
 
       {/* Editorial dark scrim matching photo feather */}
       <div

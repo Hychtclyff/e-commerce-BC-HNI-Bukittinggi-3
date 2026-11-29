@@ -113,7 +113,10 @@ function buildPromptForBug(bug: DevBugNote): string {
 }
 
 export function DevBugTrackerDock() {
-  if (process.env.NODE_ENV !== "development") return null;
+  const qaEnabled =
+    process.env.NODE_ENV === "development" ||
+    process.env.NEXT_PUBLIC_ENABLE_DEV_QA === "true";
+  if (!qaEnabled) return null;
 
   const user = useAuthStore((s) => s.user);
   const [isOpen, setIsOpen] = useState(false);

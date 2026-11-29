@@ -1,4 +1,5 @@
 import { pool } from '@/prisma/db';
+import { signEsignVerifyToken } from '@/utils/esignToken';
 import { AppError } from '../../utils/AppError';
 import { exec } from 'child_process';
 import { promisify } from 'util';
@@ -70,6 +71,7 @@ export const storeService = {
         o."userId",
         COALESCE(o."recipientName", u."fullName", 'Pelanggan HNI') as "recipientName",
         COALESCE(o."recipientPhone", u."phoneNumber", '08123456789') as "recipientPhone",
+        u."userType" as "userType",
         o."orderStatus",
         o."paymentStatus",
         o."paymentMethod",
@@ -116,37 +118,70 @@ export const storeService = {
       FROM orders.orders o
       LEFT JOIN core_auth.users u ON u.id = o."userId"
       LEFT JOIN orders.order_items oi ON oi."orderId" = o.id
-      GROUP BY o.id, u."fullName", u."phoneNumber"
+      GROUP BY o.id, u."fullName", u."phoneNumber", u."userType"
       ORDER BY o."createdAt" DESC
     `);
 
-    return res.rows.map((row) => ({
-      id: row.id,
-      slug: row.slug || String(row.orderNumber || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
-      orderNumber: row.orderNumber,
-      userId: row.userId,
-      customerName: row.recipientName,
-      customerPhone: row.recipientPhone,
-      shippingAddress: row.shippingAddressText || 'Pickup di Outlet BC HNI 3 Bukittinggi',
-      fulfillmentType: (row.shippingType === 'PICKUP' ? 'PICKUP' : 'DELIVERY') as 'PICKUP' | 'DELIVERY',
-      status: row.orderStatus,
-      paymentStatus: row.paymentStatus,
-      paymentMethod: row.paymentMethod,
-      totalAmount: Number(row.totalAmount),
-      subtotal: Number(row.subtotal),
-      shippingFee: Number(row.shippingCost),
-      discount: Number(row.discountAmount),
-      totalPoints: Number(row.totalTpPoints),
-      courier: row.shippingCourier,
-      trackingNumber: row.trackingNumber,
-      notes: row.notes,
-      rejectionReason: row.rejectionReason,
-      actedByUserId: row.acted_by_user_id || null,
-      actedByName: row.acted_by_name || null,
-      actedBySignatureCode: row.acted_by_signature_code || null,
-      createdAt: row.createdAt,
-      items: row.items,
-    }));
+    return res.rows.map((row) => {
+      let cleanNotes: string | null = row.notes || null;
+      if (cleanNotes && cleanNotes.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(cleanNotes);
+          cleanNotes = typeof parsed?.userNotes === 'string' && parsed.userNotes.trim()
+            ? parsed.userNotes.trim()
+            : null;
+        } catch {
+          // keep original if not valid JSON
+        }
+      }
+
+      return {
+        id: row.id,
+        slug: row.slug || String(row.orderNumber || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
+        orderNumber: row.orderNumber,
+        userId: row.userId,
+        customerName: row.recipientName,
+        customerPhone: row.recipientPhone,
+        customerType: String(row.userType || 'KONSUMEN').toUpperCase(),
+        shippingAddress: row.shippingAddressText || (row.shippingType === 'PICKUP' ? 'Pickup di Outlet BC HNI 3 Bukittinggi' : ''),
+        fulfillmentType: (row.shippingType === 'PICKUP' ? 'PICKUP' : 'DELIVERY') as 'PICKUP' | 'DELIVERY',
+        status: row.orderStatus,
+        paymentStatus: row.paymentStatus,
+        paymentMethod: row.paymentMethod,
+        totalAmount: Number(row.totalAmount || 0),
+        subtotal: Number(row.subtotal || 0),
+        shippingFee: Number(row.shippingCost || 0),
+        discount: Number(row.discountAmount || 0),
+        totalPoints: Number(row.totalTpPoints || 0),
+        courier: row.shippingCourier,
+        trackingNumber: row.trackingNumber,
+        notes: cleanNotes,
+        rejectionReason: row.rejectionReason,
+        cancellationReason: row.cancellationReason || null,
+        refundBankName: row.refundBankName || null,
+        refundAccountNumber: row.refundAccountNumber || null,
+        refundAccountName: row.refundAccountName || null,
+        refundProofUrl: row.refundProofUrl || null,
+        refundConfirmedByUser: Boolean(row.refundConfirmedByUser),
+        refundConfirmedAt: row.refundConfirmedAt || null,
+        cashReceived: row.cashReceived != null ? Number(row.cashReceived) : null,
+        printStatus: row.printStatus || 'NOT_PRINTED',
+        printedAt: row.printedAt || null,
+        actedByUserId: row.acted_by_user_id || null,
+        actedByName: row.acted_by_name || null,
+        actedBySignatureCode: row.acted_by_signature_code || null,
+        esignVerifyToken: row.acted_by_signature_code
+          ? signEsignVerifyToken({
+              orderId: row.id,
+              orderNumber: row.orderNumber,
+              sigCode: row.acted_by_signature_code,
+              signerName: row.acted_by_name || undefined,
+            })
+          : null,
+        createdAt: row.createdAt,
+        items: row.items,
+      };
+    });
   },
 
   async requireEmployeeSignature(actor?: { userId?: string; fullName?: string }, lang: SupportedLanguage = 'id') {
@@ -303,6 +338,15 @@ export const storeService = {
        WHERE id = $1`,
       [orderId]
     );
+
+    paymentEvents.emitOrderUpdated({
+      orderId,
+      slug: order.slug,
+      orderNumber,
+      paymentStatus: order.paymentStatus,
+      orderStatus: 'DELIVERED',
+      updatedAt: new Date().toISOString(),
+    });
 
     if (userId) {
       await notificationsService.createNotification({
@@ -2112,6 +2156,10 @@ export const storeService = {
       signerRole: r.signer_role,
       verificationCode: r.verification_code,
       payloadHash: r.payload_hash,
+      verifyToken: signEsignVerifyToken({
+        sigCode: r.verification_code,
+        signerName: r.signer_name,
+      }),
       signatureImage: r.signature_image || null,
       status: r.status,
       createdAt: r.created_at,
@@ -2149,6 +2197,10 @@ export const storeService = {
       signerRole: r.signer_role,
       verificationCode: r.verification_code,
       payloadHash: r.payload_hash,
+      verifyToken: signEsignVerifyToken({
+        sigCode: r.verification_code,
+        signerName: r.signer_name,
+      }),
       signatureImage: r.signature_image || null,
       status: r.status,
       createdAt: r.created_at,
@@ -3657,7 +3709,7 @@ export const storeService = {
     const metricsRes = await pool.query(
       `SELECT 
         COUNT(id)::int as "totalOrders",
-        COALESCE(SUM(CASE WHEN "orderStatus" IN ('COMPLETED', 'DELIVERED') THEN 1 ELSE 0 END), 0)::int as "completedOrders",
+        COALESCE(SUM(CASE WHEN "orderStatus" = 'COMPLETED' THEN 1 ELSE 0 END), 0)::int as "completedOrders",
         COALESCE(SUM("totalAmount"), 0)::float as "totalSpent",
         COALESCE(SUM("totalTpPoints"), 0)::int as "totalPoints"
        FROM orders.orders 

@@ -1,5 +1,6 @@
 import { db, pool } from "@/prisma/db";
 import { AppError } from "@/utils/AppError";
+import { verifyEsignVerifyToken } from "@/utils/esignToken";
 import { SupportedLanguage, t } from "@/i18n";
 import {
   CheckoutItem,
@@ -253,7 +254,11 @@ export const checkoutService = {
           shippingCost,
           lang,
           userId,
-          { items: voucherContextItems },
+          {
+            paymentMethod: payload.paymentMethod,
+            shippingType: payload.shippingType,
+            items: voucherContextItems,
+          },
         );
         discountAmount = voucherResult.discountAmount;
       }
@@ -393,6 +398,7 @@ export const checkoutService = {
           userId,
           {
             paymentMethod: payload.paymentMethod,
+            shippingType: payload.shippingType,
             items: voucherContextItems,
           },
         );
@@ -1279,5 +1285,153 @@ export const checkoutService = {
         500,
       );
     }
+  },
+
+  async verifyEsignature(token: string, lang: SupportedLanguage = "id") {
+    const decoded = verifyEsignVerifyToken(String(token || "").trim());
+    if (!decoded) {
+      throw new AppError(
+        lang === "en"
+          ? "Invalid or tampered e-signature verification token. Please scan an official QR code."
+          : "Token verifikasi e-signature tidak valid atau bukan berasal dari scan barcode resmi.",
+        403,
+      );
+    }
+
+    if (decoded.orderId) {
+      const orderRes = await pool.query(
+        `SELECT o.id, o."orderNumber", o."orderStatus", o."paymentStatus", o."paymentMethod",
+                o."shippingType", o."shippingCourier", o."trackingNumber", o."shippingAddressText",
+                o."recipientName", o."totalAmount", o.subtotal, o."shippingCost", o."discountAmount",
+                o."totalTpPoints", o."createdAt", o."updatedAt",
+                o.acted_by_user_id, o.acted_by_name, o.acted_by_signature_code
+         FROM orders.orders o
+         WHERE o.id = $1
+         LIMIT 1`,
+        [decoded.orderId],
+      );
+      const order = orderRes.rows[0];
+      if (!order) {
+        throw new AppError(
+          lang === "en" ? "Order not found." : "Pesanan tidak ditemukan.",
+          404,
+        );
+      }
+      if (
+        order.acted_by_signature_code &&
+        order.acted_by_signature_code !== decoded.sigCode
+      ) {
+        throw new AppError(
+          lang === "en"
+            ? "E-signature code mismatch."
+            : "Kode e-signature tidak cocok dengan catatan pesanan.",
+          403,
+        );
+      }
+
+      const itemsRes = await pool.query(
+        `SELECT id, "productName", sku, qty, "unitPrice", "totalPrice", "tpPoints"
+         FROM orders.order_items
+         WHERE "orderId" = $1`,
+        [order.id],
+      );
+
+      const sigRes = await pool.query(
+        `SELECT id, title, signer_name, signer_role, verification_code, payload_hash, status, created_at
+         FROM store.esignatures
+         WHERE verification_code = $1
+         LIMIT 1`,
+        [decoded.sigCode],
+      );
+      const esig = sigRes.rows[0] || null;
+
+      return {
+        verified: true,
+        type: "ORDER_ESIGN" as const,
+        order: {
+          id: order.id,
+          orderNumber: order.orderNumber,
+          orderStatus: order.orderStatus,
+          paymentStatus: order.paymentStatus,
+          paymentMethod: order.paymentMethod,
+          shippingType: order.shippingType,
+          shippingCourier: order.shippingCourier,
+          trackingNumber: order.trackingNumber,
+          shippingAddressText: order.shippingAddressText,
+          recipientName: order.recipientName,
+          subtotal: Number(order.subtotal || 0),
+          shippingCost: Number(order.shippingCost || 0),
+          discountAmount: Number(order.discountAmount || 0),
+          totalAmount: Number(order.totalAmount || 0),
+          totalTpPoints: Number(order.totalTpPoints || 0),
+          createdAt: order.createdAt,
+          updatedAt: order.updatedAt,
+          items: itemsRes.rows.map((it) => ({
+            id: it.id,
+            productName: it.productName,
+            sku: it.sku,
+            qty: Number(it.qty || 1),
+            unitPrice: Number(it.unitPrice || 0),
+            totalPrice: Number(it.totalPrice || 0),
+            tpPoints: Number(it.tpPoints || 0),
+          })),
+        },
+        approver: {
+          name: order.acted_by_name || esig?.signer_name || decoded.signerName || "Petugas Resmi Toko",
+          role: esig?.signer_role || "STAFF",
+          signatureCode: order.acted_by_signature_code || decoded.sigCode,
+          signatureTitle: esig?.title || "Pengesahan Pesanan Digital",
+          payloadHash: esig?.payload_hash || null,
+          signatureStatus: esig?.status || "ACTIVE",
+          approvedAt: order.updatedAt || order.createdAt,
+        },
+      };
+    }
+
+    const sigRes = await pool.query(
+      `SELECT id, title, signer_name, signer_role, verification_code, payload_hash, status, created_at
+       FROM store.esignatures
+       WHERE verification_code = $1
+       LIMIT 1`,
+      [decoded.sigCode],
+    );
+    const esig = sigRes.rows[0];
+    if (!esig) {
+      throw new AppError(
+        lang === "en" ? "E-signature record not found." : "Data e-signature tidak ditemukan.",
+        404,
+      );
+    }
+
+    const recentOrdersRes = await pool.query(
+      `SELECT id, "orderNumber", "recipientName", "orderStatus", "totalAmount", "updatedAt"
+       FROM orders.orders
+       WHERE acted_by_signature_code = $1
+       ORDER BY "updatedAt" DESC
+       LIMIT 10`,
+      [decoded.sigCode],
+    );
+
+    return {
+      verified: true,
+      type: "STAFF_ESIGN" as const,
+      approver: {
+        name: esig.signer_name,
+        role: esig.signer_role,
+        signatureCode: esig.verification_code,
+        signatureTitle: esig.title,
+        payloadHash: esig.payload_hash,
+        signatureStatus: esig.status,
+        approvedAt: esig.created_at,
+      },
+      recentOrders: recentOrdersRes.rows.map((r) => ({
+        id: r.id,
+        orderNumber: r.orderNumber,
+        recipientName: r.recipientName,
+        orderStatus: r.orderStatus,
+        totalAmount: Number(r.totalAmount || 0),
+        updatedAt: r.updatedAt,
+      })),
+    };
   },
 };

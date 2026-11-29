@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Kbd, TextField, InputGroup } from "@heroui/react";
 import clsx from "clsx";
 import { useTranslations } from "next-intl";
@@ -55,6 +56,7 @@ const ICON_NAV_ITEMS = [
 
 export const Navbar = () => {
     const router = useRouter();
+    const queryClient = useQueryClient();
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isProfileOpen, setIsProfileOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
@@ -340,9 +342,14 @@ export const Navbar = () => {
 
                                         <button
                                             type="button"
-                                            onClick={() => {
+                                            onClick={async () => {
                                                 setIsProfileOpen(false);
+                                                await queryClient.cancelQueries();
                                                 authService.logout();
+                                                queryClient.clear();
+                                                if (pathname?.startsWith("/profile") || pathname?.startsWith("/store")) {
+                                                    router.replace("/login");
+                                                }
                                             }}
                                             className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-status-danger hover:bg-status-danger/10 transition-colors font-semibold cursor-pointer"
                                         >
@@ -499,9 +506,14 @@ export const Navbar = () => {
                                 </Link>
                                 <button
                                     type="button"
-                                    onClick={() => {
+                                    onClick={async () => {
                                         setIsMenuOpen(false);
+                                        await queryClient.cancelQueries();
                                         authService.logout();
+                                        queryClient.clear();
+                                        if (pathname?.startsWith("/profile") || pathname?.startsWith("/store")) {
+                                            router.replace("/login");
+                                        }
                                     }}
                                     className="flex-1 text-center text-xs font-semibold bg-status-danger/10 hover:bg-status-danger/20 text-status-danger py-2.5 rounded-full transition-all"
                                 >

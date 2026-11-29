@@ -298,6 +298,18 @@ export const storeApi = {
           const status = (o.status || "PENDING") as StoreOrderStatus;
           const createdAt = o.createdAt || new Date().toISOString();
 
+          let cleanNotes: string | null = typeof o.notes === "string" ? o.notes : null;
+          if (cleanNotes && cleanNotes.trim().startsWith("{")) {
+            try {
+              const parsed = JSON.parse(cleanNotes);
+              cleanNotes = typeof parsed?.userNotes === "string" && parsed.userNotes.trim()
+                ? parsed.userNotes.trim()
+                : null;
+            } catch {
+              // keep original
+            }
+          }
+
           return {
             id: String(o.id),
             orderNumber: String(o.orderNumber || ""),
@@ -305,6 +317,10 @@ export const storeApi = {
             customerPhone: o.customerPhone || undefined,
             customerType: (o.customerType || "KONSUMEN") as any,
             totalAmount: Number(o.totalAmount || 0),
+            subtotal: o.subtotal != null ? Number(o.subtotal) : undefined,
+            shippingFee: o.shippingFee != null ? Number(o.shippingFee) : undefined,
+            discount: o.discount != null ? Number(o.discount) : undefined,
+            cashReceived: o.cashReceived != null ? Number(o.cashReceived) : null,
             totalPoints: Number(o.totalPoints || 0),
             status,
             paymentMethod: String(o.paymentMethod || "CASH"),
@@ -314,11 +330,21 @@ export const storeApi = {
             shippingAddress: o.shippingAddress || undefined,
             trackingNumber: o.trackingNumber || null,
             courierName: o.courierName || o.courier || null,
-            notes: typeof o.notes === "string" ? o.notes : null,
+            notes: cleanNotes,
             rejectionReason: o.rejectionReason || null,
+            cancellationReason: o.cancellationReason || null,
+            refundBankName: o.refundBankName || null,
+            refundAccountNumber: o.refundAccountNumber || null,
+            refundAccountName: o.refundAccountName || null,
+            refundProofUrl: o.refundProofUrl || null,
+            refundConfirmedByUser: Boolean(o.refundConfirmedByUser),
+            refundConfirmedAt: o.refundConfirmedAt || null,
+            printStatus: (o.printStatus || "NOT_PRINTED") as any,
+            printedAt: o.printedAt || null,
             actedByUserId: o.actedByUserId || null,
             actedByName: o.actedByName || null,
             actedBySignatureCode: o.actedBySignatureCode || null,
+            esignVerifyToken: o.esignVerifyToken || null,
             createdAt,
             items,
             timeline: Array.isArray(o.timeline)
@@ -1140,6 +1166,7 @@ export const storeApi = {
             timestamp: s.createdAt || s.timestamp || new Date().toISOString(),
             signatureData: s.payloadHash || s.signatureData || `SHA256:${s.verificationCode || s.id}`,
             verificationCode: String(s.verificationCode || ""),
+            verifyToken: s.verifyToken ? String(s.verifyToken) : undefined,
             status: s.status === "REVOKED" ? "REVOKED" : "ACTIVE",
             notes: s.notes || s.title || undefined,
           };
@@ -2167,6 +2194,33 @@ export const storeApi = {
 
   async assignUserRole(userId: string, roleName: string): Promise<any> {
     const res = await apiClient.put(`/store/rbac/users/${userId}/role`, { roleName });
+    return res.data?.data ?? res.data;
+  },
+
+  // ─── Manajemen Asset Landing Page (Hero & Banner) ───────────
+  async getPublicLandingAssets(pageKey?: string): Promise<any[]> {
+    const res = await apiClient.get("/store/public/landing-assets", {
+      params: pageKey ? { pageKey } : undefined,
+      skipAuthRedirect: true,
+      skipGlobalToast: true,
+    } as any);
+    return res.data?.data ?? [];
+  },
+
+  async getLandingAssets(pageKey?: string): Promise<any[]> {
+    const res = await apiClient.get("/store/landing-assets", {
+      params: pageKey ? { pageKey } : undefined,
+    });
+    return res.data?.data ?? [];
+  },
+
+  async saveLandingAsset(payload: any): Promise<any> {
+    const res = await apiClient.post("/store/landing-assets", payload);
+    return res.data?.data ?? res.data;
+  },
+
+  async deleteLandingAsset(id: string): Promise<any> {
+    const res = await apiClient.delete(`/store/landing-assets/${id}`);
     return res.data?.data ?? res.data;
   },
 };

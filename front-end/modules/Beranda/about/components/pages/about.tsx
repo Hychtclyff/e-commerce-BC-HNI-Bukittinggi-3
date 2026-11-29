@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useLocale } from "next-intl";
 import { apiClient } from "@/lib/axios/client";
 import { MapPin, Clock, Phone, Mail } from "lucide-react";
+import { LandingAssetPicture } from "@/components/molecules/PageHeroBackground";
 
 interface ContactInfo {
   storeName: string;
@@ -42,8 +43,9 @@ export default function About() {
     <div className="flex flex-col gap-0 pb-0">
       {/* 1. Full-Bleed Editorial Hero */}
       <section className="relative w-screen left-1/2 -translate-x-1/2 -mt-6 overflow-hidden min-h-[380px] sm:min-h-[440px] flex flex-col justify-between text-white">
-        <img
-          src="/images/bc3-storefront.jpg"
+        <LandingAssetPicture
+          pageKey="about_hero"
+          fallbackSrc="/images/bc3-storefront.jpg"
           alt={contact.storeName}
           style={{
             maskImage: "linear-gradient(to bottom, black 90%, transparent 100%)",
@@ -157,8 +159,9 @@ export default function About() {
 
           <div className="lg:col-span-6">
             <div className="relative overflow-hidden rounded-xl border border-border-subtle aspect-[4/3]">
-              <img
-                src="/images/bc3-storefront.jpg"
+              <LandingAssetPicture
+                pageKey="about_outlet"
+                fallbackSrc="/images/bc3-storefront.jpg"
                 alt={contact.storeName}
                 className="w-full h-full object-cover"
               />

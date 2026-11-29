@@ -22,8 +22,15 @@ function pushEntry(entry: DevTelemetryEntry) {
   }
 }
 
+export function isDevQaEnabled(): boolean {
+  return (
+    process.env.NODE_ENV === "development" ||
+    process.env.NEXT_PUBLIC_ENABLE_DEV_QA === "true"
+  );
+}
+
 export function recordApiTelemetry(entry: Omit<DevTelemetryEntry, "type" | "timestamp">) {
-  if (process.env.NODE_ENV !== "development") return;
+  if (!isDevQaEnabled()) return;
   if (entry.url && entry.url.includes("/dev-qa")) return;
   pushEntry({
     type: "API_ERROR",
@@ -33,7 +40,7 @@ export function recordApiTelemetry(entry: Omit<DevTelemetryEntry, "type" | "time
 }
 
 export function initDevTelemetryCapture() {
-  if (typeof window === "undefined" || process.env.NODE_ENV !== "development" || initialized) {
+  if (typeof window === "undefined" || !isDevQaEnabled() || initialized) {
     return;
   }
   initialized = true;
@@ -249,7 +256,7 @@ function attachDomRecorderListeners() {
 }
 
 export function startPlaywrightRecording() {
-  if (typeof window === "undefined" || process.env.NODE_ENV !== "development") return;
+  if (typeof window === "undefined" || !isDevQaEnabled()) return;
   attachDomRecorderListeners();
   isRecording = true;
   recordingStartUrl = window.location.pathname + window.location.search;
@@ -273,7 +280,7 @@ export function stopPlaywrightRecording() {
 }
 
 export function recordPlaywrightApiHit(hit: Omit<RecordedApiHit, "timestamp">) {
-  if (!isRecording || process.env.NODE_ENV !== "development") return;
+  if (!isRecording || !isDevQaEnabled()) return;
   if (hit.url.includes("/dev-qa")) return;
   recordedApiHits.push({
     ...hit,

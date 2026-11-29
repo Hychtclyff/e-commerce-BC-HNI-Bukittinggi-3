@@ -7,6 +7,10 @@ import { ReceiptTemplate } from "../templates/ReceiptTemplate";
 import { StoreOrder } from "../../../types/store.types";
 import { Download, Printer } from "lucide-react";
 import { showToast } from "@/utils/toast";
+import {
+  downloadReceiptElementPdf,
+  printReceiptElementInIframe,
+} from "../../../utils/receiptPdfPrint";
 
 interface ReceiptPrintModalProps {
   isOpen: boolean;
@@ -29,45 +33,15 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
   const handlePrint = () => {
     const node = receiptRef.current;
     if (!node) {
-      window.print();
+      showToast.error("Gagal Cetak", "Template resi belum siap.");
       return;
     }
 
-    const printWin = window.open("", "_blank", "width=460,height=720");
-    if (!printWin) {
-      window.print();
+    const ok = printReceiptElementInIframe(node, order.orderNumber);
+    if (!ok) {
+      showToast.error("Gagal Cetak", "Tidak dapat menyiapkan frame cetak resi.");
       return;
     }
-
-    const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
-      .map((el) => el.outerHTML)
-      .join("\n");
-
-    printWin.document.open();
-    printWin.document.write(`<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>Resi ${order.orderNumber}</title>
-  ${styles}
-  <style>
-    @page { size: auto; margin: 6mm; }
-    body { background: #ffffff !important; margin: 0; padding: 12px; display: flex; justify-content: center; }
-  </style>
-</head>
-<body>
-  ${node.innerHTML}
-  <script>
-    window.onload = function() {
-      setTimeout(function() {
-        window.focus();
-        window.print();
-      }, 250);
-    };
-  </script>
-</body>
-</html>`);
-    printWin.document.close();
     onPrinted?.(order.id);
   };
 
@@ -76,29 +50,11 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
     if (!node) return;
     setIsDownloadingPdf(true);
     try {
-      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-        import("html2canvas"),
-        import("jspdf"),
-      ]);
-      const canvas = await html2canvas(node, {
-        scale: 2,
-        backgroundColor: "#ffffff",
-        useCORS: true,
-      });
-      const imgData = canvas.toDataURL("image/png");
-      const pdfWidth = 80;
-      const pdfHeight = Math.max(120, Math.round((canvas.height * pdfWidth) / canvas.width));
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: [pdfWidth, pdfHeight],
-      });
-      pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight);
-      pdf.save(`resi-${order.orderNumber}.pdf`);
+      await downloadReceiptElementPdf(node, order.orderNumber);
       onPrinted?.(order.id);
       showToast.success("PDF Berhasil Diunduh", `File resi-${order.orderNumber}.pdf siap digunakan.`);
     } catch (err: any) {
-      showToast.error("Gagal Unduh PDF", err?.message || "Gunakan tombol Cetak Sekarang -> Save as PDF.");
+      showToast.error("Gagal Unduh PDF", err?.message || "Gunakan tombol Cetak Template -> Save as PDF.");
     } finally {
       setIsDownloadingPdf(false);
     }

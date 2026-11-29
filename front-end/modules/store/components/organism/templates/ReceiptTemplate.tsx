@@ -7,6 +7,7 @@ import { formatCurrency, formatDate } from "@/utils/formatters";
 import { QRCodeSVG } from "qrcode.react";
 import { ShieldCheck, CheckCircle2, User, Award, Phone } from "lucide-react";
 import { useAuthStore } from "@/modules/auth/services/auth.store";
+import { getSiteUrl } from "@/lib/api/baseUrl";
 
 export interface IReceiptTemplateProps {
   order: StoreOrder;
@@ -166,7 +167,11 @@ export const ReceiptTemplate: React.FC<IReceiptTemplateProps> = ({
 
         <div className="flex items-center justify-center py-1">
           <QRCodeSVG
-            value={`TIJARAH-AUTH:${order.orderNumber}|${activeCashier}|${verificationHash}`}
+            value={
+              order.esignVerifyToken
+                ? `${getSiteUrl()}/id/verify-signature?token=${encodeURIComponent(order.esignVerifyToken)}`
+                : `TIJARAH-AUTH:${order.orderNumber}|${activeCashier}|${verificationHash}`
+            }
             size={76}
             level="M"
           />

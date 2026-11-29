@@ -15,6 +15,7 @@ export const calculateCheckoutBodySchema = z.object({
     addressId: z.string().optional(),
     shippingCourier: z.string().optional(),
     shippingCost: z.number().min(0).optional().default(0),
+    paymentMethod: z.string().optional(),
     voucherCode: z.string().optional(),
     items: z.array(checkoutItemSchema).min(1, "Checkout items cannot be empty"),
 });

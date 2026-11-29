@@ -8,6 +8,7 @@ import { useAuthStore } from "@/modules/auth/services/auth.store";
 export function useKasbonCredit(initialAccount?: B2BCreditProfileData | null) {
   const queryClient = useQueryClient();
   const authUser = useAuthStore((state) => state.user);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const userId = authUser?.id;
 
   // ── 1. Fetch Akun Kasbon B2B ──────────────────────────────────────────────
@@ -19,6 +20,7 @@ export function useKasbonCredit(initialAccount?: B2BCreditProfileData | null) {
     refetch: refetchAccount,
   } = useQuery<B2BCreditProfileData, Error>({
     queryKey: ["credit-account", userId],
+    enabled: Boolean(userId && isAuthenticated),
     queryFn: async () => {
       try {
         return await profileApi.getCreditAccount(userId);
@@ -81,6 +83,7 @@ export function useKasbonCredit(initialAccount?: B2BCreditProfileData | null) {
     refetch: refetchLedger,
   } = useQuery<CreditLedgerEntry[], Error>({
     queryKey: ["credit-ledger", userId],
+    enabled: Boolean(userId && isAuthenticated),
     queryFn: async () => {
       try {
         return await profileApi.getCreditLedger(userId);

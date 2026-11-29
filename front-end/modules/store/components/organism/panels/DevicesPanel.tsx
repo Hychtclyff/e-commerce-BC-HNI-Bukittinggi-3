@@ -1,11 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
-import type { StoreDevice } from "../../../types/store.types";
+import React, { useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { StoreDevice, StoreOrder } from "../../../types/store.types";
 import type { DevicePayload } from "../../../api/store.api";
 import { DeviceFormModal } from "../modals/DeviceFormModal";
 import { DeleteConfirmModal } from "../modals/DeleteConfirmModal";
 import { DeviceStatusBadge } from "../../atom/DeviceStatusBadge";
+import { OrderStatusBadge } from "../../molecules/OrderStatusBadge";
+import { ReceiptTemplate } from "../templates/ReceiptTemplate";
+import {
+  downloadReceiptElementPdf,
+  printReceiptElementInIframe,
+} from "../../../utils/receiptPdfPrint";
+import { formatCurrency, formatDate } from "@/utils/formatters";
 import { TijarahCard } from "@/components/atom/tijarahCard";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
@@ -20,6 +28,8 @@ import {
   Wifi,
   ScanBarcode,
   Activity,
+  Download,
+  RefreshCw,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -47,10 +57,57 @@ export const DevicesPanel: React.FC<IDevicesPanelProps> = ({
   const locale = useLocale();
   const isEn = locale === "en";
 
+  const [activeSubTab, setActiveSubTab] = useState<"devices" | "print-queue">("devices");
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [selectedDeviceForEdit, setSelectedDeviceForEdit] = useState<StoreDevice | null>(null);
   const [selectedDeviceForDelete, setSelectedDeviceForDelete] = useState<StoreDevice | null>(null);
   const [testingDeviceId, setTestingDeviceId] = useState<string | null>(null);
+  const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
+  const [activePrintOrder, setActivePrintOrder] = useState<StoreOrder | null>(null);
+  const hiddenQueueReceiptRef = useRef<HTMLDivElement | null>(null);
+  const queryClient = useQueryClient();
+
+  const {
+    data: allOrders = [],
+    isLoading: isQueueLoading,
+    refetch: refetchQueue,
+  } = useQuery<StoreOrder[]>({
+    queryKey: ["store-orders-print-queue"],
+    queryFn: () => storeApi.getOrders(),
+    staleTime: 30 * 1000,
+  });
+
+  const printQueueOrders = allOrders.filter(
+    (o) =>
+      o.printStatus !== "PRINTED" &&
+      (o.printStatus === "QUEUED" ||
+        ["PAID", "PROCESSING", "READY_FOR_PICKUP", "SHIPPED", "DELIVERED"].includes(o.status))
+  );
+
+  const handleQueuePrintAction = async (order: StoreOrder, mode: "print" | "pdf") => {
+    setPrintingOrderId(order.id);
+    setActivePrintOrder(order);
+    setTimeout(async () => {
+      try {
+        const node = hiddenQueueReceiptRef.current;
+        if (!node) {
+          throw new Error("Template resi belum siap.");
+        }
+        if (mode === "pdf") {
+          await downloadReceiptElementPdf(node, order.orderNumber);
+          showToast.success("PDF Resi Diunduh", `resi-${order.orderNumber}.pdf berhasil diunduh.`);
+        } else {
+          printReceiptElementInIframe(node, order.orderNumber);
+        }
+        await storeApi.triggerPrintOrder(order.id).catch(() => {});
+        await queryClient.invalidateQueries({ queryKey: ["store-orders-print-queue"] });
+      } catch (err: any) {
+        showToast.error("Gagal Memproses Resi", err?.message || "Coba lagi beberapa saat.");
+      } finally {
+        setPrintingOrderId(null);
+      }
+    }, 80);
+  };
 
   const [realtimeStatuses, setRealtimeStatuses] = useState<
     Record<string, { status: "ONLINE" | "OFFLINE" | "TIMEOUT"; latencyMs?: number; lastPing?: string }>
@@ -205,31 +262,170 @@ export const DevicesPanel: React.FC<IDevicesPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <TijarahButton
-            type="button"
-            heroVariant="outline"
-            size="sm"
-            onClick={handlePingAll}
-            isLoading={isPingingAll}
-            className="text-xs font-semibold flex items-center gap-1.5"
-          >
-            <Activity className="w-3.5 h-3.5 text-primary-sage" />
-            <span>{isEn ? "Ping All POS" : "Ping Realtime Semua POS"}</span>
-          </TijarahButton>
+          {activeSubTab === "devices" ? (
+            <>
+              <TijarahButton
+                type="button"
+                heroVariant="outline"
+                size="sm"
+                onClick={handlePingAll}
+                isLoading={isPingingAll}
+                className="text-xs font-semibold flex items-center gap-1.5"
+              >
+                <Activity className="w-3.5 h-3.5 text-primary-sage" />
+                <span>{isEn ? "Ping All POS" : "Ping Realtime Semua POS"}</span>
+              </TijarahButton>
 
-          <TijarahButton
-            type="button"
-            tijarahVariant="primary"
-            size="sm"
-            onClick={handleOpenCreate}
-            className="text-xs px-3.5 h-9 font-bold flex items-center gap-1.5 shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isEn ? "Add Device" : "Tambah Perangkat"}</span>
-          </TijarahButton>
+              <TijarahButton
+                type="button"
+                tijarahVariant="primary"
+                size="sm"
+                onClick={handleOpenCreate}
+                className="text-xs px-3.5 h-9 font-bold flex items-center gap-1.5 shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isEn ? "Add Device" : "Tambah Perangkat"}</span>
+              </TijarahButton>
+            </>
+          ) : (
+            <TijarahButton
+              type="button"
+              heroVariant="outline"
+              size="sm"
+              onClick={() => refetchQueue()}
+              isLoading={isQueueLoading}
+              className="text-xs font-semibold flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-primary-sage" />
+              <span>{isEn ? "Refresh Queue" : "Refresh Antrean"}</span>
+            </TijarahButton>
+          )}
         </div>
       </div>
 
+      {/* Tabs Perangkat POS & Antrean Cetak */}
+      <div className="flex items-center gap-2 border-b border-border-subtle pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab("devices")}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+            activeSubTab === "devices"
+              ? "bg-primary-sage text-white shadow-sm"
+              : "text-text-muted hover:text-text-primary hover:bg-canvas"
+          }`}
+        >
+          <Printer className="w-3.5 h-3.5" />
+          <span>{isEn ? "POS Devices" : "Perangkat POS"}</span>
+          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-black/15">
+            {devices.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab("print-queue")}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+            activeSubTab === "print-queue"
+              ? "bg-primary-sage text-white shadow-sm"
+              : "text-text-muted hover:text-text-primary hover:bg-canvas"
+          }`}
+        >
+          <ScanBarcode className="w-3.5 h-3.5" />
+          <span>{isEn ? "Print Queue" : "Antrian Cetak"}</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+              printQueueOrders.length > 0
+                ? "bg-status-warning/20 text-status-warning font-black"
+                : "bg-black/15"
+            }`}
+          >
+            {printQueueOrders.length}
+          </span>
+        </button>
+      </div>
+
+      {activeSubTab === "print-queue" ? (
+        <TijarahCard tijarahVariant="default" className="p-0 overflow-hidden">
+          {isQueueLoading ? (
+            <div className="p-8 text-center text-xs text-text-muted">
+              Memuat antrean cetak resi...
+            </div>
+          ) : printQueueOrders.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <Printer className="w-8 h-8 mx-auto text-text-muted opacity-50" />
+              <p className="text-sm font-bold text-text-primary">
+                {isEn ? "No orders in print queue" : "Tidak ada antrean cetak saat ini"}
+              </p>
+              <p className="text-xs text-text-muted">
+                Pesanan yang baru dibayar atau diproses akan muncul di sini hingga resinya dicetak.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-border-subtle bg-canvas/60 text-text-muted uppercase text-[10px] font-bold">
+                    <th className="py-3 px-4">Order</th>
+                    <th className="py-3 px-4">Pelanggan</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Total</th>
+                    <th className="py-3 px-4 text-right">Aksi Cetak</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {printQueueOrders.map((ord) => (
+                    <tr key={ord.id} className="hover:bg-canvas/40 transition-colors">
+                      <td className="py-3 px-4">
+                        <p className="font-mono font-bold text-text-primary">{ord.orderNumber}</p>
+                        <p className="text-[10px] text-text-muted">{formatDate(ord.createdAt)}</p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-text-primary">{ord.customerName}</p>
+                        <p className="text-[10px] text-text-muted">
+                          {ord.fulfillmentType === "PICKUP" ? "Ambil di Toko" : ord.courierName || "Delivery"}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <OrderStatusBadge status={ord.status} />
+                      </td>
+                      <td className="py-3 px-4 text-right font-bold text-primary-sage tabular-nums">
+                        {formatCurrency(ord.totalAmount)}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <TijarahButton
+                            type="button"
+                            size="sm"
+                            tijarahVariant="outline"
+                            isLoading={printingOrderId === ord.id}
+                            onClick={() => handleQueuePrintAction(ord, "pdf")}
+                            className="text-[11px] h-7 px-2.5 font-semibold flex items-center gap-1"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>PDF</span>
+                          </TijarahButton>
+                          <TijarahButton
+                            type="button"
+                            size="sm"
+                            tijarahVariant="primary"
+                            isLoading={printingOrderId === ord.id}
+                            onClick={() => handleQueuePrintAction(ord, "print")}
+                            className="text-[11px] h-7 px-2.5 font-bold flex items-center gap-1"
+                          >
+                            <Printer className="w-3 h-3" />
+                            <span>Cetak</span>
+                          </TijarahButton>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </TijarahCard>
+      ) : (
+        <>
       {/* Grid Perangkat Toko */}
       {devices.length === 0 ? (
         <TijarahCard
@@ -379,6 +575,19 @@ export const DevicesPanel: React.FC<IDevicesPanelProps> = ({
               </TijarahCard>
             );
           })}
+        </div>
+      )}
+        </>
+      )}
+
+      {/* Hidden Receipt Template for Print Queue Actions */}
+      {activePrintOrder && (
+        <div
+          ref={hiddenQueueReceiptRef}
+          aria-hidden="true"
+          className="fixed -left-[9999px] top-0 pointer-events-none opacity-0"
+        >
+          <ReceiptTemplate order={activePrintOrder} />
         </div>
       )}
 

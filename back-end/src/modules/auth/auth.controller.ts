@@ -331,6 +331,41 @@ export const authController = {
             throw error;
         }
     },
+
+    async devListUsers(request: FastifyRequest<{ Querystring: { q?: string } }>, reply: FastifyReply) {
+        if (env.NODE_ENV !== 'development') {
+            return responseUtil.appError(reply, new AppError('Not available outside development.', 403));
+        }
+        try {
+            const data = await authService.devListUsers(request.query?.q);
+            return responseUtil.success({
+                reply,
+                message: 'Dev users loaded.',
+                data,
+            });
+        } catch (error: any) {
+            if (error instanceof AppError) return responseUtil.appError(reply, error);
+            throw error;
+        }
+    },
+
+    async devLogin(request: FastifyRequest<{ Body: { userId: string } }>, reply: FastifyReply) {
+        if (env.NODE_ENV !== 'development') {
+            return responseUtil.appError(reply, new AppError('Not available outside development.', 403));
+        }
+        const lang = getLanguageFromRequest(request);
+        try {
+            const data = await authService.devLogin(request.body.userId, lang);
+            return responseUtil.success({
+                reply,
+                message: t('auth.login_success', {}, lang),
+                data,
+            });
+        } catch (error: any) {
+            if (error instanceof AppError) return responseUtil.appError(reply, error);
+            throw error;
+        }
+    },
 };
 
 

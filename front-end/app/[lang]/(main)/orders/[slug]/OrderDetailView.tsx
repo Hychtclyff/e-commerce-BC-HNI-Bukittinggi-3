@@ -389,7 +389,10 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
   const isPendingPayment = orderStatusStr === "PENDING_PAYMENT";
   const isPaid = receipt.paymentStatus === "PAID";
   const isExpired = receipt.paymentStatus === "EXPIRED";
-  const isShipped = orderStatusStr === "SHIPPED";
+  const canConfirmCompleted =
+    orderStatusStr === "SHIPPED" ||
+    orderStatusStr === "DELIVERED" ||
+    orderStatusStr === "READY_FOR_PICKUP";
   const HOLD_CANCEL_RETURN = true;
   const createdAtMs = receipt.createdAt ? new Date(receipt.createdAt).getTime() : 0;
   const withinOneHour = createdAtMs > 0 ? Date.now() - createdAtMs <= 60 * 60 * 1000 : false;
@@ -473,7 +476,7 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
             </TijarahButton>
           )}
 
-          {isShipped && (
+          {canConfirmCompleted && (
             <TijarahButton
               type="button"
               size="sm"
@@ -483,7 +486,7 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
               className="font-bold text-xs flex items-center gap-1.5 rounded-lg"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{isEn ? "Confirm Received" : "Konfirmasi Barang Diterima"}</span>
+              <span>{isEn ? "Complete Order" : "Selesaikan Pesanan"}</span>
             </TijarahButton>
           )}
 

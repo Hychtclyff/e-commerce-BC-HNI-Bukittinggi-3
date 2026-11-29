@@ -422,8 +422,12 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
             </span>
             <span className="text-base font-black text-text-primary">
               {
-                erpDeliveryOrders.filter((o) => o.status === "WAITING_APPROVAL")
-                  .length
+                erpDeliveryOrders.filter(
+                  (o) =>
+                    o.status === "PENDING" ||
+                    o.status === "PENDING_PAYMENT" ||
+                    o.status === "WAITING_APPROVAL",
+                ).length
               }{" "}
               {t("unitOrders")}
             </span>
@@ -441,7 +445,10 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
             <span className="text-base font-black text-primary-sage">
               {
                 erpDeliveryOrders.filter(
-                  (o) => o.status === "PAID" || o.status === "PROCESSING",
+                  (o) =>
+                    o.status === "PAID" ||
+                    o.status === "PROCESSING" ||
+                    o.status === "READY_FOR_PICKUP",
                 ).length
               }{" "}
               {t("unitPackages")}
@@ -458,7 +465,11 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
               {t("cardStep3")}
             </span>
             <span className="text-base font-black text-text-primary">
-              {erpDeliveryOrders.filter((o) => o.status === "SHIPPED").length}{" "}
+              {
+                erpDeliveryOrders.filter(
+                  (o) => o.status === "SHIPPED" || o.status === "DELIVERED",
+                ).length
+              }{" "}
               {t("unitReceipts")}
             </span>
           </div>
@@ -474,9 +485,7 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
             </span>
             <span className="text-base font-black text-status-success">
               {
-                erpDeliveryOrders.filter(
-                  (o) => o.status === "DELIVERED" || o.status === "COMPLETED",
-                ).length
+                erpDeliveryOrders.filter((o) => o.status === "COMPLETED").length
               }{" "}
               {t("unitDone")}
             </span>

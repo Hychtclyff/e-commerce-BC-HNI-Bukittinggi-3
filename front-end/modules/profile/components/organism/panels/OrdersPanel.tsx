@@ -64,6 +64,7 @@ export function OrdersPanel({
     null,
   );
   const [cancelReason, setCancelReason] = useState<string>("");
+  const [orderToConfirmDelivered, setOrderToConfirmDelivered] = useState<UserOrderSummary | null>(null);
 
   // Hook Order Management
   const {
@@ -115,6 +116,7 @@ export function OrdersPanel({
     },
     { id: "PROCESSING", label: t("processing", "Diproses"), count: counts.PROCESSING || 0 },
     { id: "SHIPPED", label: t("shipped", "Dikirim"), count: counts.SHIPPED || 0 },
+    { id: "DELIVERED", label: t("deliveredStatus", "Sampai Tujuan"), count: (counts as any).DELIVERED || 0 },
     { id: "COMPLETED", label: t("completed", "Selesai"), count: counts.COMPLETED || 0 },
     { id: "REJECTED", label: t("rejectedTab", "Ditolak"), count: counts.REJECTED || 0 },
     { id: "CANCELLED", label: t("cancelled", "Dibatalkan"), count: counts.CANCELLED || 0 },
@@ -142,15 +144,19 @@ export function OrdersPanel({
     }
   };
 
-  // Aksi Konfirmasi Pesanan Diterima
-  const handleConfirmDelivered = async (order: UserOrderSummary) => {
-    const isOk = window.confirm(t("confirmCompleteOrder", "Apakah Anda yakin pesanan ini sudah diterima dengan lengkap?"));
-    if (!isOk) return;
+  // Aksi Konfirmasi Pesanan Diterima (via TijarahModal)
+  const handleConfirmDelivered = (order: UserOrderSummary) => {
+    setOrderToConfirmDelivered(order);
+  };
+
+  const handleConfirmDeliveredSubmit = async () => {
+    if (!orderToConfirmDelivered) return;
     try {
-      await confirmDelivered(order.id);
+      await confirmDelivered(orderToConfirmDelivered.id);
       showToast.success(
         t("orderCompletedToast", "Pesanan Selesai"),
       );
+      setOrderToConfirmDelivered(null);
     } catch (err: any) {
       showToast.error(
         t("confirmReceivedBtn", "Gagal Mengonfirmasi Pesanan"),
@@ -269,7 +275,10 @@ export function OrdersPanel({
                 ? ord.items
                 : ord.previewItems || [];
             const canCancel = ord.status === "PENDING_PAYMENT";
-            const canConfirmDelivered = ord.status === "SHIPPED";
+            const canConfirmDelivered =
+              ord.status === "SHIPPED" ||
+              ord.status === "DELIVERED" ||
+              ord.status === "READY_FOR_PICKUP";
 
             return (
               <TijarahCard
@@ -307,11 +316,11 @@ export function OrdersPanel({
                     {/* Status Badge */}
                     <TijarahBadge
                       tijarahVariant={
-                        ord.status === "COMPLETED"
+                        ord.status === "COMPLETED" || ord.status === "DELIVERED"
                           ? "success"
                           : ord.status === "SHIPPED"
                             ? "primary"
-                            : ord.status === "PROCESSING"
+                            : ord.status === "PROCESSING" || ord.status === "READY_FOR_PICKUP"
                               ? "warning"
                               : ord.status === "REJECTED" ||
                                   ord.status === "CANCELLED"
@@ -320,7 +329,7 @@ export function OrdersPanel({
                       }
                       className="text-xs px-2.5 py-1 font-bold"
                     >
-                      {ord.status === "COMPLETED" && (
+                      {(ord.status === "COMPLETED" || ord.status === "DELIVERED") && (
                         <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
                       )}
                       {ord.status === "PROCESSING" && (
@@ -591,6 +600,33 @@ export function OrdersPanel({
           />
         </div>
       </TijarahModal>
+
+      {/* Modal Dialog Konfirmasi Pesanan Diterima */}
+      <TijarahModal
+        isOpen={!!orderToConfirmDelivered}
+        onClose={() => setOrderToConfirmDelivered(null)}
+        title={{
+          id: `Selesaikan Pesanan? (${orderToConfirmDelivered?.orderNumber || orderToConfirmDelivered?.invoiceNo || ""})`,
+          en: `Complete Order? (${orderToConfirmDelivered?.orderNumber || orderToConfirmDelivered?.invoiceNo || ""})`,
+        }}
+        description={{
+          id: "Pastikan seluruh produk pada pesanan ini telah diterima dalam kondisi baik dan lengkap sebelum menandai pesanan selesai.",
+          en: "Please ensure all items in this order have been received in good condition before marking the order as completed.",
+        }}
+        variant="success"
+        icon={<CheckCircle2 className="w-5 h-5 text-status-success" />}
+        maxWidth="md"
+        showCloseIcon
+        onConfirm={handleConfirmDeliveredSubmit}
+        confirmText={{
+          id: isConfirming ? "Memproses..." : "Ya, Pesanan Diterima",
+          en: isConfirming ? "Processing..." : "Yes, Complete Order",
+        }}
+        confirmVariant="primary"
+        isConfirmLoading={isConfirming}
+        showCancelButton
+        cancelText={{ id: "Batal", en: "Cancel" }}
+      />
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { GoogleAuthButton, AuthAlert, AuthCardWrapper } from "@/modules/auth/components/common";
+import { GoogleAuthButton, AuthAlert, AuthCardWrapper, DevQuickLogin } from "@/modules/auth/components/common";
 import { isGoogleAuthEnabled } from "@/lib/api/baseUrl";
 import { LoginForm } from "./LoginForm";
 import { LoginFormData } from "@/modules/auth/services/auth.schema";
@@ -136,6 +136,9 @@ export const LoginPage = () => {
                     {t("signUpText")}
                 </Link>
             </p>
+
+            {/* Dev Quick Login (strictly NODE_ENV === "development") */}
+            <DevQuickLogin />
 
             <div className="text-center">
                 <Link href="/" className="text-xs text-text-muted hover:text-text-primary transition-colors">

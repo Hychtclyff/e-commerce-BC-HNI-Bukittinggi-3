@@ -11,9 +11,11 @@ import {
   forgotPasswordSchema,
   resetPasswordSchema,
   changePasswordSchema,
+  devLoginSchema,
 } from './auth.schema';
 import { authController } from './auth.controller';
 import { requireAuth } from '@/utils/authGuard';
+import { env } from '@/config/env';
 
 export async function authRoutes(route: FastifyInstance) {
   // Tambahkan type provider khusus Zod di rute ini agar TypeScript mengenali tipe data dari request.body
@@ -68,4 +70,9 @@ export async function authRoutes(route: FastifyInstance) {
     authed.addHook('preHandler', requireAuth);
     authed.post('/change-password', changePasswordSchema, authController.changePassword);
   });
+
+  if (env.NODE_ENV === 'development') {
+    server.get('/dev/users', authController.devListUsers);
+    server.post('/dev/login', devLoginSchema, authController.devLogin);
+  }
 }

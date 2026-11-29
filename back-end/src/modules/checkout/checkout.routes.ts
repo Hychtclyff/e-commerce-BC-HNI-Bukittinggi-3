@@ -37,6 +37,11 @@ export async function checkoutRoutes(route: FastifyInstance) {
         checkoutController.getOrderReceipt
     );
 
+    server.get(
+        '/esignature/verify',
+        checkoutController.verifyEsignature
+    );
+
     // --- OWNER / ADMIN APPROVAL ENDPOINTS ---
 
     server.register(async (staff) => {

@@ -13,6 +13,7 @@ import { formatDate } from "@/utils/formatters";
 import { QRCodeSVG } from "qrcode.react";
 import { downloadSvgAsPng } from "../../../utils/store.utils";
 import { showToast } from "@/utils/toast";
+import { getSiteUrl } from "@/lib/api/baseUrl";
 import {
   ShieldCheck,
   Plus,
@@ -173,9 +174,13 @@ export const EsignaturePanel: React.FC<IEsignaturePanelProps> = ({
                   <div className="p-2 bg-white rounded-lg border border-slate-100 shadow-xs">
                     <QRCodeSVG
                       id={`qr-code-${sig.id}`}
-                      value={sig.signatureData || sig.verificationCode}
+                      value={
+                        sig.verifyToken
+                          ? `${getSiteUrl()}/${locale}/verify-signature?token=${encodeURIComponent(sig.verifyToken)}`
+                          : sig.signatureData || sig.verificationCode
+                      }
                       size={110}
-                      level="H"
+                      level="M"
                       includeMargin={false}
                     />
                   </div>

@@ -39,6 +39,11 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().optional().default('BC HNI 3 Bukittinggi <noreply@tijarah.co>'),
+  ENABLE_DEV_QA: z
+    .string()
+    .optional()
+    .default('false')
+    .transform((val) => val.toLowerCase() === 'true'),
 });
 
 const _env = envSchema.safeParse(process.env);

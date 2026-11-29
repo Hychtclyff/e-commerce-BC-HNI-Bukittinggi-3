@@ -172,7 +172,7 @@ export const en: Dictionary = {
     cannot_cancel: "Order cannot be cancelled because it is already in packing or shipping state.",
     confirm_delivered_success: "Order confirmed as completed.",
     confirm_delivered_failed: "Failed to confirm order delivery: {message}",
-    cannot_confirm_delivered: "Only orders in SHIPPED status can be confirmed as completed.",
+    cannot_confirm_delivered: "Only orders in SHIPPED, DELIVERED, or READY_FOR_PICKUP status can be confirmed as completed.",
   },
   notifications: {
     get_notifications_success: "Notifications fetched successfully.",

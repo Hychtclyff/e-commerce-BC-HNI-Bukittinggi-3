@@ -1,11 +1,13 @@
 import { Chip } from "@heroui/react"
 import { title, subtitle } from "@/components/primitives";
 import { getTranslations } from "next-intl/server";
+import { PageHeroBackground } from "@/components/molecules/PageHeroBackground";
 
 export const Header = async () => {
     const t = await getTranslations("Products");
     return (
         <section className="flex flex-col items-center text-center max-w-3xl mx-auto gap-4">
+            <PageHeroBackground pageKey="products_hero" />
             <Chip
                 variant="soft"
                 color="accent"

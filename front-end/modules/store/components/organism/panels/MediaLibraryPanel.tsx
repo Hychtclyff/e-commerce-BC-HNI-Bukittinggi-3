@@ -165,14 +165,19 @@ export const MediaLibraryPanel: React.FC = () => {
                       PDF Privat (Signed URL)
                     </TijarahBadge>
                   </div>
-                ) : (
+                ) : asset.publicUrl ? (
                   <div className="h-36 rounded-xl overflow-hidden border border-border-subtle bg-canvas">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={asset.publicUrl || ""}
+                      src={asset.publicUrl}
                       alt={asset.fileName}
                       className="w-full h-full object-cover"
                     />
+                  </div>
+                ) : (
+                  <div className="h-36 rounded-xl border border-border-subtle bg-canvas flex flex-col items-center justify-center gap-1.5 text-text-muted">
+                    <ImageIcon className="w-8 h-8 opacity-50" />
+                    <span className="text-[11px]">Tidak ada preview</span>
                   </div>
                 )}
 

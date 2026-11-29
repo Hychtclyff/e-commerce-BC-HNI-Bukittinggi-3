@@ -83,9 +83,20 @@ export interface ValidateVoucherContext {
 function normalizePaymentMethodGroup(pm?: string): string[] {
     const val = String(pm || "").toUpperCase();
     if (!val) return [];
-    if (val === "CASH_STORE" || val === "CASH_ONLY") return ["CASH_STORE", "CASH_ONLY"];
-    if (val === "QRIS_MOCKUP" || val === "BANK_TRANSFER_MOCKUP" || val === "TRANSFER_QRIS") {
-        return [val, "TRANSFER_QRIS"];
+    if (val === "CASH_STORE" || val === "CASH_ONLY" || val === "COD") {
+        return [val, "CASH_STORE", "CASH_ONLY"];
+    }
+    if (val === "QRIS" || val === "QRIS_MOCKUP" || val === "TRANSFER_QRIS") {
+        return [val, "QRIS", "QRIS_MOCKUP", "TRANSFER_QRIS"];
+    }
+    if (val.startsWith("EWALLET_")) {
+        return [val, "QRIS", "QRIS_MOCKUP", "TRANSFER_QRIS"];
+    }
+    if (val.startsWith("VA_") || val === "BANK_TRANSFER_MOCKUP") {
+        return [val, "BANK_TRANSFER_MOCKUP", "TRANSFER_QRIS"];
+    }
+    if (val === "ONLINE_XENDIT") {
+        return [val, "QRIS", "QRIS_MOCKUP", "BANK_TRANSFER_MOCKUP", "TRANSFER_QRIS"];
     }
     return [val];
 }

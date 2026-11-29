@@ -805,4 +805,208 @@ export const erpExtensionsService = {
 
     return { userId, role: role.name };
   },
+
+  // ==========================================
+  // 19. MANAJEMEN ASSET LANDING PAGE (HERO & BANNER)
+  // ==========================================
+  async ensureLandingAssetsTable() {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS store.landing_assets (
+        id VARCHAR(64) PRIMARY KEY,
+        page_key VARCHAR(40) NOT NULL,
+        title VARCHAR(160) NOT NULL,
+        subtitle TEXT,
+        cta_label VARCHAR(80),
+        cta_href VARCHAR(200),
+        desktop_url TEXT NOT NULL,
+        mobile_url TEXT,
+        desktop_width INT,
+        desktop_height INT,
+        mobile_width INT,
+        mobile_height INT,
+        alt_text VARCHAR(200),
+        sort_order INT NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+  },
+
+  async getPublicLandingAssets(pageKey?: string) {
+    await this.ensureLandingAssetsTable();
+    const params: any[] = [];
+    let clause = 'WHERE is_active = TRUE';
+    if (pageKey) {
+      params.push(String(pageKey).trim());
+      clause += ' AND page_key = $1';
+    }
+    const res = await pool.query(
+      `SELECT id, page_key AS "pageKey", title, subtitle, cta_label AS "ctaLabel", cta_href AS "ctaHref",
+              desktop_url AS "desktopUrl", mobile_url AS "mobileUrl",
+              desktop_width AS "desktopWidth", desktop_height AS "desktopHeight",
+              mobile_width AS "mobileWidth", mobile_height AS "mobileHeight",
+              alt_text AS "altText", sort_order AS "sortOrder", is_active AS "isActive",
+              created_at AS "createdAt", updated_at AS "updatedAt"
+       FROM store.landing_assets
+       ${clause}
+       ORDER BY sort_order ASC, created_at DESC`,
+      params
+    );
+    return res.rows;
+  },
+
+  async getLandingAssets(pageKey?: string) {
+    await this.ensureLandingAssetsTable();
+    const params: any[] = [];
+    let clause = '';
+    if (pageKey) {
+      params.push(String(pageKey).trim());
+      clause = 'WHERE page_key = $1';
+    }
+    const res = await pool.query(
+      `SELECT id, page_key AS "pageKey", title, subtitle, cta_label AS "ctaLabel", cta_href AS "ctaHref",
+              desktop_url AS "desktopUrl", mobile_url AS "mobileUrl",
+              desktop_width AS "desktopWidth", desktop_height AS "desktopHeight",
+              mobile_width AS "mobileWidth", mobile_height AS "mobileHeight",
+              alt_text AS "altText", sort_order AS "sortOrder", is_active AS "isActive",
+              created_at AS "createdAt", updated_at AS "updatedAt"
+       FROM store.landing_assets
+       ${clause}
+       ORDER BY page_key ASC, sort_order ASC, created_at DESC`,
+      params
+    );
+    return res.rows;
+  },
+
+  async saveLandingAsset(
+    payload: any,
+    actor: { id: string; email?: string; staffRole?: string | null }
+  ) {
+    await this.ensureLandingAssetsTable();
+    const pageKey = String(payload?.pageKey || 'home_hero').trim();
+    const title = String(payload?.title || '').trim();
+    const desktopUrl = String(payload?.desktopUrl || '').trim();
+    const mobileUrl = payload?.mobileUrl ? String(payload.mobileUrl).trim() : null;
+
+    if (!title || !desktopUrl) {
+      throw new AppError('Judul dan URL gambar desktop wajib diisi.', 400);
+    }
+
+    const desktopWidth = payload?.desktopWidth ? Number(payload.desktopWidth) : null;
+    const desktopHeight = payload?.desktopHeight ? Number(payload.desktopHeight) : null;
+    const mobileWidth = payload?.mobileWidth ? Number(payload.mobileWidth) : null;
+    const mobileHeight = payload?.mobileHeight ? Number(payload.mobileHeight) : null;
+
+    // Validasi orientasi & resolusi minimum agar tidak salah landscape vs portrait
+    if (desktopWidth && desktopHeight) {
+      if (desktopWidth <= desktopHeight) {
+        throw new AppError(
+          `Gambar Desktop Hero wajib berorientasi Landscape (lebar > tinggi). Ukuran terdeteksi: ${desktopWidth}x${desktopHeight}px.`,
+          400
+        );
+      }
+      if (desktopWidth < 1200 || desktopHeight < 500) {
+        throw new AppError(
+          `Resolusi minimum Gambar Desktop Hero adalah 1200x500px agar tidak pecah. Ukuran terdeteksi: ${desktopWidth}x${desktopHeight}px.`,
+          400
+        );
+      }
+    }
+
+    if (mobileUrl && mobileWidth && mobileHeight) {
+      if (mobileHeight < mobileWidth) {
+        throw new AppError(
+          `Gambar Mobile Hero wajib berorientasi Portrait/Vertikal (tinggi >= lebar). Ukuran terdeteksi: ${mobileWidth}x${mobileHeight}px.`,
+          400
+        );
+      }
+      if (mobileWidth < 600 || mobileHeight < 700) {
+        throw new AppError(
+          `Resolusi minimum Gambar Mobile Portrait adalah 600x700px. Ukuran terdeteksi: ${mobileWidth}x${mobileHeight}px.`,
+          400
+        );
+      }
+    }
+
+    const id = payload?.id ? String(payload.id).trim() : `LND-${Date.now().toString(36).toUpperCase()}`;
+    const res = await pool.query(
+      `INSERT INTO store.landing_assets
+        (id, page_key, title, subtitle, cta_label, cta_href, desktop_url, mobile_url,
+         desktop_width, desktop_height, mobile_width, mobile_height, alt_text, sort_order, is_active, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         page_key = EXCLUDED.page_key,
+         title = EXCLUDED.title,
+         subtitle = EXCLUDED.subtitle,
+         cta_label = EXCLUDED.cta_label,
+         cta_href = EXCLUDED.cta_href,
+         desktop_url = EXCLUDED.desktop_url,
+         mobile_url = EXCLUDED.mobile_url,
+         desktop_width = EXCLUDED.desktop_width,
+         desktop_height = EXCLUDED.desktop_height,
+         mobile_width = EXCLUDED.mobile_width,
+         mobile_height = EXCLUDED.mobile_height,
+         alt_text = EXCLUDED.alt_text,
+         sort_order = EXCLUDED.sort_order,
+         is_active = EXCLUDED.is_active,
+         updated_at = NOW()
+       RETURNING id, page_key AS "pageKey", title, subtitle, cta_label AS "ctaLabel", cta_href AS "ctaHref",
+                 desktop_url AS "desktopUrl", mobile_url AS "mobileUrl",
+                 desktop_width AS "desktopWidth", desktop_height AS "desktopHeight",
+                 mobile_width AS "mobileWidth", mobile_height AS "mobileHeight",
+                 alt_text AS "altText", sort_order AS "sortOrder", is_active AS "isActive",
+                 created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [
+        id,
+        pageKey,
+        title,
+        payload?.subtitle ? String(payload.subtitle) : null,
+        payload?.ctaLabel ? String(payload.ctaLabel) : null,
+        payload?.ctaHref ? String(payload.ctaHref) : null,
+        desktopUrl,
+        mobileUrl,
+        desktopWidth,
+        desktopHeight,
+        mobileWidth,
+        mobileHeight,
+        payload?.altText ? String(payload.altText) : title,
+        Number(payload?.sortOrder || 0),
+        payload?.isActive !== false,
+      ]
+    );
+
+    await logStoreActivity({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.staffRole,
+      action: 'SAVE_LANDING_ASSET',
+      module: 'LANDING_ASSETS',
+      entityId: id,
+      summary: `Menyimpan asset landing page (${pageKey}): ${title}`,
+    });
+
+    return res.rows[0];
+  },
+
+  async deleteLandingAsset(
+    id: string,
+    actor: { id: string; email?: string; staffRole?: string | null }
+  ) {
+    await this.ensureLandingAssetsTable();
+    const res = await pool.query(`DELETE FROM store.landing_assets WHERE id = $1 RETURNING id`, [id]);
+    if (res.rows.length === 0) {
+      throw new AppError('Asset landing page tidak ditemukan.', 404);
+    }
+    await logStoreActivity({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.staffRole,
+      action: 'DELETE_LANDING_ASSET',
+      module: 'LANDING_ASSETS',
+      entityId: id,
+      summary: `Menghapus asset landing page ${id}`,
+    });
+    return { deleted: true, id };
+  },
 };

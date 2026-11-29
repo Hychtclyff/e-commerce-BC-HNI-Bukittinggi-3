@@ -64,7 +64,18 @@ export function getVoucherViolationReason(
 
   if (Array.isArray(cond.allowedPaymentMethods) && cond.allowedPaymentMethods.length > 0 && ctx.paymentMethod) {
     const allowed = cond.allowedPaymentMethods.map((p: string) => p.toUpperCase());
-    if (!allowed.includes(ctx.paymentMethod.toUpperCase())) {
+    const pm = ctx.paymentMethod.toUpperCase();
+    const groups: string[] = [pm];
+    if (pm === "CASH_STORE" || pm === "CASH_ONLY" || pm === "COD") {
+      groups.push("CASH_STORE", "CASH_ONLY");
+    } else if (pm === "QRIS" || pm === "QRIS_MOCKUP" || pm === "TRANSFER_QRIS" || pm.startsWith("EWALLET_")) {
+      groups.push("QRIS", "QRIS_MOCKUP", "TRANSFER_QRIS");
+    } else if (pm.startsWith("VA_") || pm === "BANK_TRANSFER_MOCKUP") {
+      groups.push("BANK_TRANSFER_MOCKUP", "TRANSFER_QRIS");
+    } else if (pm === "ONLINE_XENDIT") {
+      groups.push("QRIS", "QRIS_MOCKUP", "BANK_TRANSFER_MOCKUP", "TRANSFER_QRIS");
+    }
+    if (!allowed.some((ap: string) => groups.includes(ap))) {
       return `Khusus metode bayar ${allowed.join(" / ")}`;
     }
   }

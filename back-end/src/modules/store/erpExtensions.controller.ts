@@ -282,4 +282,53 @@ export const erpExtensionsController = {
       throw error;
     }
   },
+
+  getPublicLandingAssets: async (
+    req: FastifyRequest<{ Querystring: { pageKey?: string } }>,
+    reply: FastifyReply
+  ) => {
+    try {
+      const data = await erpExtensionsService.getPublicLandingAssets(req.query?.pageKey);
+      return responseUtil.success({ reply, message: 'Asset landing page dimuat.', data });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
+
+  getLandingAssets: async (
+    req: FastifyRequest<{ Querystring: { pageKey?: string } }>,
+    reply: FastifyReply
+  ) => {
+    try {
+      const data = await erpExtensionsService.getLandingAssets(req.query?.pageKey);
+      return responseUtil.success({ reply, message: 'Daftar asset landing page.', data });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
+
+  saveLandingAsset: async (req: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const data = await erpExtensionsService.saveLandingAsset(req.body, getActor(req));
+      return responseUtil.success({ reply, message: 'Asset landing page berhasil disimpan.', data });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
+
+  deleteLandingAsset: async (
+    req: FastifyRequest<{ Params: { id: string } }>,
+    reply: FastifyReply
+  ) => {
+    try {
+      const data = await erpExtensionsService.deleteLandingAsset(req.params.id, getActor(req));
+      return responseUtil.success({ reply, message: 'Asset landing page berhasil dihapus.', data });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
 };

@@ -3,6 +3,7 @@ import { AppError } from "@/utils/AppError";
 import { SupportedLanguage, t } from "@/i18n";
 import { GetUserOrdersQuery, CancelOrderBody } from "./orders.schema";
 import { notificationsService } from "../notifications/notifications.service";
+import { paymentEvents } from "../payments/paymentEvents";
 
 
 export const ordersService = {
@@ -96,9 +97,12 @@ export const ordersService = {
             const allUserOrders = await db.orm.orders.Order.where({ userId }).all();
             const countsPerStatus = {
                 ALL: allUserOrders.length,
-                PENDING_PAYMENT: allUserOrders.filter(o => o.orderStatus === "PENDING_PAYMENT").length,
-                PROCESSING: allUserOrders.filter(o => o.orderStatus === "PROCESSING").length,
+                PENDING_PAYMENT: allUserOrders.filter(o => o.orderStatus === "PENDING_PAYMENT" || o.orderStatus === "PENDING").length,
+                WAITING_APPROVAL: allUserOrders.filter(o => o.orderStatus === "WAITING_APPROVAL").length,
+                PROCESSING: allUserOrders.filter(o => o.orderStatus === "PROCESSING" || o.orderStatus === "PAID").length,
+                READY_FOR_PICKUP: allUserOrders.filter(o => o.orderStatus === "READY_FOR_PICKUP").length,
                 SHIPPED: allUserOrders.filter(o => o.orderStatus === "SHIPPED").length,
+                DELIVERED: allUserOrders.filter(o => o.orderStatus === "DELIVERED").length,
                 COMPLETED: allUserOrders.filter(o => o.orderStatus === "COMPLETED").length,
                 REJECTED: allUserOrders.filter(o => o.orderStatus === "REJECTED").length,
                 CANCELLED: allUserOrders.filter(o => o.orderStatus === "CANCELLED").length,
@@ -125,10 +129,12 @@ export const ordersService = {
             const allUserOrders = await db.orm.orders.Order.where({ userId }).all();
             return {
                 ALL: allUserOrders.length,
-                PENDING_PAYMENT: allUserOrders.filter(o => o.orderStatus === "PENDING_PAYMENT").length,
+                PENDING_PAYMENT: allUserOrders.filter(o => o.orderStatus === "PENDING_PAYMENT" || o.orderStatus === "PENDING").length,
                 WAITING_APPROVAL: allUserOrders.filter(o => o.orderStatus === "WAITING_APPROVAL").length,
-                PROCESSING: allUserOrders.filter(o => o.orderStatus === "PROCESSING").length,
+                PROCESSING: allUserOrders.filter(o => o.orderStatus === "PROCESSING" || o.orderStatus === "PAID").length,
+                READY_FOR_PICKUP: allUserOrders.filter(o => o.orderStatus === "READY_FOR_PICKUP").length,
                 SHIPPED: allUserOrders.filter(o => o.orderStatus === "SHIPPED").length,
+                DELIVERED: allUserOrders.filter(o => o.orderStatus === "DELIVERED").length,
                 COMPLETED: allUserOrders.filter(o => o.orderStatus === "COMPLETED").length,
                 REJECTED: allUserOrders.filter(o => o.orderStatus === "REJECTED").length,
                 CANCELLED: allUserOrders.filter(o => o.orderStatus === "CANCELLED").length,
@@ -436,7 +442,8 @@ export const ordersService = {
                 throw new AppError(t('common.forbidden', {}, lang), 403);
             }
 
-            if (order.orderStatus !== "SHIPPED") {
+            const confirmableStatuses = ["SHIPPED", "DELIVERED", "READY_FOR_PICKUP"];
+            if (!confirmableStatuses.includes(String(order.orderStatus || "").toUpperCase())) {
                 throw new AppError(t('orders.cannot_confirm_delivered', {}, lang), 400);
             }
 
@@ -445,6 +452,15 @@ export const ordersService = {
                 .update({
                     orderStatus: "COMPLETED",
                 });
+
+            paymentEvents.emitOrderUpdated({
+                orderId: order.id,
+                slug: order.slug,
+                orderNumber: order.orderNumber,
+                paymentStatus: order.paymentStatus,
+                orderStatus: "COMPLETED",
+                updatedAt: new Date().toISOString(),
+            });
 
             await notificationsService.createNotification({
                 userId,

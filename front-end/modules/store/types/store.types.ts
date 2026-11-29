@@ -106,6 +106,10 @@ export interface StoreOrder {
   customerType?: "AGEN" | "KONSUMEN" | "STOCKIST";
   hniMemberId?: string;
   totalAmount: number;
+  subtotal?: number;
+  shippingFee?: number;
+  discount?: number;
+  cashReceived?: number | null;
   totalPoints?: number;
   status: StoreOrderStatus;
   paymentMethod: string;
@@ -138,6 +142,7 @@ export interface StoreOrder {
   actedByUserId?: string | null;
   actedByName?: string | null;
   actedBySignatureCode?: string | null;
+  esignVerifyToken?: string | null;
   createdAt: string;
   items: StoreOrderItem[];
   timeline?: StoreOrderTimelineEvent[];
@@ -330,6 +335,7 @@ export interface StoreEsignature {
   timestamp: string;
   signatureData: string;
   verificationCode: string;
+  verifyToken?: string;
   status?: "ACTIVE" | "REVOKED";
   notes?: string;
 }

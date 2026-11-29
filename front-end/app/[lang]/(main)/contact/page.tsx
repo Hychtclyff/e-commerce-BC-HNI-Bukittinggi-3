@@ -7,6 +7,7 @@ import { TijarahInput } from "@/components/atom/tijarahInput";
 import { TijarahTextArea } from "@/components/atom/tijarahTextArea";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { showToast } from "@/utils/toast";
+import { LandingAssetPicture } from "@/components/molecules/PageHeroBackground";
 import { MapPin, Phone, Mail, Clock, Send, MessageCircle } from "lucide-react";
 
 interface ContactInfo {
@@ -116,8 +117,9 @@ export default function ContactPage() {
     <div className="flex flex-col gap-0 pb-0">
       {/* 1. Full-Bleed Editorial Hero (Same style as Landing Page) */}
       <section className="relative w-screen left-1/2 -translate-x-1/2 -mt-6 overflow-hidden min-h-[340px] sm:min-h-[400px] flex flex-col justify-between text-white">
-        <img
-          src="/images/bc3-storefront.jpg"
+        <LandingAssetPicture
+          pageKey="contact_hero"
+          fallbackSrc="/images/bc3-storefront.jpg"
           alt={info.storeName}
           style={{
             maskImage: "linear-gradient(to bottom, black 90%, transparent 100%)",

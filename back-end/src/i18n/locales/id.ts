@@ -170,7 +170,7 @@ export const id = {
     cannot_cancel: "Pesanan tidak dapat dibatalkan karena sudah dalam pengemasan atau pengiriman.",
     confirm_delivered_success: "Pesanan telah dikonfirmasi selesai.",
     confirm_delivered_failed: "Gagal mengonfirmasi pesanan: {message}",
-    cannot_confirm_delivered: "Hanya pesanan yang sedang dikirim (SHIPPED) yang dapat dikonfirmasi selesai.",
+    cannot_confirm_delivered: "Hanya pesanan berstatus Dikirim (SHIPPED), Sampai Tujuan (DELIVERED), atau Siap Diambil (READY_FOR_PICKUP) yang dapat dikonfirmasi selesai.",
   },
   notifications: {
     get_notifications_success: "Daftar notifikasi berhasil diambil.",

@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { Settings, Save, ShieldCheck } from "lucide-react";
+import { Settings, Save, ShieldCheck, Image as ImageIcon, Trash2, Plus } from "lucide-react";
 import { storeApi } from "../../../api/store.api";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
+import { MediaUploader } from "@/modules/media/components/MediaUploader";
 import { showToast } from "@/utils/toast";
 
 export function StoreSettingsPanel() {
@@ -21,6 +22,23 @@ export function StoreSettingsPanel() {
   const [permissions, setPermissions] = useState<any[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState<string>("");
   const [savingRole, setSavingRole] = useState(false);
+
+  // Landing Page Asset Management (#BUG-84D4E522)
+  const [landingAssets, setLandingAssets] = useState<any[]>([]);
+  const [assetPageKey, setAssetPageKey] = useState("home_hero");
+  const [assetTitle, setAssetTitle] = useState("");
+  const [assetDesktopUrl, setAssetDesktopUrl] = useState("");
+  const [assetMobileUrl, setAssetMobileUrl] = useState("");
+  const [savingAsset, setSavingAsset] = useState(false);
+
+  const loadLandingAssets = useCallback(async () => {
+    try {
+      const list = await storeApi.getLandingAssets();
+      setLandingAssets(list);
+    } catch {
+      // ignore if user lacks permission
+    }
+  }, []);
 
   const loadRbac = useCallback(async () => {
     try {
@@ -53,7 +71,102 @@ export function StoreSettingsPanel() {
       })
       .catch(() => {});
     loadRbac();
-  }, [loadRbac]);
+    loadLandingAssets();
+  }, [loadRbac, loadLandingAssets]);
+
+  const measureImageDimensions = (url: string): Promise<{ width: number; height: number } | null> =>
+    new Promise((resolve) => {
+      if (!url) return resolve(null);
+      const img = new window.Image();
+      img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+
+  const handleSaveLandingAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assetTitle.trim() || !assetDesktopUrl.trim()) {
+      showToast.error("Data Belum Lengkap", "Judul dan URL gambar desktop wajib diisi.");
+      return;
+    }
+    setSavingAsset(true);
+    try {
+      const [deskDim, mobDim] = await Promise.all([
+        measureImageDimensions(assetDesktopUrl.trim()),
+        assetMobileUrl.trim() ? measureImageDimensions(assetMobileUrl.trim()) : Promise.resolve(null),
+      ]);
+
+      if (deskDim) {
+        if (deskDim.width <= deskDim.height) {
+          showToast.error(
+            "Orientasi Salah (Desktop)",
+            `Hero Desktop wajib Landscape (lebar > tinggi). Terdeteksi: ${deskDim.width}x${deskDim.height}px.`
+          );
+          setSavingAsset(false);
+          return;
+        }
+        if (deskDim.width < 1200 || deskDim.height < 500) {
+          showToast.error(
+            "Resolusi Terlalu Kecil (Desktop)",
+            `Minimum resolusi Desktop Hero adalah 1200x500px. Terdeteksi: ${deskDim.width}x${deskDim.height}px.`
+          );
+          setSavingAsset(false);
+          return;
+        }
+      }
+
+      if (mobDim) {
+        if (mobDim.height < mobDim.width) {
+          showToast.error(
+            "Orientasi Salah (Mobile)",
+            `Hero Mobile wajib Portrait (tinggi >= lebar). Terdeteksi: ${mobDim.width}x${mobDim.height}px.`
+          );
+          setSavingAsset(false);
+          return;
+        }
+        if (mobDim.width < 600 || mobDim.height < 700) {
+          showToast.error(
+            "Resolusi Terlalu Kecil (Mobile)",
+            `Minimum resolusi Mobile Portrait adalah 600x700px. Terdeteksi: ${mobDim.width}x${mobDim.height}px.`
+          );
+          setSavingAsset(false);
+          return;
+        }
+      }
+
+      await storeApi.saveLandingAsset({
+        pageKey: assetPageKey,
+        title: assetTitle.trim(),
+        desktopUrl: assetDesktopUrl.trim(),
+        mobileUrl: assetMobileUrl.trim() || null,
+        desktopWidth: deskDim?.width,
+        desktopHeight: deskDim?.height,
+        mobileWidth: mobDim?.width,
+        mobileHeight: mobDim?.height,
+        isActive: true,
+      });
+
+      showToast.success("Asset Disimpan", "Asset landing page berhasil disimpan ke database.");
+      setAssetTitle("");
+      setAssetDesktopUrl("");
+      setAssetMobileUrl("");
+      loadLandingAssets();
+    } catch (err: any) {
+      showToast.error("Gagal Menyimpan Asset", err?.response?.data?.message || err?.message);
+    } finally {
+      setSavingAsset(false);
+    }
+  };
+
+  const handleDeleteLandingAsset = async (id: string) => {
+    try {
+      await storeApi.deleteLandingAsset(id);
+      showToast.success("Asset Dihapus", "Asset landing page berhasil dihapus.");
+      loadLandingAssets();
+    } catch (err: any) {
+      showToast.error("Gagal Menghapus", err?.message);
+    }
+  };
 
   const activeRole = roles.find((r) => r.id === selectedRoleId);
 
@@ -289,6 +402,121 @@ export function StoreSettingsPanel() {
         </div>
       </div>
     )}
+
+      {/* Manajemen Asset Landing Page (Hero & Banner Dinamis) */}
+      <div className="bg-surface border border-border-subtle rounded-2xl p-6 space-y-5">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-primary-sage/10 text-primary-sage flex items-center justify-center">
+              <ImageIcon className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-text-primary">Manajemen Asset Landing Page</h2>
+              <p className="text-xs text-text-muted">
+                Aturan dimensi: Desktop Hero wajib <strong>Landscape</strong> (min 1200x500px), Mobile opsional wajib <strong>Portrait</strong> (min 600x700px).
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveLandingAsset} className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-canvas border border-border-subtle">
+          <div>
+            <label className="text-xs font-semibold text-text-primary">Halaman Target</label>
+            <select
+              value={assetPageKey}
+              onChange={(e) => setAssetPageKey(e.target.value)}
+              className="mt-1 w-full px-3 py-2 rounded-xl border border-border-subtle bg-surface text-sm"
+            >
+              <option value="home_hero">Hero Beranda (home_hero)</option>
+              <option value="landing_faq">Gambar FAQ Beranda (landing_faq)</option>
+              <option value="about_hero">Hero Tentang Kami (about_hero)</option>
+              <option value="about_outlet">Foto Outlet Tentang Kami (about_outlet)</option>
+              <option value="products_hero">Banner Halaman Produk (products_hero)</option>
+              <option value="news_hero">Hero Berita &amp; Edukasi (news_hero)</option>
+              <option value="contact_hero">Hero Halaman Kontak (contact_hero)</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-text-primary">Judul / Label Asset</label>
+            <input
+              value={assetTitle}
+              onChange={(e) => setAssetTitle(e.target.value)}
+              placeholder="Contoh: Banner Utama Ramadan BC3"
+              className="mt-1 w-full px-3 py-2 rounded-xl border border-border-subtle bg-surface text-sm"
+            />
+          </div>
+          <div>
+            <MediaUploader
+              value={assetDesktopUrl}
+              onChange={(url) => setAssetDesktopUrl(url)}
+              category="GENERAL"
+              entityId={`landing_${assetPageKey}_desktop`}
+              accept="image"
+              label="Gambar Desktop (Landscape, min 1200x500)"
+              helperText="Upload gambar Landscape atau tempel URL."
+              allowManualUrl
+              compact
+            />
+          </div>
+          <div>
+            <MediaUploader
+              value={assetMobileUrl}
+              onChange={(url) => setAssetMobileUrl(url)}
+              category="GENERAL"
+              entityId={`landing_${assetPageKey}_mobile`}
+              accept="image"
+              label="Gambar Mobile (Portrait, min 600x700 - Opsional)"
+              helperText="Upload gambar Portrait atau kosongkan untuk ikuti Desktop."
+              allowManualUrl
+              compact
+            />
+          </div>
+          <div className="sm:col-span-2 flex justify-end">
+            <TijarahButton
+              type="submit"
+              tijarahVariant="primary"
+              size="sm"
+              isLoading={savingAsset}
+              className="text-xs font-bold flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Simpan Asset Landing Page</span>
+            </TijarahButton>
+          </div>
+        </form>
+
+        {landingAssets.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {landingAssets.map((a) => (
+              <div key={a.id} className="p-3 rounded-xl border border-border-subtle bg-canvas/50 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={a.desktopUrl}
+                    alt={a.altText || a.title}
+                    className="w-16 h-10 rounded-lg object-cover border border-border-subtle shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-text-primary truncate">{a.title}</p>
+                    <p className="text-[10px] text-text-muted font-mono">
+                      {a.pageKey}
+                      {a.desktopWidth && a.desktopHeight ? ` • ${a.desktopWidth}x${a.desktopHeight}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteLandingAsset(a.id)}
+                  className="p-1.5 rounded-lg text-status-danger hover:bg-status-danger/10 transition-colors cursor-pointer shrink-0"
+                  title="Hapus Asset"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

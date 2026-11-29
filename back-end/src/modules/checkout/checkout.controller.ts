@@ -168,5 +168,25 @@ export const checkoutController = {
             }
             throw error;
         }
-    }
+    },
+
+    async verifyEsignature(
+        req: FastifyRequest<{ Querystring: { token?: string } }>,
+        res: FastifyReply
+    ) {
+        const lang = getLanguageFromRequest(req);
+        try {
+            const data = await checkoutService.verifyEsignature(req.query?.token || '', lang);
+            return responseUtil.success({
+                reply: res,
+                message: lang === 'en' ? 'E-signature verified.' : 'E-signature terverifikasi.',
+                data,
+            });
+        } catch (error: any) {
+            if (error instanceof AppError) {
+                return responseUtil.appError(res, error);
+            }
+            throw error;
+        }
+    },
 };

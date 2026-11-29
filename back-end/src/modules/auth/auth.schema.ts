@@ -90,4 +90,10 @@ export const changePasswordSchema = validateSchema({
   }),
 });
 
+export const devLoginSchema = validateSchema({
+  body: z.object({
+    userId: z.string().min(1),
+  }),
+});
+
 

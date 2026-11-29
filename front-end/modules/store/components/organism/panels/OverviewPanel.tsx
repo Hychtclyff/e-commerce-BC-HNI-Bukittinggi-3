@@ -121,37 +121,6 @@ export const OverviewPanel: React.FC<IOverviewPanelProps> = ({
         />
       </div>
 
-      {/* 1b. Shortcut Modul Kasir POS & Task Pickup */}
-      <div className="bg-surface border border-border-subtle rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-[var(--badge-primary-bg)] border border-[var(--badge-primary-border)] text-[var(--badge-primary-text)] flex items-center justify-center shrink-0">
-            <PackageCheck className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-text-primary">
-              Terminal Kasir Walk-In (POS) &amp; Antrean Task Pickup Toko
-            </h3>
-            <p className="text-xs text-text-muted mt-0.5">
-              Terdapat{" "}
-              <strong className="text-primary-sage">
-                {metrics.pendingPickupCount ?? 0} pesanan Ambil di Toko (Pickup)
-              </strong>{" "}
-              yang dialihkan ke meja kasir untuk disiapkan dan diserahkan langsung ke pelanggan.
-            </p>
-          </div>
-        </div>
-        <TijarahButton
-          type="button"
-          tijarahVariant="primary"
-          size="sm"
-          onClick={() => onNavigateTab("cashier")}
-          className="text-xs font-semibold h-8 px-3.5 rounded-md shrink-0 flex items-center gap-1.5"
-        >
-          <span>Buka Modul Kasir &amp; Pickup</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </TijarahButton>
-      </div>
-
       {/* 2. Ringkasan Tren Permintaan & Pasar Saat Ini (Point 5) */}
       <CurrentTrendsWidget onNavigateTab={onNavigateTab} />
 

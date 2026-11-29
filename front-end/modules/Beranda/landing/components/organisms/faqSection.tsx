@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useLocale } from "next-intl";
 import { ChevronDown, HelpCircle } from "lucide-react";
+import { LandingAssetPicture } from "@/components/molecules/PageHeroBackground";
 
 export const FaqSection: React.FC = () => {
   const locale = useLocale();
@@ -103,8 +104,9 @@ export const FaqSection: React.FC = () => {
       {/* Right: Illustration / Store Visual */}
       <div className="lg:col-span-5">
         <div className="relative overflow-hidden rounded-xl border border-border-subtle bg-canvas aspect-[4/3] lg:aspect-square">
-          <img
-            src="/images/bc3-storefront.jpg"
+          <LandingAssetPicture
+            pageKey="landing_faq"
+            fallbackSrc="/images/bc3-storefront.jpg"
             alt="Layanan Pelanggan Business Center HNI 3 Bukittinggi"
             className="w-full h-full object-cover"
           />

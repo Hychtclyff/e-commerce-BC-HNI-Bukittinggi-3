@@ -1,9 +1,23 @@
 import { FastifyInstance } from 'fastify';
 import { devQaController } from './devQa.controller';
-import { requireNonProduction } from '@/utils/authGuard';
+import { requireStoreStaff } from '@/utils/authGuard';
+import { env } from '@/config/env';
+import { responseUtil } from '@/utils/response';
+import { AppError } from '@/utils/AppError';
 
 export async function devQaRoutes(route: FastifyInstance) {
-  route.addHook('preHandler', requireNonProduction);
+  route.addHook('preHandler', async (req, reply) => {
+    if (env.NODE_ENV === 'production') {
+      if (!env.ENABLE_DEV_QA) {
+        return responseUtil.appError(
+          reply,
+          new AppError('Dev QA tracker tidak aktif di environment production.', 403),
+        );
+      }
+      // Di production/staging, wajib autentikasi staff/owner toko agar tidak terbuka untuk publik
+      return requireStoreStaff(req, reply);
+    }
+  });
 
   route.get('/schemas', devQaController.getSchemas);
   route.post('/schemas', devQaController.createSchema);

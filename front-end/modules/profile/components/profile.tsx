@@ -1,11 +1,14 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@/lib/i18n/navigation";
 import { ProfileTabType, UserProfileData } from "../types/profile.types";
 import { useProfile } from "../hooks/useProfile";
 import { useUserAddresses } from "../hooks/useUserAddresses";
 import { useKasbonCredit } from "../hooks/useKasbonCredit";
 import { useAuthStore } from "@/modules/auth/services/auth.store";
+import { authService } from "@/modules/auth/services/auth.service";
 import { ProfileHeader } from "./organism/ProfileHeader";
 import { ProfileStatsCards } from "./organism/ProfileStatsCards";
 import { ProfileTabsNav } from "./organism/ProfileTabsNav";
@@ -58,8 +61,16 @@ export function Profile() {
       window.history.replaceState({}, "", url.toString());
     }
   }, []);
+  const queryClient = useQueryClient();
+  const router = useRouter();
   const authUser = useAuthStore((state) => state.user);
-  const logout = useAuthStore((state) => state.logout);
+
+  const handleLogout = useCallback(async () => {
+    await queryClient.cancelQueries();
+    authService.logout();
+    queryClient.clear();
+    router.replace("/login");
+  }, [queryClient, router]);
 
   const {
     user: profileUser,
@@ -169,7 +180,7 @@ export function Profile() {
         <ProfileTabsNav
           activeTab={activeTab}
           onSelectTab={setActiveTab}
-          onLogout={logout}
+          onLogout={handleLogout}
         />
       </div>
 
@@ -181,7 +192,7 @@ export function Profile() {
             onSelectTab={setActiveTab}
             user={user}
             hniProfile={hniProfile}
-            onLogout={logout}
+            onLogout={handleLogout}
           />
         </aside>
 

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { TijarahCard } from "@/components/atom/tijarahCard";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
+import { AsyncProductSelect } from "@/components/molecules/AsyncProductSelect";
 import { TijarahInput } from "@/components/atom/tijarahInput";
 import { TijarahTextArea } from "@/components/atom/tijarahTextArea";
 import { TijarahSelect } from "@/components/atom/tijarahSelect";
@@ -484,30 +485,24 @@ export const NewsPanel: React.FC = () => {
                 />
               </div>
 
-              {/* Tag Produk Unggulan (#5EA17B35) */}
+              {/* Tag Produk Unggulan (#5EA17B35 & #290BEB0A Async Searchable Dropdown) */}
               <div className="space-y-2 pt-2 border-t border-border-subtle">
                 <label className="text-xs font-bold text-text-primary block">
                   Highlight / Tag Produk Terkait
                 </label>
-                <TijarahSelect
-                  aria-label="Tag Produk Terkait"
-                  selectedKey=""
-                  onSelectionChange={(key) => {
-                    const id = String(key || "");
-                    if (id && !formTaggedProductIds.includes(id)) {
-                      setFormTaggedProductIds((prev) => [...prev, id]);
+                <AsyncProductSelect
+                  selectedIds={formTaggedProductIds}
+                  fallbackProducts={availableProducts}
+                  onSelect={(prod) => {
+                    if (!formTaggedProductIds.includes(prod.id)) {
+                      setFormTaggedProductIds((prev) => [...prev, prod.id]);
+                      setAvailableProducts((prev) =>
+                        prev.some((x) => x.id === prod.id) ? prev : [...prev, prod]
+                      );
                     }
                   }}
-                  placeholder="+ Pilih produk untuk di-highlight..."
-                >
-                  {availableProducts
-                    .filter((p) => !formTaggedProductIds.includes(p.id))
-                    .map((p) => (
-                      <TijarahSelect.Item key={p.id} id={p.id}>
-                        {p.sku} — {p.name}
-                      </TijarahSelect.Item>
-                    ))}
-                </TijarahSelect>
+                  placeholder="Cari nama atau SKU produk (muncul otomatis)..."
+                />
                 {formTaggedProductIds.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {formTaggedProductIds.map((pid) => {

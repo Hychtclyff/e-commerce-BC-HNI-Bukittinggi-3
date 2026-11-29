@@ -18,6 +18,7 @@ export interface CalculateCheckoutPayload {
   addressId?: string;
   shippingCourier?: string;
   shippingCost: number;
+  paymentMethod?: PaymentMethodType;
   voucherCode?: string;
   items: CheckoutItemPayload[];
 }

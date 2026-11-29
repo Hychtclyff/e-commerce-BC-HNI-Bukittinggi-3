@@ -53,6 +53,7 @@ export function useOrders(options: UseOrdersOptions = {}) {
     refetch: refreshOrders,
   } = useQuery({
     queryKey: ["user-orders", userId, queryParams],
+    enabled: Boolean(userId),
     queryFn: async () => {
       // Direct API call without silent mock fallback
       return await profileApi.getOrders(queryParams);
@@ -67,6 +68,7 @@ export function useOrders(options: UseOrdersOptions = {}) {
     isLoading: isCountsLoading,
   } = useQuery({
     queryKey: ["user-orders-status-counts", userId],
+    enabled: Boolean(userId),
     queryFn: async () => {
       const res = await profileApi.getOrderStatusCounts(userId);
       return res || emptyCounts;

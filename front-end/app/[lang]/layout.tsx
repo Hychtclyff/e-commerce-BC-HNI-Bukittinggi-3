@@ -65,7 +65,10 @@ export default async function RootLayout({
                     themeProps={{ attribute: "class", defaultTheme: "light" }}
                 >
                     {children}
-                    {process.env.NODE_ENV === "development" && <DevBugTrackerDock />}
+                    {(process.env.NODE_ENV === "development" ||
+                        process.env.NEXT_PUBLIC_ENABLE_DEV_QA === "true") && (
+                        <DevBugTrackerDock />
+                    )}
                 </Providers>
 
                 {/* ── Analytics Scripts (non-blocking) ── */}

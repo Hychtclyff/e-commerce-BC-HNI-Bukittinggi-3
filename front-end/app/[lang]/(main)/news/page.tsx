@@ -9,6 +9,7 @@ import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
 import { formatDate } from "@/utils/formatters";
 import { Newspaper, Search, Calendar, ArrowRight } from "lucide-react";
+import { LandingAssetPicture } from "@/components/molecules/PageHeroBackground";
 
 interface NewsArticle {
   id: string;
@@ -80,8 +81,9 @@ export default function NewsPage() {
     <div className="flex flex-col gap-0 pb-12">
       {/* 1. Full-Bleed Editorial Hero matching Landing Page */}
       <section className="relative w-screen left-1/2 -translate-x-1/2 -mt-6 overflow-hidden min-h-[340px] sm:min-h-[400px] flex flex-col justify-between text-white">
-        <img
-          src="/images/bc3-storefront.jpg"
+        <LandingAssetPicture
+          pageKey="news_hero"
+          fallbackSrc="/images/bc3-storefront.jpg"
           alt="Berita & Edukasi Herbal TIJARAH BC 3"
           style={{
             maskImage: "linear-gradient(to bottom, black 90%, transparent 100%)",

@@ -8,6 +8,7 @@ import { useAuthStore } from "@/modules/auth/services/auth.store";
 export function useUserAddresses(initialAddresses?: AddressData[]) {
   const queryClient = useQueryClient();
   const authUser = useAuthStore((state) => state.user);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const userId = authUser?.id;
 
   // ── 1. Fetch Addresses Query with TanStack Query ───────────────────────────
@@ -19,6 +20,7 @@ export function useUserAddresses(initialAddresses?: AddressData[]) {
     refetch,
   } = useQuery<AddressData[], Error>({
     queryKey: ["addresses", userId],
+    enabled: Boolean(userId && isAuthenticated),
     queryFn: async () => {
       try {
         return await profileApi.getAddresses(userId);

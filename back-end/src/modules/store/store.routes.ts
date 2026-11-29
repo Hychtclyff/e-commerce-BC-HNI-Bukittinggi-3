@@ -13,6 +13,7 @@ export async function storeRoutes(route: FastifyInstance) {
   route.get('/delivery-methods/:id', storeController.getDeliveryMethodById);
   route.post('/shipping-rates', storeController.calculateShippingRates);
   route.get('/settings', erpExtensionsController.getStoreSettings);
+  route.get('/public/landing-assets', erpExtensionsController.getPublicLandingAssets);
 
   // Protected store staff routes (hanya untuk staf toko & pemilik)
   route.register(async (staffRoute) => {
@@ -193,6 +194,11 @@ export async function storeRoutes(route: FastifyInstance) {
     staffRoute.get('/rbac/permissions', erpExtensionsController.getRbacPermissions);
     staffRoute.put('/rbac/roles/:id/permissions', erpExtensionsController.updateRolePermissions);
     staffRoute.put('/rbac/users/:userId/role', erpExtensionsController.assignUserRole);
+
+    // 19. Manajemen Asset Landing Page (Hero & Banner)
+    staffRoute.get('/landing-assets', erpExtensionsController.getLandingAssets);
+    staffRoute.post('/landing-assets', erpExtensionsController.saveLandingAsset);
+    staffRoute.delete('/landing-assets/:id', erpExtensionsController.deleteLandingAsset);
   });
 }
 

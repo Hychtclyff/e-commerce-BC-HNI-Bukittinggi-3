@@ -7,6 +7,7 @@ import { useAuthStore } from "@/modules/auth/services/auth.store";
 
 export function useVouchers() {
   const authUser = useAuthStore((state) => state.user);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const userId = authUser?.id;
 
   const {
@@ -17,6 +18,7 @@ export function useVouchers() {
     refetch,
   } = useQuery<UserVoucher[], Error>({
     queryKey: ["vouchers", userId],
+    enabled: Boolean(userId && isAuthenticated),
     queryFn: async () => {
       try {
         return await profileApi.getVouchers(userId);

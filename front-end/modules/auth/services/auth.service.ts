@@ -217,4 +217,44 @@ export const authService = {
         const response = await apiClient.post("/auth/change-password", { currentPassword, newPassword });
         return response.data;
     },
+
+    devListUsers: async (q?: string) => {
+        const response = await apiClient.get("/auth/dev/users", {
+            params: q ? { q } : undefined,
+        });
+        const resData = response.data;
+        return (resData?.data ?? resData ?? []) as Array<{
+            id: string;
+            email: string;
+            fullName: string;
+            phoneNumber: string | null;
+            userType: string | null;
+            staffRole: string | null;
+            isActive: boolean;
+        }>;
+    },
+
+    devLogin: async (userId: string) => {
+        const response = await apiClient.post("/auth/dev/login", { userId });
+        const resData = response.data;
+        const payload = resData?.data ?? resData;
+        const accessToken = payload?.appToken || payload?.token || payload?.accessToken;
+        const refreshToken = payload?.refreshToken || null;
+
+        if (accessToken) {
+            useAuthStore.getState().setAuth({
+                user: payload?.user || null,
+                accessToken,
+                refreshToken,
+            });
+            if (typeof window !== "undefined") {
+                document.cookie = `access_token=${accessToken}; path=/; max-age=86400; SameSite=Lax`;
+                if (refreshToken) {
+                    document.cookie = `refresh_token=${refreshToken}; path=/; max-age=604800; SameSite=Lax`;
+                }
+            }
+        }
+
+        return resData;
+    },
 };

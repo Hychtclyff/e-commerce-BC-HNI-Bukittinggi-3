@@ -287,6 +287,7 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
           addressId: shippingType === "DELIVERY" ? (selectedAddressId || undefined) : undefined,
           shippingCourier: shippingType === "DELIVERY" ? courier : "PICKUP_STORE",
           shippingCost: fallbackShippingCost,
+          paymentMethod,
           voucherCode: selectedVoucher?.code,
           items: cartItems.map((item) => ({
             productId: item.product.id,
@@ -374,6 +375,7 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
     selectedAddressId,
     courier,
     fallbackShippingCost,
+    paymentMethod,
     selectedVoucher,
     user?.id,
     calculateCheckout,
