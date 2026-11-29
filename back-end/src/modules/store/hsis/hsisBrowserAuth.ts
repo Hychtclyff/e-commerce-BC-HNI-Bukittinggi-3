@@ -5,11 +5,19 @@ import path from 'path';
 import { AppError } from '@/utils/AppError';
 
 const BROWSER_CANDIDATES = [
+  process.env.BROWSER_EXECUTABLE_PATH || '',
+  'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+  'C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+  path.join(process.env.LOCALAPPDATA || '', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
   path.join(process.env.LOCALAPPDATA || '', 'Google\\Chrome\\Application\\chrome.exe'),
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  '/usr/bin/brave-browser',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/chromium',
 ];
 
 const HSIS_LOGIN_URL = 'https://hsis.hni.net/login/';
@@ -53,7 +61,7 @@ export async function captureHsisTokenInteractive(timeoutMs = 180000): Promise<{
   const browserPath = findBrowserExecutable();
   if (!browserPath) {
     throw new AppError(
-      'Google Chrome / Microsoft Edge tidak ditemukan di server lokal ini. Gunakan tab "Tempel Token Manual".',
+      'Browser Chromium (Brave / Chrome / Edge) tidak ditemukan di mesin server ini. Jika mengakses server cloud (Render), gunakan tab "Tempel Token Manual".',
       400
     );
   }

@@ -65,6 +65,12 @@ export const authService = {
         }
 
         userId = authData.user?.id || null;
+
+        // Jika verifikasi email dinonaktifkan (REQUIRE_EMAIL_VERIFICATION=false), auto-confirm user di Supabase Auth
+        if (!env.REQUIRE_EMAIL_VERIFICATION && userId && !authData.user?.email_confirmed_at) {
+            await supabase.auth.admin.updateUserById(userId, { email_confirm: true }).catch(() => {});
+        }
+
         const hashedPassword = await bcrypt.hash(payload.password, 10);
 
         // 2. Simpan / Sync profil pengguna ke core_auth.User (menggunakan upsert jika DB trigger sudah membuatkan row)
@@ -85,12 +91,42 @@ export const authService = {
         });
 
         const { passwordHash, ...userWithoutPassword } = user;
+
+        if (!env.REQUIRE_EMAIL_VERIFICATION) {
+            const appToken = jwt.sign(
+                {
+                    userId: user.id,
+                    email: user.email,
+                    phoneNumber: user.phoneNumber,
+                },
+                env.JWT_SECRET,
+                { expiresIn: (env.JWT_EXPIRES_IN || '1d') as jwt.SignOptions['expiresIn'] }
+            );
+            const refreshToken =
+                authData.session?.refresh_token ||
+                jwt.sign(
+                    { userId: user.id, email: user.email, type: 'refresh' },
+                    env.JWT_SECRET,
+                    { expiresIn: '7d' }
+                );
+
+            return {
+                ...userWithoutPassword,
+                user: userWithoutPassword,
+                requireOtp: false,
+                token: authData.session?.access_token || appToken,
+                appToken,
+                refreshToken,
+            };
+        }
+
         return {
             ...userWithoutPassword,
             requireOtp: true,
             email: payload.email,
             cooldownSeconds: 60,
             cooldown: 60,
+            otpExpiresInSeconds: 300,
         };
     },
 
@@ -101,22 +137,53 @@ export const authService = {
             password: payload.password,
         });
 
+        // Auto-confirm jika REQUIRE_EMAIL_VERIFICATION=false namun user di Supabase Auth belum terkonfirmasi
+        const isUnconfirmedErr =
+            authError?.code === 'email_not_confirmed' ||
+            /email not confirmed/i.test(authError?.message || '');
+
+        if ((authError || !authData.user) && isUnconfirmedErr && !env.REQUIRE_EMAIL_VERIFICATION) {
+            let targetSupaId: string | null = null;
+            const localUser = await db.orm.core_auth.User.where({ email: payload.email }).first();
+            if (localUser?.id) {
+                const { error: confirmErr } = await supabase.auth.admin.updateUserById(localUser.id, {
+                    email_confirm: true,
+                });
+                if (!confirmErr) targetSupaId = localUser.id;
+            }
+            if (!targetSupaId) {
+                const listRes = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
+                const supaUser = listRes.data?.users?.find(
+                    (u: any) => u.email?.toLowerCase() === payload.email.toLowerCase()
+                );
+                if (supaUser) {
+                    await supabase.auth.admin.updateUserById(supaUser.id, { email_confirm: true });
+                }
+            }
+            const retryRes = await supabase.auth.signInWithPassword({
+                email: payload.email,
+                password: payload.password,
+            });
+            authData = retryRes.data;
+            authError = retryRes.error;
+        }
+
         // Fallback sinkronisasi jika password lokal di core_auth.users sudah diubah namun Supabase Auth tertinggal
         if ((authError || !authData.user) && /invalid login credentials/i.test(authError?.message || '')) {
             const localUser = await db.orm.core_auth.User.where({ email: payload.email }).first();
             if (localUser?.passwordHash) {
                 const localMatch = await bcrypt.compare(payload.password, localUser.passwordHash);
                 if (localMatch) {
-                    const { error: syncErr } = await supabase.auth.admin.updateUserById(localUser.id, {
-                        password: payload.password,
-                    });
+                    const updateData: Record<string, any> = { password: payload.password };
+                    if (!env.REQUIRE_EMAIL_VERIFICATION) updateData.email_confirm = true;
+                    const { error: syncErr } = await supabase.auth.admin.updateUserById(localUser.id, updateData);
                     if (syncErr) {
                         const listRes = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
                         const supaUser = listRes.data?.users?.find(
                             (u: any) => u.email?.toLowerCase() === payload.email.toLowerCase()
                         );
                         if (supaUser) {
-                            await supabase.auth.admin.updateUserById(supaUser.id, { password: payload.password });
+                            await supabase.auth.admin.updateUserById(supaUser.id, updateData);
                         }
                     }
                     const retryRes = await supabase.auth.signInWithPassword({
@@ -267,11 +334,25 @@ export const authService = {
     },
 
     async getGoogleOAuthUrl(redirectTo?: string, lang: SupportedLanguage = 'id') {
+        const isLocalSupabase = /localhost|127\.0\.0\.1/.test(env.SUPABASE_URL);
+        if (
+            env.GOOGLE_OAUTH_ENABLED === false ||
+            (env.NODE_ENV === 'development' && isLocalSupabase && (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET))
+        ) {
+            throw new AppError(
+                lang === 'en'
+                    ? 'Google sign-in is disabled in local development mode. Please sign in with email and password.'
+                    : 'Login Google dinonaktifkan pada mode development lokal. Silakan masuk menggunakan email dan password.',
+                400
+            );
+        }
+
         try {
+            const cleanFrontendUrl = env.FRONTEND_URL.replace(/\/+$/, '');
             const { data, error } = await supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
-                    redirectTo: redirectTo || `${env.FRONTEND_URL}/id/auth/callback`,
+                    redirectTo: redirectTo || `${cleanFrontendUrl}/${lang}/auth/callback`,
                     skipBrowserRedirect: true,
                     queryParams: {
                         access_type: 'offline',
@@ -607,17 +688,26 @@ export const authService = {
             { expiresIn: (env.JWT_EXPIRES_IN || '1d') as jwt.SignOptions['expiresIn'] }
         );
 
+        const refreshToken =
+            authData.session?.refresh_token ||
+            jwt.sign(
+                { userId: user.id, email: user.email, type: 'refresh' },
+                env.JWT_SECRET,
+                { expiresIn: '7d' }
+            );
+
         const { passwordHash, ...userWithoutPassword } = user;
 
         return {
             user: userWithoutPassword,
             token: authData.session?.access_token || appToken,
             appToken,
+            refreshToken,
             message: t('auth.verify_otp_success', {}, lang),
         };
     },
     async resendOTP(email: string, type: 'signup' | 'email_change' = 'signup', lang: SupportedLanguage = 'id') {
-        const siteUrl = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+        const siteUrl = env.FRONTEND_URL.replace(/\/+$/, '');
 
         // Kirim ulang email verifikasi / OTP menggunakan supabase.auth.resend
         const { error } = await supabase.auth.resend({
@@ -644,6 +734,9 @@ export const authService = {
 
         return {
             success: true,
+            cooldownSeconds: 60,
+            cooldown: 60,
+            otpExpiresInSeconds: 300,
             message: t('auth.resend_verification_success', {}, lang),
         };
     },

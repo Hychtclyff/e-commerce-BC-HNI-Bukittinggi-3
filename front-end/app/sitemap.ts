@@ -1,7 +1,8 @@
 // app/sitemap.ts — serve di /sitemap.xml (HARUS di app/ root, bukan di [lang]/)
 import { MetadataRoute } from "next";
+import { getSiteUrl } from "@/lib/api/baseUrl";
 
-const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://tijarah.vercel.app";
+const baseUrl = getSiteUrl();
 const locales = ["id", "en"] as const;
 
 export default function sitemap(): MetadataRoute.Sitemap {

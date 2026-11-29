@@ -28,6 +28,12 @@ const envSchema = z.object({
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   BACKEND_URL: z.string().default('http://localhost:5000'),
   CORS_ORIGINS: z.string().optional(),
+  GOOGLE_OAUTH_ENABLED: z
+    .string()
+    .optional()
+    .transform((val) => (val === undefined ? undefined : val.toLowerCase() === 'true')),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
   SMTP_HOST: z.string().optional().default('smtp.gmail.com'),
   SMTP_PORT: z.coerce.number().optional().default(587),
   SMTP_USER: z.string().optional(),

@@ -9,8 +9,9 @@ import { Products } from "../organisms/productSection";
 import { NewsHighlightSection } from "../organisms/newsSection";
 import { FaqSection } from "../organisms/faqSection";
 import { LandingReveal } from "../atoms/LandingReveal";
+import { getSiteUrl } from "@/lib/api/baseUrl";
 
-const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://tijarah.vercel.app";
+const BASE_URL = getSiteUrl();
 
 // --- Dynamic SEO Metadata ---
 export async function generateMetadata(): Promise<Metadata> {

@@ -7,6 +7,8 @@ import {
 
 export interface CheckoutItemPayload {
   productId: string;
+  sku?: string;
+  productName?: string;
   qty: number;
 }
 

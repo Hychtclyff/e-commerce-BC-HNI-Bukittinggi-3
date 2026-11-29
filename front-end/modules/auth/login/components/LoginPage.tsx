@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { GoogleAuthButton, AuthAlert, AuthCardWrapper } from "@/modules/auth/components/common";
+import { isGoogleAuthEnabled } from "@/lib/api/baseUrl";
 import { LoginForm } from "./LoginForm";
 import { LoginFormData } from "@/modules/auth/services/auth.schema";
 import { authService } from "@/modules/auth/services/auth.service";
@@ -96,14 +97,18 @@ export const LoginPage = () => {
             <Suspense fallback={null}>
                 <AuthAlert />
             </Suspense>
-            <GoogleAuthButton mode="login" label={t("googleLoginBtn")} />
+            {isGoogleAuthEnabled() && (
+                <>
+                    <GoogleAuthButton mode="login" label={t("googleLoginBtn")} />
 
-            {/* Divider */}
-            <div className="flex items-center gap-3">
-                <div className="flex-1 h-px bg-border-subtle" />
-                <span className="text-xs text-text-muted px-1">{t("orDivider")}</span>
-                <div className="flex-1 h-px bg-border-subtle" />
-            </div>
+                    {/* Divider */}
+                    <div className="flex items-center gap-3">
+                        <div className="flex-1 h-px bg-border-subtle" />
+                        <span className="text-xs text-text-muted px-1">{t("orDivider")}</span>
+                        <div className="flex-1 h-px bg-border-subtle" />
+                    </div>
+                </>
+            )}
 
             {/* Email/Password Form */}
             <Suspense fallback={null}>

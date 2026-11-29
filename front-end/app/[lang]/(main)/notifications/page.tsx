@@ -1,8 +1,9 @@
 import { Metadata } from "next";
 import { getLocale } from "next-intl/server";
 import { NotificationsViewAllPage } from "@/modules/notifications";
+import { getSiteUrl } from "@/lib/api/baseUrl";
 
-const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://tijarah.vercel.app";
+const BASE_URL = getSiteUrl();
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale();

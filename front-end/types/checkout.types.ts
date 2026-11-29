@@ -55,6 +55,8 @@ export interface CheckoutPayload {
   notes?: string;
   items: {
     productId: string;
+    sku?: string;
+    productName?: string;
     qty: number;
   }[];
 }

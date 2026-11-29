@@ -4,6 +4,8 @@ import { enumSupportedLanguage } from "@/i18n";
 
 export const checkoutItemSchema = z.object({
     productId: z.string().min(1, "Product ID is required"),
+    sku: z.string().optional(),
+    productName: z.string().optional(),
     qty: z.number().int().min(1),
 });
 

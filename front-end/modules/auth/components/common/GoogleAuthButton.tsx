@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { motion } from "framer-motion";
 import { authService } from "@/modules/auth/services/auth.service";
+import { isGoogleAuthEnabled } from "@/lib/api/baseUrl";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahAlert } from "@/components/atom/tijarahAlert";
 
@@ -14,6 +15,10 @@ export interface GoogleAuthButtonProps {
 export function GoogleAuthButton({ mode = "login", label }: GoogleAuthButtonProps) {
     const [isPending, startTransition] = useTransition();
     const [error, setError] = useState<string | null>(null);
+
+    if (!isGoogleAuthEnabled()) {
+        return null;
+    }
 
     const handleClick = () => {
         setError(null);

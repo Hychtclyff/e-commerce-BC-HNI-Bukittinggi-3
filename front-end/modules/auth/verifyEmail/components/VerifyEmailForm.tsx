@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams, useRouter, useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
@@ -10,6 +10,18 @@ import { Link } from "@/lib/i18n/navigation";
 import { AuthAlert } from "@/modules/auth/components/common/AuthAlert";
 import { ResendVerificationButton } from "./ResendVerificationButton";
 import { InputOTP } from "@heroui/react";
+
+const DEFAULT_OTP_EXPIRY_SECONDS = 300; // 5 menit sesuai template & Supabase otp_expiry
+
+function getOtpExpiryKey(email: string) {
+    return `tijarah_otp_expires_at:${email.trim().toLowerCase()}`;
+}
+
+function formatRemaining(seconds: number): string {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
 export const VerifyEmailForm = () => {
     const t = useTranslations("Auth");
@@ -22,6 +34,47 @@ export const VerifyEmailForm = () => {
 
     const [otp, setOtp] = useState<string>("");
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [expiresInSeconds, setExpiresInSeconds] = useState<number | null>(null);
+
+    const resetOtpExpiry = useCallback(
+        (seconds = DEFAULT_OTP_EXPIRY_SECONDS) => {
+            if (typeof window === "undefined" || !email) return;
+            const target = Date.now() + seconds * 1000;
+            try {
+                localStorage.setItem(getOtpExpiryKey(email), String(target));
+            } catch {
+                // ignore storage error
+            }
+            setExpiresInSeconds(seconds);
+        },
+        [email]
+    );
+
+    // Sync expiry timer dari localStorage saat halaman di-reload agar tidak reset
+    useEffect(() => {
+        if (typeof window === "undefined" || !email) return;
+        const key = getOtpExpiryKey(email);
+
+        const syncFromStorage = () => {
+            try {
+                const raw = localStorage.getItem(key);
+                if (raw) {
+                    const remaining = Math.max(0, Math.ceil((Number(raw) - Date.now()) / 1000));
+                    setExpiresInSeconds(remaining);
+                } else {
+                    const target = Date.now() + DEFAULT_OTP_EXPIRY_SECONDS * 1000;
+                    localStorage.setItem(key, String(target));
+                    setExpiresInSeconds(DEFAULT_OTP_EXPIRY_SECONDS);
+                }
+            } catch {
+                setExpiresInSeconds(DEFAULT_OTP_EXPIRY_SECONDS);
+            }
+        };
+
+        syncFromStorage();
+        const timer = setInterval(syncFromStorage, 1000);
+        return () => clearInterval(timer);
+    }, [email]);
 
     const { mutate: verifyOtp, isPending } = useMutation({
         mutationFn: (code: string) => authService.verifyOtp(email, code),
@@ -30,7 +83,14 @@ export const VerifyEmailForm = () => {
                 setErrorMessage(data.error);
                 return;
             }
-            // Setelah OTP berhasil diverifikasi, redirect ke homepage
+            if (typeof window !== "undefined" && email) {
+                try {
+                    localStorage.removeItem(getOtpExpiryKey(email));
+                    localStorage.removeItem(`tijarah_otp_resend_until:signup:${email.trim().toLowerCase()}`);
+                } catch {
+                    // ignore
+                }
+            }
             router.push(`/${lang}?success=email-verified`);
             router.refresh();
         },
@@ -55,7 +115,6 @@ export const VerifyEmailForm = () => {
 
                 <div className="relative z-10 flex flex-col gap-6 justify-center items-center">
                     <div>
-                        {/* Animated envelope icon */}
                         <div className="mx-auto flex items-center justify-center w-20 h-20 rounded-full bg-primary-sage/10 mb-5">
                             <svg
                                 className="w-10 h-10 text-primary-sage animate-[fadeInDown_0.5s_ease_both]"
@@ -70,7 +129,7 @@ export const VerifyEmailForm = () => {
                         <h1 className="text-2xl font-extrabold text-text-primary text-center">
                             {t("verifyEmailTitle")}
                         </h1>
-                        <p className="mt-3 text-sm text-text-muted leading-relaxed max-w-xs mx-auto">
+                        <p className="mt-3 text-sm text-text-muted leading-relaxed max-w-xs mx-auto text-center">
                             {t("verifyEmailDesc")}
                         </p>
                         {email && (
@@ -81,7 +140,7 @@ export const VerifyEmailForm = () => {
                     </div>
 
                     {errorMessage && (
-                        <div className="rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-2.5 text-xs text-status-danger">
+                        <div className="rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-2.5 text-xs text-status-danger w-full text-center">
                             {errorMessage}
                         </div>
                     )}
@@ -109,22 +168,41 @@ export const VerifyEmailForm = () => {
                                 <InputOTP.Slot index={5} />
                             </InputOTP.Group>
                         </InputOTP>
+
+                        {expiresInSeconds !== null && (
+                            <p className={`text-xs mt-1 font-medium ${expiresInSeconds === 0 ? "text-status-danger" : "text-text-muted"}`}>
+                                {expiresInSeconds > 0
+                                    ? `${t("verifyOtpExpiresIn")} ${formatRemaining(expiresInSeconds)}`
+                                    : t("verifyOtpExpired")}
+                            </p>
+                        )}
+
                         {isPending && (
                             <p className="text-xs text-primary-sage animate-pulse mt-1">
-                                Memverifikasi kode OTP...
+                                {t("verifyVerifying")}
                             </p>
                         )}
                     </div>
 
-                    <div className="flex items-center justify-center gap-1.5 px-1 pt-1">
-                        <p className="text-xs text-text-muted">Didn&apos;t receive a code?</p>
-                        <ResendVerificationButton email={email} type="signup" />
+                    <div className="flex flex-col items-center justify-center gap-1.5 px-1 pt-1 w-full">
+                        <p className="text-xs text-text-muted">{t("verifyNoEmail")}</p>
+                        <ResendVerificationButton
+                            email={email}
+                            type="signup"
+                            label={t("verifyResendBtn")}
+                            loadingLabel={t("verifySending")}
+                            onResent={(secs) => {
+                                setOtp("");
+                                setErrorMessage(null);
+                                resetOtpExpiry(secs);
+                            }}
+                        />
                     </div>
 
-                    <div className="h-px bg-border-subtle" />
+                    <div className="h-px bg-border-subtle w-full" />
 
                     {/* Bottom links */}
-                    <div className="flex flex-col gap-2">
+                    <div className="flex flex-col items-center gap-2">
                         <Link
                             href="/login"
                             className="text-sm font-semibold text-primary-sage hover:text-primary-dark hover:underline transition-colors"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState, useEffect, useTransition, useCallback } from "react";
 import { authService } from "@/modules/auth/services/auth.service";
 import clsx from "clsx";
 import { TijarahButton } from "@/components/atom/tijarahButton";
@@ -22,41 +22,93 @@ export interface ResendVerificationButtonProps {
     label?: string;
     loadingLabel?: string;
     type?: "signup" | "email_change";
-    initialCooldown?: number; // State awal cooldown (default 60s)
+    initialCooldown?: number;
     variant?: ResendBtnVariant;
     className?: string;
+    onResent?: (otpExpiresInSeconds: number) => void;
+}
+
+function getResendStorageKey(email: string, type: string) {
+    return `tijarah_otp_resend_until:${type}:${email.trim().toLowerCase()}`;
 }
 
 export function ResendVerificationButton({
     email = "",
-    label = "Resend Code",
-    loadingLabel = "Sending...",
+    label = "Kirim Ulang Kode",
+    loadingLabel = "Mengirim...",
     type = "signup",
     initialCooldown = 60,
     variant = "link",
     className = "",
+    onResent,
 }: ResendVerificationButtonProps) {
     const [isPending, startTransition] = useTransition();
-    const [cooldown, setCooldown] = useState(initialCooldown);
+    const [cooldown, setCooldown] = useState(0);
     const [errorText, setErrorText] = useState<string | null>(null);
     const [successText, setSuccessText] = useState<string | null>(null);
 
-    // Countdown timer 60 detik
-    useEffect(() => {
-        if (cooldown <= 0) return;
+    const persistCooldown = useCallback(
+        (seconds: number) => {
+            if (typeof window === "undefined" || !email) return;
+            const target = Date.now() + seconds * 1000;
+            try {
+                localStorage.setItem(getResendStorageKey(email, type), String(target));
+            } catch {
+                // ignore storage error
+            }
+            setCooldown(seconds);
+        },
+        [email, type]
+    );
 
+    // Sync cooldown dari localStorage saat mount / email berubah agar tidak reset saat reload
+    useEffect(() => {
+        if (typeof window === "undefined" || !email) {
+            setCooldown(0);
+            return;
+        }
+        const key = getResendStorageKey(email, type);
+        try {
+            const raw = localStorage.getItem(key);
+            if (raw) {
+                const remaining = Math.ceil((Number(raw) - Date.now()) / 1000);
+                setCooldown(remaining > 0 ? remaining : 0);
+            } else if (initialCooldown > 0) {
+                const target = Date.now() + initialCooldown * 1000;
+                localStorage.setItem(key, String(target));
+                setCooldown(initialCooldown);
+            }
+        } catch {
+            setCooldown(initialCooldown);
+        }
+    }, [email, type, initialCooldown]);
+
+    // Tick berbasis timestamp agar tetap akurat meski tab background / sleep
+    useEffect(() => {
+        if (cooldown <= 0 || typeof window === "undefined" || !email) return;
+
+        const key = getResendStorageKey(email, type);
         const timer = setInterval(() => {
-            setCooldown((prev) => {
-                if (prev <= 1) {
-                    clearInterval(timer);
-                    return 0;
+            try {
+                const raw = localStorage.getItem(key);
+                if (!raw) {
+                    setCooldown(0);
+                    return;
                 }
-                return prev - 1;
-            });
+                const remaining = Math.ceil((Number(raw) - Date.now()) / 1000);
+                if (remaining <= 0) {
+                    setCooldown(0);
+                    clearInterval(timer);
+                } else {
+                    setCooldown(remaining);
+                }
+            } catch {
+                setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+            }
         }, 1000);
 
         return () => clearInterval(timer);
-    }, [cooldown]);
+    }, [cooldown, email, type]);
 
     const handleResend = () => {
         if (cooldown > 0 || !email) return;
@@ -69,14 +121,17 @@ export function ResendVerificationButton({
                 if (res?.error) {
                     setErrorText(res.error);
                 } else {
-                    const cd =
-                        res?.data?.cooldownSeconds ||
-                        res?.data?.cooldown ||
+                    const payload = res?.data ?? res;
+                    const cd = Number(
+                        payload?.cooldownSeconds ||
+                        payload?.cooldown ||
                         res?.cooldownSeconds ||
-                        res?.cooldown ||
-                        60;
+                        60
+                    );
+                    const expiresIn = Number(payload?.otpExpiresInSeconds || 300);
                     setSuccessText(res?.message || "Kode OTP baru telah dikirim ke email Anda.");
-                    setCooldown(cd);
+                    persistCooldown(cd);
+                    onResent?.(expiresIn);
                 }
             } catch (err: any) {
                 console.error("Gagal mengirim ulang OTP:", err);
@@ -88,20 +143,22 @@ export function ResendVerificationButton({
 
                 setErrorText(msg);
 
-                const cd =
+                const cd = Number(
                     err?.response?.data?.data?.cooldownSeconds ||
                     err?.response?.data?.cooldownSeconds ||
                     err?.data?.cooldownSeconds ||
-                    60;
+                    60
+                );
 
-                // Jika error berkenaan dengan rate limit 60s, jalankan cooldown dari BE
                 if (
                     msg.includes("60 seconds") ||
+                    msg.includes("60 detik") ||
                     msg.includes("rate limit") ||
                     msg.includes("security purposes") ||
+                    err?.status === 429 ||
                     err?.response?.status === 429
                 ) {
-                    setCooldown(cd);
+                    persistCooldown(cd);
                 }
             }
         });
@@ -147,5 +204,3 @@ export function ResendVerificationButton({
         </div>
     );
 }
-
-export default ResendVerificationButton;

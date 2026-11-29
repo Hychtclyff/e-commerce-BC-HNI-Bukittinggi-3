@@ -27,6 +27,13 @@ export const authController = {
                     fullName: data.fullName,
                     phoneNumber: data.phoneNumber,
                     email: data.email,
+                    requireOtp: data.requireOtp,
+                    ...(data.appToken ? {
+                        user: data.user,
+                        token: data.token,
+                        appToken: data.appToken,
+                        refreshToken: data.refreshToken,
+                    } : {}),
                 },
             });
         } catch (error: any) {

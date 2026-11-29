@@ -41,7 +41,30 @@ export const authService = {
 
     register: async (body: RegisterDto) => {
         const response = await apiClient.post("/auth/register", body);
-        return response.data;
+        const resData = response.data;
+        const payload = resData?.data ?? resData;
+        const accessToken = payload?.appToken || payload?.token || payload?.accessToken;
+        const refreshToken = payload?.refreshToken || null;
+
+        if (payload?.requireOtp === false && accessToken) {
+            useAuthStore.getState().setAuth({
+                user: payload?.user || {
+                    id: payload?.id || "",
+                    email: payload?.email || body.email,
+                    fullName: payload?.fullName || body.fullName,
+                },
+                accessToken,
+                refreshToken,
+            });
+            if (typeof window !== "undefined") {
+                document.cookie = `access_token=${accessToken}; path=/; max-age=86400; SameSite=Lax`;
+                if (refreshToken) {
+                    document.cookie = `refresh_token=${refreshToken}; path=/; max-age=604800; SameSite=Lax`;
+                }
+            }
+        }
+
+        return resData;
     },
 
     refresh: async () => {

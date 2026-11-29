@@ -7,9 +7,10 @@ import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { MetaPixel } from "@/components/analytics/MetaPixel";
 import { AnalyticsRouteTracker } from "@/components/analytics/AnalyticsRouteTracker";
 import { DevBugTrackerDock } from "@/components/dev/DevBugTrackerDock";
+import { getSiteUrl } from "@/lib/api/baseUrl";
 import { Suspense } from "react";
 
-const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://tijarah.vercel.app";
+const BASE_URL = getSiteUrl();
 
 export const metadata: Metadata = {
     metadataBase: new URL(BASE_URL),

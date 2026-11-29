@@ -24,8 +24,6 @@ export interface RegisterFormProps {
     passwordLabel: string;
     passwordPlaceholder: string;
     registerBtnLabel: string;
-    optionalLabel?: string;
-    hniIdLaterInfo: string;
 }
 
 const COUNTRY_CODES = [
@@ -49,7 +47,6 @@ export function RegisterForm({
     passwordLabel,
     passwordPlaceholder,
     registerBtnLabel,
-    hniIdLaterInfo,
 }: RegisterFormProps) {
     const router = useRouter();
     const [isPending, startTransition] = useTransition();
@@ -81,15 +78,19 @@ export function RegisterForm({
                 const sanitizedPhone = data.phoneNumber.replace(/^0+/, "");
                 const formattedPhone = `${countryCode}${sanitizedPhone}`;
 
-                await authService.register({
+                const res = await authService.register({
                     email: data.email,
                     password: data.password,
                     fullName: data.fullName,
                     phoneNumber: formattedPhone,
                 });
 
-                // Auto login or redirect to verify-email
-                router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);
+                const payload = res?.data ?? res;
+                if (payload?.requireOtp === false) {
+                    router.push(payload?.appToken || payload?.token ? "/" : "/login");
+                } else {
+                    router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);
+                }
             } catch (err: any) {
                 setServerError(
                     err.message || "Pendaftaran gagal. Silakan periksa kembali data Anda."
@@ -308,14 +309,6 @@ export function RegisterForm({
                         }
                     />
                 )}
-            />
-
-            {/* Info Box HNI ID */}
-            <TijarahAlert
-                tijarahVariant="warning"
-                title="Informasi ID HNI"
-                description={hniIdLaterInfo}
-                className="w-full text-xs"
             />
 
             {/* Submit Button */}

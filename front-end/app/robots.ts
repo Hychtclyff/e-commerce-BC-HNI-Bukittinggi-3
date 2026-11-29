@@ -1,7 +1,8 @@
 // app/robots.ts — serve di /robots.txt (HARUS di app/ root)
 import { MetadataRoute } from "next";
+import { getSiteUrl } from "@/lib/api/baseUrl";
 
-const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://tijarah.vercel.app";
+const baseUrl = getSiteUrl();
 
 export default function robots(): MetadataRoute.Robots {
     return {

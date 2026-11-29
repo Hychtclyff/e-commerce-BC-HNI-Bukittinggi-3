@@ -1,7 +1,8 @@
-import { db } from "@/prisma/db";
+import { db, pool } from "@/prisma/db";
 import { AppError } from "@/utils/AppError";
 import { SupportedLanguage, t } from "@/i18n";
 import {
+  CheckoutItem,
   CalculateCheckoutBody,
   ProcessCheckoutBody,
   ApproveOrderBody,
@@ -56,6 +57,128 @@ async function resolveServerShippingCost(
   return Math.max(0, Number(fallbackCost) || 0);
 }
 
+const LEGACY_MOCK_ID_TO_SKU: Record<string, string> = {
+  p_01: "HNI-MHS-100",
+  p_02: "HNI-MADU-250",
+  p_03: "HNI-SEVEL-20",
+  p_04: "HNI-EXF-250",
+  p_05: "HNI-HABB-50",
+  p_06: "HNI-PGH-120",
+};
+
+interface ResolvedCheckoutProduct {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  normalPrice: number;
+  agentPrice: number;
+  tpPoints: number;
+  stock: number;
+  isActive: boolean;
+  allowAgentPrice: boolean;
+  isNonHni?: boolean;
+}
+
+async function resolveCheckoutProduct(item: CheckoutItem): Promise<ResolvedCheckoutProduct | null> {
+  const lookupId = String(item.productId || "").trim();
+  const lookupSku = String(item.sku || LEGACY_MOCK_ID_TO_SKU[lookupId] || "").trim();
+  const lookupName = String(item.productName || "").trim();
+
+  // 1. Cari berdasarkan UUID / ID di products.products
+  let product = lookupId
+    ? await db.orm.products.Product.where({ id: lookupId }).first()
+    : null;
+
+  // 2. Fallback berdasarkan SKU (mengatasi pergantian UUID saat ganti DB lokal/cloud atau mock ID)
+  if (!product && (lookupSku || lookupId)) {
+    const skuCandidates = Array.from(new Set([lookupSku, lookupId].filter(Boolean)));
+    for (const candidate of skuCandidates) {
+      product = await db.orm.products.Product.where({ sku: candidate }).first();
+      if (product) break;
+    }
+  }
+
+  // 3. Fallback berdasarkan nama produk persis (case-insensitive) jika keranjang lama belum punya SKU
+  if (!product && lookupName) {
+    try {
+      const byNameRes = await pool.query(
+        `SELECT id, sku, name, category, "normalPrice", "agentPrice", "tpPoints", stock, "isActive",
+                COALESCE(allow_agent_price, true) AS "allowAgentPrice"
+         FROM products.products
+         WHERE LOWER(name) = LOWER($1)
+         LIMIT 1`,
+        [lookupName]
+      );
+      if (byNameRes.rows[0]) {
+        const r = byNameRes.rows[0];
+        return {
+          id: r.id,
+          sku: r.sku,
+          name: r.name,
+          category: r.category,
+          normalPrice: Number(r.normalPrice || 0),
+          agentPrice: Number(r.agentPrice || r.normalPrice || 0),
+          tpPoints: Number(r.tpPoints || 0),
+          stock: Number(r.stock ?? 0),
+          isActive: r.isActive !== false,
+          allowAgentPrice: r.allowAgentPrice !== false,
+        };
+      }
+    } catch {
+      // Ignore query fallback error
+    }
+  }
+
+  if (product) {
+    return {
+      id: product.id,
+      sku: product.sku,
+      name: product.name,
+      category: product.category,
+      normalPrice: Number(product.normalPrice || 0),
+      agentPrice: Number(product.agentPrice || product.normalPrice || 0),
+      tpPoints: Number(product.tpPoints || 0),
+      stock: Number(product.stock ?? 0),
+      isActive: product.isActive !== false,
+      allowAgentPrice: product.allowAgentPrice !== false,
+    };
+  }
+
+  // 4. Fallback ke produk mitra Non-HNI (store.non_hni_products) yang tampil di katalog shop
+  try {
+    const nhRes = await pool.query(
+      `SELECT id, sku, name, category, price, stock
+       FROM store.non_hni_products
+       WHERE id = $1
+          OR ($2::text <> '' AND LOWER(COALESCE(sku, '')) = LOWER($2))
+          OR ($3::text <> '' AND LOWER(name) = LOWER($3))
+       LIMIT 1`,
+      [lookupId, lookupSku || lookupId, lookupName]
+    );
+    if (nhRes.rows[0]) {
+      const nh = nhRes.rows[0];
+      return {
+        id: nh.id,
+        sku: nh.sku || nh.id,
+        name: nh.name,
+        category: nh.category || "Non-HNI",
+        normalPrice: Number(nh.price || 0),
+        agentPrice: Number(nh.price || 0),
+        tpPoints: 0,
+        stock: Number(nh.stock ?? 0),
+        isActive: true,
+        allowAgentPrice: false,
+        isNonHni: true,
+      };
+    }
+  } catch {
+    // Ignore if store.non_hni_products not initialized
+  }
+
+  return null;
+}
+
 export const checkoutService = {
   async calculateCheckout(
     userId: string,
@@ -77,17 +200,10 @@ export const checkoutService = {
 
       let subtotal = 0;
       let totalTpPoints = 0;
+      const voucherContextItems = [];
 
       for (const item of payload.items) {
-        const lookupKey = String(item.productId || "").trim();
-        let product = await db.orm.products.Product.where({
-          id: lookupKey,
-        }).first();
-        if (!product) {
-          product = await db.orm.products.Product.where({
-            sku: lookupKey,
-          }).first();
-        }
+        const product = await resolveCheckoutProduct(item);
         if (!product) {
           throw new AppError(t("products.product_not_found", {}, lang), 404);
         }
@@ -113,21 +229,14 @@ export const checkoutService = {
 
         subtotal += unitPrice * item.qty;
         totalTpPoints += tp * item.qty;
-      }
 
-      const voucherContextItems = [];
-      for (const item of payload.items) {
-        let p = await db.orm.products.Product.where({ id: item.productId }).first();
-        if (!p) p = await db.orm.products.Product.where({ sku: item.productId }).first();
-        if (p) {
-          voucherContextItems.push({
-            productId: p.id,
-            sku: p.sku,
-            category: p.category,
-            qty: item.qty,
-            tpPoints: p.tpPoints || 0,
-          });
-        }
+        voucherContextItems.push({
+          productId: product.id,
+          sku: product.sku,
+          category: product.category,
+          qty: item.qty,
+          tpPoints: product.tpPoints || 0,
+        });
       }
 
       const shippingCost = await resolveServerShippingCost(
@@ -217,15 +326,7 @@ export const checkoutService = {
       }> = [];
 
       for (const item of payload.items) {
-        const lookupKey = String(item.productId || "").trim();
-        let product = await db.orm.products.Product.where({
-          id: lookupKey,
-        }).first();
-        if (!product) {
-          product = await db.orm.products.Product.where({
-            sku: lookupKey,
-          }).first();
-        }
+        const product = await resolveCheckoutProduct(item);
         if (!product) {
           throw new AppError(t("products.product_not_found", {}, lang), 404);
         }
@@ -240,16 +341,6 @@ export const checkoutService = {
             t(
               "checkout.insufficient_stock",
               { productName: product.name, stock: Number(product.stock ?? 0) },
-              lang,
-            ),
-            400,
-          );
-        }
-        if (product.stock < item.qty) {
-          throw new AppError(
-            t(
-              "checkout.insufficient_stock",
-              { productName: product.name, stock: product.stock },
               lang,
             ),
             400,
@@ -508,7 +599,7 @@ export const checkoutService = {
         }
       }
 
-      // Kurangi stok produk secara atomik
+      // Kurangi stok produk secara atomik (baik HNI maupun Non-HNI)
       for (const item of processedItems) {
         const product = await db.orm.products.Product.where({
           id: item.productId,
@@ -517,6 +608,13 @@ export const checkoutService = {
           await db.orm.products.Product.where({ id: product.id }).update({
             stock: Math.max(0, product.stock - item.qty),
           });
+        } else {
+          await pool
+            .query(
+              `UPDATE store.non_hni_products SET stock = GREATEST(0, stock - $1), updated_at = NOW() WHERE id = $2`,
+              [item.qty, item.productId]
+            )
+            .catch(() => {});
         }
       }
 

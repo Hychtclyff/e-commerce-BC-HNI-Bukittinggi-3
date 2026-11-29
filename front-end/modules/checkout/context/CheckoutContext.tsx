@@ -11,6 +11,7 @@ import {
   OrderStatusType,
 } from "@/types/checkout.types";
 import { useCart } from "@/modules/shop/hooks/useCart";
+import { useCartStore } from "@/modules/shop/store/cart.store";
 import { useProfile } from "@/modules/profile/hooks/useProfile";
 import { useUserAddresses } from "@/modules/profile/hooks/useUserAddresses";
 import { calculateVoucherDiscount } from "@/utils/voucher";
@@ -289,6 +290,8 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
           voucherCode: selectedVoucher?.code,
           items: cartItems.map((item) => ({
             productId: item.product.id,
+            sku: item.product.sku,
+            productName: item.product.name,
             qty: item.qty,
           })),
         };
@@ -306,15 +309,21 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
           });
         }
       } catch (err: any) {
-        const status = err?.response?.status ?? err?.statusCode;
-        // Jika kalkulasi server gagal akibat produk di localStorage sudah tidak ada / ID berubah pasca reset DB
+        const status = err?.status ?? err?.response?.status ?? err?.statusCode;
+        // Jika kalkulasi server gagal akibat produk di localStorage sudah tidak ada / ID berubah pasca ganti/reset DB
         if (status === 404 && /product|produk/i.test(err?.message || "")) {
           try {
             const liveProducts = await shopApi.getProducts();
             if (Array.isArray(liveProducts) && liveProducts.length > 0 && isMounted) {
               const byId = new Map(liveProducts.map((p) => [p.id, p]));
-              const bySku = new Map(liveProducts.map((p) => [String(p.sku || "").toLowerCase(), p]));
-              const byName = new Map(liveProducts.map((p) => [String(p.name || "").toLowerCase(), p]));
+              const bySku = new Map(
+                liveProducts
+                  .filter((p) => p.sku)
+                  .map((p) => [String(p.sku).toLowerCase(), p])
+              );
+              const byName = new Map(
+                liveProducts.map((p) => [String(p.name || "").toLowerCase(), p])
+              );
 
               let changed = false;
               const reconciled = cartItems
@@ -333,8 +342,7 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
                 .filter(Boolean) as typeof cartItems;
 
               if (changed) {
-                localStorage.setItem("hni_tijarah_cart", JSON.stringify(reconciled));
-                window.location.reload();
+                useCartStore.setState({ cartItems: reconciled });
                 return;
               }
             }
@@ -466,6 +474,8 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
       notes: effectiveNotes,
       items: cartItems.map((item) => ({
         productId: item.product.id,
+        sku: item.product.sku,
+        productName: item.product.name,
         qty: item.qty,
       })),
     };

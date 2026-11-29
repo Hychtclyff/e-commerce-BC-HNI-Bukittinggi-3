@@ -3,8 +3,9 @@ import { Button, Card, Chip } from "@heroui/react";
 import { getTranslations } from "next-intl/server";
 import { getLocale } from "next-intl/server";
 import Landing from "@/modules/Beranda/landing";
+import { getSiteUrl } from "@/lib/api/baseUrl";
 
-const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://tijarah.vercel.app";
+const BASE_URL = getSiteUrl();
 
 // --- Dynamic SEO Metadata ---
 export async function generateMetadata(): Promise<Metadata> {

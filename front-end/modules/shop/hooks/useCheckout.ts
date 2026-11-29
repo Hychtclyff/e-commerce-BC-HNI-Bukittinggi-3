@@ -98,6 +98,8 @@ export function useCheckout({
         notes: customAddressText ? `${customAddressText} - Catatan: ${notes}` : notes,
         items: cartItems.map((item) => ({
           productId: item.product.id,
+          sku: item.product.sku,
+          productName: item.product.name,
           qty: item.qty,
         })),
       };

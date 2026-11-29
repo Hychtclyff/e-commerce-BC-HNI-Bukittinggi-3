@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { Link } from "@/lib/i18n/navigation";
 import { Suspense } from "react";
 import { GoogleAuthButton, AuthAlert, AuthCardWrapper } from "@/modules/auth/components/common";
+import { isGoogleAuthEnabled } from "@/lib/api/baseUrl";
 import { RegisterForm } from "./RegisterForm";
 import { ScrollShadow } from "@heroui/react";
 
@@ -30,14 +31,18 @@ export async function RegisterPage() {
                 </Suspense>
 
                 {/* Google OAuth Button */}
-                <GoogleAuthButton mode="register" label={t("googleRegisterBtn")} />
+                {isGoogleAuthEnabled() && (
+                    <>
+                        <GoogleAuthButton mode="register" label={t("googleRegisterBtn")} />
 
-                {/* Divider */}
-                <div className="flex items-center gap-3">
-                    <div className="flex-1 h-px bg-border-subtle" />
-                    <span className="text-xs text-text-muted px-1">{t("orDivider")}</span>
-                    <div className="flex-1 h-px bg-border-subtle" />
-                </div>
+                        {/* Divider */}
+                        <div className="flex items-center gap-3">
+                            <div className="flex-1 h-px bg-border-subtle" />
+                            <span className="text-xs text-text-muted px-1">{t("orDivider")}</span>
+                            <div className="flex-1 h-px bg-border-subtle" />
+                        </div>
+                    </>
+                )}
 
                 {/* Email/Password Form */}
                 <RegisterForm
@@ -50,8 +55,6 @@ export async function RegisterPage() {
                     passwordLabel={t("passwordLabel")}
                     passwordPlaceholder={t("passwordPlaceholder")}
                     registerBtnLabel={t("registerBtn")}
-                    optionalLabel={t("optional")}
-                    hniIdLaterInfo={t("hniIdLaterInfo")}
                 />
 
                 {/* Login link */}

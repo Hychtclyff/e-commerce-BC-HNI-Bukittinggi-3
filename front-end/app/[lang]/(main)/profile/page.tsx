@@ -4,8 +4,9 @@ import { getTranslations, getLocale } from "next-intl/server";
 import { title, subtitle } from "@/components/primitives";
 import Products from "@/modules/Beranda/products";
 import Profile from "@/modules/profile";
+import { getSiteUrl } from "@/lib/api/baseUrl";
 
-const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://tijarah.vercel.app";
+const BASE_URL = getSiteUrl();
 
 export async function generateMetadata(): Promise<Metadata> {
     const locale = await getLocale();
