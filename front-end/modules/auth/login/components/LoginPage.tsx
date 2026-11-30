@@ -8,6 +8,8 @@ import { useMutation } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { GoogleAuthButton, AuthAlert, AuthCardWrapper, DevQuickLogin } from "@/modules/auth/components/common";
 import { isGoogleAuthEnabled } from "@/lib/api/baseUrl";
+import { getPostLoginRedirectPath } from "@/lib/auth/erpAccess";
+import { useAuthStore } from "@/modules/auth/services/auth.store";
 import { LoginForm } from "./LoginForm";
 import { LoginFormData } from "@/modules/auth/services/auth.schema";
 import { authService } from "@/modules/auth/services/auth.service";
@@ -30,17 +32,16 @@ export const LoginPage = () => {
     const { mutate: login, isPending } = useMutation({
         mutationKey: ["login"],
         mutationFn: (data: LoginFormData) => authService.login(data),
-        onSuccess: () => {
+        onSuccess: (resData: any) => {
             setServerError(null);
             setServerHint(null);
-            if (typeof window !== "undefined") {
-                const nextUrl = new URLSearchParams(window.location.search).get("next");
-                if (nextUrl && nextUrl.startsWith("/")) {
-                    router.push(nextUrl);
-                    return;
-                }
-            }
-            router.push("/");
+            const loggedUser =
+                resData?.data?.user || resData?.user || useAuthStore.getState().user;
+            const nextUrl =
+                typeof window !== "undefined"
+                    ? new URLSearchParams(window.location.search).get("next")
+                    : null;
+            router.push(getPostLoginRedirectPath(loggedUser, nextUrl));
         },
         onError: (error: any, variables: LoginFormData) => {
             const resData = error?.data || error?.response?.data;

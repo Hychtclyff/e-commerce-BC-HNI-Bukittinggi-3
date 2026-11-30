@@ -32,3 +32,13 @@ export function hasErpPermission(
   }
   return hasErpAccess(user);
 }
+
+export function getPostLoginRedirectPath(
+  user: Record<string, any> | null | undefined,
+  nextUrl?: string | null
+): string {
+  if (nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//")) {
+    return nextUrl;
+  }
+  return hasErpAccess(user) ? "/store" : "/";
+}

@@ -5,6 +5,8 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { Search, Zap, RefreshCw, Loader2, ShieldAlert } from "lucide-react";
 import { authService } from "@/modules/auth/services/auth.service";
+import { useAuthStore } from "@/modules/auth/services/auth.store";
+import { getPostLoginRedirectPath } from "@/lib/auth/erpAccess";
 
 export function DevQuickLogin() {
     if (process.env.NODE_ENV !== "development") {
@@ -40,15 +42,14 @@ function DevQuickLoginPanel() {
             setErrorMsg(null);
             return authService.devLogin(userId);
         },
-        onSuccess: () => {
-            if (typeof window !== "undefined") {
-                const nextUrl = new URLSearchParams(window.location.search).get("next");
-                if (nextUrl && nextUrl.startsWith("/")) {
-                    router.push(nextUrl);
-                    return;
-                }
-            }
-            router.push("/");
+        onSuccess: (resData: any) => {
+            const loggedUser =
+                resData?.data?.user || resData?.user || useAuthStore.getState().user;
+            const nextUrl =
+                typeof window !== "undefined"
+                    ? new URLSearchParams(window.location.search).get("next")
+                    : null;
+            router.push(getPostLoginRedirectPath(loggedUser, nextUrl));
         },
         onError: (err: any) => {
             const msg =
