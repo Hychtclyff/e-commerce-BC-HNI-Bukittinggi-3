@@ -15,7 +15,10 @@ export interface UseNotificationsOptions {
 export function useNotifications(options: UseNotificationsOptions = {}) {
   const queryClient = useQueryClient();
   const authUser = useAuthStore((state) => state.user);
-  const userId = authUser?.id || (typeof window !== "undefined" ? useAuthStore.getState().user?.id : undefined);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const hasHydrated = useAuthStore((state) => state._hasHydrated);
+  const userId = authUser?.id;
+  const authReady = hasHydrated && Boolean(userId && accessToken);
 
   const queryParams = {
     userId,
@@ -34,6 +37,7 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
     refetch: refetchNotifications,
   } = useQuery({
     queryKey: ["user-notifications", userId, queryParams],
+    enabled: authReady,
     queryFn: async () => {
       return await notificationsApi.getNotifications(queryParams);
     },
@@ -46,10 +50,11 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
     refetch: refetchUnreadCount,
   } = useQuery({
     queryKey: ["user-notifications-unread", userId],
+    enabled: authReady,
     queryFn: async () => {
       return await notificationsApi.getUnreadCount(userId);
     },
-    refetchInterval: 1000 * 30, // 30 seconds
+    refetchInterval: authReady ? 1000 * 30 : false, // 30 seconds
     staleTime: 1000 * 10,
   });
 

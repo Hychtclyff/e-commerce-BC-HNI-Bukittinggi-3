@@ -1,5 +1,5 @@
 import axios from "axios";
-import { useAuthStore } from "@/modules/auth/services/auth.store";
+import { useAuthStore, waitForAuthHydration } from "@/modules/auth/services/auth.store";
 import { handleApiError } from "@/utils/toast";
 import { recordApiTelemetry, recordPlaywrightApiHit } from "@/lib/dev/qaTelemetry";
 import { getBackendApiBaseUrl } from "@/lib/api/baseUrl";
@@ -47,6 +47,9 @@ apiClient.interceptors.request.use(
 
         if (typeof window !== "undefined") {
             try {
+                // Pastikan Zustand auth store selesai rehydrate sebelum membaca token & user
+                await waitForAuthHydration();
+
                 // 2. Cek token dari Zustand Store lebih dulu
                 let token = useAuthStore.getState().accessToken;
 

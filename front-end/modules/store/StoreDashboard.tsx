@@ -39,6 +39,19 @@ import { ReceiptPrintModal } from "./components/organism/modals/ReceiptPrintModa
 
 export function StoreDashboard() {
   const user = useAuthStore((state) => state.user);
+  const hasHydrated = useAuthStore((state) => state._hasHydrated);
+
+  if (!hasHydrated) {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center px-4">
+        <div className="w-full max-w-md rounded-2xl border border-border-subtle bg-surface p-8 text-center space-y-3 animate-pulse">
+          <div className="w-12 h-12 rounded-xl bg-canvas mx-auto" />
+          <div className="h-4 w-48 bg-canvas rounded mx-auto" />
+          <div className="h-3 w-64 bg-canvas rounded mx-auto" />
+        </div>
+      </div>
+    );
+  }
 
   if (!hasErpAccess(user)) {
     return (

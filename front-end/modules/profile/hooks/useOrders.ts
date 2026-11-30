@@ -32,7 +32,10 @@ const emptyCounts: OrderStatusCounts = {
 export function useOrders(options: UseOrdersOptions = {}) {
   const queryClient = useQueryClient();
   const authUser = useAuthStore((state) => state.user);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const hasHydrated = useAuthStore((state) => state._hasHydrated);
   const userId = authUser?.id;
+  const authReady = hasHydrated && Boolean(userId && accessToken);
 
   const queryParams: GetOrdersQueryParams = {
     userId,
@@ -53,7 +56,7 @@ export function useOrders(options: UseOrdersOptions = {}) {
     refetch: refreshOrders,
   } = useQuery({
     queryKey: ["user-orders", userId, queryParams],
-    enabled: Boolean(userId),
+    enabled: authReady,
     queryFn: async () => {
       // Direct API call without silent mock fallback
       return await profileApi.getOrders(queryParams);
@@ -68,7 +71,7 @@ export function useOrders(options: UseOrdersOptions = {}) {
     isLoading: isCountsLoading,
   } = useQuery({
     queryKey: ["user-orders-status-counts", userId],
-    enabled: Boolean(userId),
+    enabled: authReady,
     queryFn: async () => {
       const res = await profileApi.getOrderStatusCounts(userId);
       return res || emptyCounts;

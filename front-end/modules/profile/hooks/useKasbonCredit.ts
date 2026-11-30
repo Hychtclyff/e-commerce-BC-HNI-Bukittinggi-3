@@ -9,7 +9,10 @@ export function useKasbonCredit(initialAccount?: B2BCreditProfileData | null) {
   const queryClient = useQueryClient();
   const authUser = useAuthStore((state) => state.user);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const hasHydrated = useAuthStore((state) => state._hasHydrated);
   const userId = authUser?.id;
+  const authReady = hasHydrated && Boolean(userId && isAuthenticated && accessToken);
 
   // ── 1. Fetch Akun Kasbon B2B ──────────────────────────────────────────────
   const {
@@ -20,7 +23,7 @@ export function useKasbonCredit(initialAccount?: B2BCreditProfileData | null) {
     refetch: refetchAccount,
   } = useQuery<B2BCreditProfileData, Error>({
     queryKey: ["credit-account", userId],
-    enabled: Boolean(userId && isAuthenticated),
+    enabled: authReady,
     queryFn: async () => {
       try {
         return await profileApi.getCreditAccount(userId);
@@ -83,7 +86,7 @@ export function useKasbonCredit(initialAccount?: B2BCreditProfileData | null) {
     refetch: refetchLedger,
   } = useQuery<CreditLedgerEntry[], Error>({
     queryKey: ["credit-ledger", userId],
-    enabled: Boolean(userId && isAuthenticated),
+    enabled: authReady,
     queryFn: async () => {
       try {
         return await profileApi.getCreditLedger(userId);

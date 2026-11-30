@@ -8,6 +8,8 @@ import { useAuthStore } from "@/modules/auth/services/auth.store";
 export function useVouchers() {
   const authUser = useAuthStore((state) => state.user);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const hasHydrated = useAuthStore((state) => state._hasHydrated);
   const userId = authUser?.id;
 
   const {
@@ -18,7 +20,7 @@ export function useVouchers() {
     refetch,
   } = useQuery<UserVoucher[], Error>({
     queryKey: ["vouchers", userId],
-    enabled: Boolean(userId && isAuthenticated),
+    enabled: hasHydrated && Boolean(userId && isAuthenticated && accessToken),
     queryFn: async () => {
       try {
         return await profileApi.getVouchers(userId);

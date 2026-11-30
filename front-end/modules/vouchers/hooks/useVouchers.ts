@@ -10,6 +10,7 @@ import { showToast, handleApiError } from "@/utils/toast";
 export function useVouchers() {
   const queryClient = useQueryClient();
   const authUser = useAuthStore((state) => state.user);
+  const hasHydrated = useAuthStore((state) => state._hasHydrated);
   const userId = authUser?.id;
 
   const [appliedVoucher, setAppliedVoucher] = useState<VoucherItem | null>(null);
@@ -24,6 +25,7 @@ export function useVouchers() {
     refetch,
   } = useQuery({
     queryKey: ["vouchers-list", userId],
+    enabled: hasHydrated,
     queryFn: async () => {
       // Prioritaskan user vouchers jika login, atau fallback ke available promo vouchers
       if (userId) {

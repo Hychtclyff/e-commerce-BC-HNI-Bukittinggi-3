@@ -40,6 +40,8 @@ import type {
 } from "../types/store.types";
 import { showToast } from "@/utils/toast";
 import { getBackendApiBaseUrl } from "@/lib/api/baseUrl";
+import { useAuthStore } from "@/modules/auth/services/auth.store";
+import { hasErpAccess } from "@/lib/auth/erpAccess";
 
 const KEYS = {
   inventory: ["store-inventory"],
@@ -82,6 +84,10 @@ function getErrorMessage(error: unknown): string {
 export function useStoreErp() {
   const queryClient = useQueryClient();
   const tToasts = useTranslations("storeErp.toasts");
+  const authUser = useAuthStore((s) => s.user);
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const hasHydrated = useAuthStore((s) => s._hasHydrated);
+  const erpReady = hasHydrated && Boolean(accessToken) && hasErpAccess(authUser);
 
   // Real-time ERP order & payment status subscription (Fastify SSE)
   useEffect(() => {
@@ -127,97 +133,116 @@ export function useStoreErp() {
   const inventoryQuery = useQuery<StoreInventoryItem[], Error>({
     queryKey: KEYS.inventory,
     queryFn: () => storeApi.getInventory(),
+    enabled: erpReady,
     staleTime: 1000 * 30,
   });
   const ordersQuery = useQuery<StoreOrder[], Error>({
     queryKey: KEYS.orders,
     queryFn: () => storeApi.getOrders(),
+    enabled: erpReady,
     staleTime: 1000 * 15,
-    refetchInterval: 1000 * 60,
+    refetchInterval: erpReady ? 1000 * 60 : false,
   });
   const creditQuery = useQuery<StoreCreditApplication[], Error>({
     queryKey: KEYS.credit,
     queryFn: () => storeApi.getCreditApplications(),
+    enabled: erpReady,
     staleTime: 1000 * 60,
   });
   const vouchersQuery = useQuery<StoreVoucher[], Error>({
     queryKey: KEYS.vouchers,
     queryFn: () => storeApi.getVouchers(),
+    enabled: erpReady,
     staleTime: 1000 * 60,
   });
   const devicesQuery = useQuery<StoreDevice[], Error>({
     queryKey: KEYS.devices,
     queryFn: () => storeApi.getDevices(),
+    enabled: erpReady,
     staleTime: 1000 * 60,
   });
   const agentsQuery = useQuery<StoreAgent[], Error>({
     queryKey: KEYS.agents,
     queryFn: () => storeApi.getAgents(),
+    enabled: erpReady,
     staleTime: 1000 * 60,
   });
   const hsisSessionQuery = useQuery<StoreHsisSession, Error>({
     queryKey: KEYS.hsis,
     queryFn: () => storeApi.getHsisSession(),
+    enabled: erpReady,
     staleTime: 1000 * 60 * 2,
   });
   const velocityQuery = useQuery<StoreStockVelocity[], Error>({
     queryKey: KEYS.velocity,
     queryFn: () => storeApi.getStockVelocity(),
+    enabled: erpReady,
     staleTime: 1000 * 60 * 5,
   });
   const restockQuery = useQuery<StoreRestockRecommendation[], Error>({
     queryKey: KEYS.restock,
     queryFn: () => storeApi.getRestockRecommendations(),
+    enabled: erpReady,
     staleTime: 1000 * 60 * 5,
   });
   const trendsQuery = useQuery<StoreDiseaseTrend[], Error>({
     queryKey: KEYS.trends,
     queryFn: () => storeApi.getDiseaseTrends(),
+    enabled: erpReady,
     staleTime: 1000 * 60 * 10,
   });
   const reconciliationQuery = useQuery<StoreReconciliationEntry[], Error>({
     queryKey: KEYS.reconciliation,
     queryFn: () => storeApi.getReconciliationEntries(),
+    enabled: erpReady,
     staleTime: 1000 * 60 * 2,
   });
   const shipmentsQuery = useQuery<StoreShipment[], Error>({
     queryKey: KEYS.shipments,
     queryFn: () => storeApi.getShipments(),
+    enabled: erpReady,
     staleTime: 1000 * 30,
   });
   const customersQuery = useQuery<StoreCustomer[], Error>({
     queryKey: KEYS.customers,
     queryFn: () => storeApi.getCustomers(),
+    enabled: erpReady,
     staleTime: 1000 * 60,
   });
   const merchantsQuery = useQuery<StoreMerchant[], Error>({
     queryKey: KEYS.merchants,
     queryFn: () => storeApi.getMerchants(),
+    enabled: erpReady,
     staleTime: 1000 * 60,
   });
   const nonHniQuery = useQuery<StoreNonHniProduct[], Error>({
     queryKey: KEYS.nonHni,
     queryFn: () => storeApi.getNonHniProducts(),
+    enabled: erpReady,
     staleTime: 1000 * 60,
   });
   const esignaturesQuery = useQuery<StoreEsignature[], Error>({
     queryKey: KEYS.esignatures,
     queryFn: () => storeApi.getEsignatures(),
+    enabled: erpReady,
     staleTime: 1000 * 60,
   });
   const productKnowledgeQuery = useQuery<StoreProductKnowledge[], Error>({
     queryKey: KEYS.productKnowledge,
     queryFn: () => storeApi.getProductKnowledge(),
+    enabled: erpReady,
     staleTime: 1000 * 60,
   });
   const hsisEndpointsQuery = useQuery<any[], Error>({
     queryKey: KEYS.hsisEndpoints,
     queryFn: () => storeApi.getHsisEndpoints(),
+    enabled: erpReady,
     staleTime: 1000 * 30,
   });
   const hsisControllersQuery = useQuery<any[], Error>({
     queryKey: KEYS.hsisControllers,
     queryFn: () => storeApi.getHsisControllers(),
+    enabled: erpReady,
     staleTime: 1000 * 60 * 5,
   });
 

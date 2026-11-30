@@ -18,6 +18,14 @@ export interface AsyncProductSelectProps {
   placeholder?: string;
 }
 
+interface MenuPosition {
+  top?: number;
+  bottom?: number;
+  left: number;
+  width: number;
+  maxHeight: number;
+}
+
 export function AsyncProductSelect({
   selectedIds,
   fallbackProducts = [],
@@ -28,18 +36,40 @@ export function AsyncProductSelect({
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [options, setOptions] = useState<AsyncProductOption[]>(fallbackProducts);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const updateMenuPosition = useCallback(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || typeof window === "undefined") return;
     const rect = containerRef.current.getBoundingClientRect();
-    setMenuPos({
-      top: rect.bottom + 6,
-      left: rect.left,
-      width: rect.width,
-    });
+    const gap = 6;
+    const margin = 12;
+    const spaceBelow = Math.max(80, window.innerHeight - rect.bottom - margin);
+    const spaceAbove = Math.max(80, rect.top - margin);
+    const shouldFlipUp = spaceBelow < 200 && spaceAbove > spaceBelow;
+
+    const clampedWidth = Math.min(rect.width, window.innerWidth - margin * 2);
+    const clampedLeft = Math.max(
+      margin,
+      Math.min(rect.left, window.innerWidth - clampedWidth - margin)
+    );
+
+    if (shouldFlipUp) {
+      setMenuPos({
+        bottom: window.innerHeight - rect.top + gap,
+        left: clampedLeft,
+        width: clampedWidth,
+        maxHeight: Math.min(240, spaceAbove - gap),
+      });
+    } else {
+      setMenuPos({
+        top: rect.bottom + gap,
+        left: clampedLeft,
+        width: clampedWidth,
+        maxHeight: Math.min(240, spaceBelow - gap),
+      });
+    }
   }, []);
 
   useEffect(() => {
@@ -139,11 +169,13 @@ export function AsyncProductSelect({
             style={{
               position: "fixed",
               top: menuPos.top,
+              bottom: menuPos.bottom,
               left: menuPos.left,
               width: menuPos.width,
+              maxHeight: menuPos.maxHeight,
               zIndex: 9999,
             }}
-            className="max-h-56 overflow-y-auto rounded-xl border border-border-subtle bg-surface shadow-2xl p-1 space-y-0.5"
+            className="overflow-y-auto rounded-xl border border-border-subtle bg-surface shadow-2xl p-1 space-y-0.5"
           >
             {isLoading && filteredOptions.length === 0 ? (
               <div className="py-4 text-center text-xs text-text-muted flex items-center justify-center gap-1.5">
@@ -185,7 +217,7 @@ export function AsyncProductSelect({
       : null;
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative w-full">
       <div className="relative">
         <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input

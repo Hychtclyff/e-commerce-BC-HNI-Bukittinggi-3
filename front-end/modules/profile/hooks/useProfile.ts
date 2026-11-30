@@ -15,6 +15,8 @@ import { useAuthStore } from "@/modules/auth/services/auth.store";
 export function useProfile() {
   const queryClient = useQueryClient();
   const authUser = useAuthStore((state) => state.user);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const hasHydrated = useAuthStore((state) => state._hasHydrated);
   const setAuthUser = useAuthStore((state) => state.setUser);
   const userId = authUser?.id;
 
@@ -29,7 +31,7 @@ export function useProfile() {
     refetch,
   } = useQuery<FullProfileResponse, Error>({
     queryKey: ["profile", userId],
-    enabled: !!userId || (typeof window !== "undefined" && !!useAuthStore.getState().accessToken),
+    enabled: hasHydrated && Boolean(userId && accessToken),
     queryFn: async () => {
       try {
         return await profileApi.getProfile(userId);
