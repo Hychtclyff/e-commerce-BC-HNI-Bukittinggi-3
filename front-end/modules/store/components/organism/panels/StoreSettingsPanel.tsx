@@ -5,6 +5,7 @@ import { Settings, Save, ShieldCheck, Image as ImageIcon, Trash2, Plus } from "l
 import { storeApi } from "../../../api/store.api";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
+import { TijarahSelect } from "@/components/atom/tijarahSelect";
 import { MediaUploader } from "@/modules/media/components/MediaUploader";
 import { showToast } from "@/utils/toast";
 
@@ -421,20 +422,21 @@ export function StoreSettingsPanel() {
 
         <form onSubmit={handleSaveLandingAsset} className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-canvas border border-border-subtle">
           <div>
-            <label className="text-xs font-semibold text-text-primary">Halaman Target</label>
-            <select
-              value={assetPageKey}
-              onChange={(e) => setAssetPageKey(e.target.value)}
-              className="mt-1 w-full px-3 py-2 rounded-xl border border-border-subtle bg-surface text-sm"
+            <label className="text-xs font-semibold text-text-primary block mb-1">Halaman Target</label>
+            <TijarahSelect
+              aria-label="Halaman Target"
+              selectedKey={assetPageKey}
+              onSelectionChange={(key) => setAssetPageKey(String(key || "home_hero"))}
+              placeholder="Pilih halaman target..."
             >
-              <option value="home_hero">Hero Beranda (home_hero)</option>
-              <option value="landing_faq">Gambar FAQ Beranda (landing_faq)</option>
-              <option value="about_hero">Hero Tentang Kami (about_hero)</option>
-              <option value="about_outlet">Foto Outlet Tentang Kami (about_outlet)</option>
-              <option value="products_hero">Banner Halaman Produk (products_hero)</option>
-              <option value="news_hero">Hero Berita &amp; Edukasi (news_hero)</option>
-              <option value="contact_hero">Hero Halaman Kontak (contact_hero)</option>
-            </select>
+              <TijarahSelect.Item key="home_hero" id="home_hero">Hero Beranda (home_hero)</TijarahSelect.Item>
+              <TijarahSelect.Item key="landing_faq" id="landing_faq">Gambar FAQ Beranda (landing_faq)</TijarahSelect.Item>
+              <TijarahSelect.Item key="about_hero" id="about_hero">Hero Tentang Kami (about_hero)</TijarahSelect.Item>
+              <TijarahSelect.Item key="about_outlet" id="about_outlet">Foto Outlet Tentang Kami (about_outlet)</TijarahSelect.Item>
+              <TijarahSelect.Item key="products_hero" id="products_hero">Banner Halaman Produk (products_hero)</TijarahSelect.Item>
+              <TijarahSelect.Item key="news_hero" id="news_hero">Hero Berita &amp; Edukasi (news_hero)</TijarahSelect.Item>
+              <TijarahSelect.Item key="contact_hero" id="contact_hero">Hero Halaman Kontak (contact_hero)</TijarahSelect.Item>
+            </TijarahSelect>
           </div>
           <div>
             <label className="text-xs font-semibold text-text-primary">Judul / Label Asset</label>

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Search, Loader2, Check, Package } from "lucide-react";
 import apiClient from "@/lib/axios/client";
 
@@ -27,11 +28,39 @@ export function AsyncProductSelect({
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [options, setOptions] = useState<AsyncProductOption[]>(fallbackProducts);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const updateMenuPosition = useCallback(() => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    setMenuPos({
+      top: rect.bottom + 6,
+      left: rect.left,
+      width: rect.width,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    updateMenuPosition();
+    window.addEventListener("scroll", updateMenuPosition, true);
+    window.addEventListener("resize", updateMenuPosition);
+    return () => {
+      window.removeEventListener("scroll", updateMenuPosition, true);
+      window.removeEventListener("resize", updateMenuPosition);
+    };
+  }, [isOpen, updateMenuPosition]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
         setIsOpen(false);
       }
     };
@@ -102,6 +131,59 @@ export function AsyncProductSelect({
     );
   });
 
+  const dropdownMenu =
+    isOpen && menuPos && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            ref={menuRef}
+            style={{
+              position: "fixed",
+              top: menuPos.top,
+              left: menuPos.left,
+              width: menuPos.width,
+              zIndex: 9999,
+            }}
+            className="max-h-56 overflow-y-auto rounded-xl border border-border-subtle bg-surface shadow-2xl p-1 space-y-0.5"
+          >
+            {isLoading && filteredOptions.length === 0 ? (
+              <div className="py-4 text-center text-xs text-text-muted flex items-center justify-center gap-1.5">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Mencari produk...</span>
+              </div>
+            ) : filteredOptions.length === 0 ? (
+              <div className="py-4 text-center text-xs text-text-muted">
+                Tidak ada produk yang cocok.
+              </div>
+            ) : (
+              filteredOptions.map((prod) => (
+                <button
+                  key={prod.id}
+                  type="button"
+                  onClick={() => {
+                    onSelect(prod);
+                    setQuery("");
+                    setIsOpen(false);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg hover:bg-primary-sage/10 text-left transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Package className="w-3.5 h-3.5 text-primary-sage shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-text-primary truncate">
+                        {prod.name}
+                      </p>
+                      <p className="text-[10px] font-mono text-text-muted">{prod.sku}</p>
+                    </div>
+                  </div>
+                  <Check className="w-3.5 h-3.5 text-primary-sage opacity-0 group-hover:opacity-100 shrink-0" />
+                </button>
+              ))
+            )}
+          </div>,
+          document.body
+        )
+      : null;
+
   return (
     <div ref={containerRef} className="relative">
       <div className="relative">
@@ -121,45 +203,7 @@ export function AsyncProductSelect({
           <Loader2 className="w-3.5 h-3.5 text-primary-sage animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
         )}
       </div>
-
-      {isOpen && (
-        <div className="absolute z-40 mt-1.5 w-full max-h-56 overflow-y-auto rounded-xl border border-border-subtle bg-surface shadow-xl p-1 space-y-0.5">
-          {isLoading && filteredOptions.length === 0 ? (
-            <div className="py-4 text-center text-xs text-text-muted flex items-center justify-center gap-1.5">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Mencari produk...</span>
-            </div>
-          ) : filteredOptions.length === 0 ? (
-            <div className="py-4 text-center text-xs text-text-muted">
-              Tidak ada produk yang cocok.
-            </div>
-          ) : (
-            filteredOptions.map((prod) => (
-              <button
-                key={prod.id}
-                type="button"
-                onClick={() => {
-                  onSelect(prod);
-                  setQuery("");
-                  setIsOpen(false);
-                }}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg hover:bg-primary-sage/10 text-left transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Package className="w-3.5 h-3.5 text-primary-sage shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-text-primary truncate">
-                      {prod.name}
-                    </p>
-                    <p className="text-[10px] font-mono text-text-muted">{prod.sku}</p>
-                  </div>
-                </div>
-                <Check className="w-3.5 h-3.5 text-primary-sage opacity-0 group-hover:opacity-100 shrink-0" />
-              </button>
-            ))
-          )}
-        </div>
-      )}
+      {dropdownMenu}
     </div>
   );
 }
