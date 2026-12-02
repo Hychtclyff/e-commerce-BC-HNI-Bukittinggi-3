@@ -137,61 +137,115 @@ export const TijarahTourButton: React.FC<TijarahTourButtonProps> = ({
   );
 };
 
+export const TOUR_AUTOSTART_KEYS = new Set<CustomerTourKey>([
+  "landing",
+  "shop",
+  "checkout_shipping",
+  "order_detail",
+]);
+
+export function resolveTourKeyFromPath(
+  pathname: string,
+  options?: { hasCartSheet?: boolean; hasCheckoutPayment?: boolean }
+): CustomerTourKey | null {
+  if (options?.hasCartSheet) return "cart_sheet";
+  const clean = (pathname || "/").replace(/^\/(id|en)(?=\/|$)/, "") || "/";
+  if (clean === "/") return "landing";
+  if (clean.startsWith("/login")) return "login";
+  if (clean.startsWith("/profile")) return "profile";
+  if (clean.startsWith("/shop")) return "shop";
+  if (clean.startsWith("/products/")) return "product_detail";
+  if (clean.startsWith("/checkout")) {
+    return options?.hasCheckoutPayment ? "checkout_payment" : "checkout_shipping";
+  }
+  if (clean.startsWith("/orders/")) return "order_detail";
+  return null;
+}
+
+export function hasSeenTour(storage: Pick<Storage, "getItem"> | null | undefined, key: CustomerTourKey): boolean {
+  if (!storage) return false;
+  try {
+    return storage.getItem(`tijarah_tour_seen:${key}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markTourSeen(storage: Pick<Storage, "setItem"> | null | undefined, key: CustomerTourKey): void {
+  if (!storage) return;
+  try {
+    storage.setItem(`tijarah_tour_seen:${key}`, "1");
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const FloatingTourTrigger: React.FC = () => {
   const pathname = usePathname();
   const locale = useLocale();
   const isEn = locale === "en";
 
   const resolveTourKey = useCallback((): CustomerTourKey | null => {
-    if (typeof document !== "undefined" && document.querySelector('[data-tour="cart-sheet-panel"]')) {
-      return "cart_sheet";
-    }
-    const clean = (pathname || "/").replace(/^\/(id|en)(?=\/|$)/, "") || "/";
-    if (clean === "/") return "landing";
-    if (clean.startsWith("/login")) return "login";
-    if (clean.startsWith("/profile")) return "profile";
-    if (clean.startsWith("/shop")) return "shop";
-    if (clean.startsWith("/products/")) return "product_detail";
-    if (clean.startsWith("/checkout")) {
-      if (typeof document !== "undefined" && document.querySelector('[data-tour="checkout-payment-methods"]')) {
-        return "checkout_payment";
-      }
-      return "checkout_shipping";
-    }
-    if (clean.startsWith("/orders/")) return "order_detail";
-    return null;
+    const hasCartSheet =
+      typeof document !== "undefined" && Boolean(document.querySelector('[data-tour="cart-sheet-panel"]'));
+    const hasCheckoutPayment =
+      typeof document !== "undefined" && Boolean(document.querySelector('[data-tour="checkout-payment-methods"]'));
+    return resolveTourKeyFromPath(pathname || "/", { hasCartSheet, hasCheckoutPayment });
   }, [pathname]);
 
   const { startTour } = useTijarahTour({ tourKey: "landing" });
 
+  const launchTourForKey = useCallback(
+    (key: CustomerTourKey, fallbackToLanding = false) => {
+      const steps = getCustomerTourSteps(key, isEn).filter((step) => {
+        if (!step.element || typeof step.element !== "string") return true;
+        return isElementVisible(document.querySelector(step.element));
+      });
+      if (steps.length === 0) {
+        if (fallbackToLanding) startTour();
+        return;
+      }
+      const instance = driver({
+        showProgress: true,
+        animate: true,
+        allowClose: true,
+        overlayOpacity: 0.55,
+        stagePadding: 6,
+        stageRadius: 12,
+        nextBtnText: isEn ? "Next →" : "Lanjut →",
+        prevBtnText: isEn ? "← Back" : "← Kembali",
+        doneBtnText: isEn ? "Done ✓" : "Selesai ✓",
+        progressText: isEn ? "{{current}} of {{total}}" : "{{current}} dari {{total}}",
+        steps,
+        onDestroyed: () => {
+          markTourSeen(typeof window !== "undefined" ? window.localStorage : null, key);
+        },
+      });
+      instance.drive();
+    },
+    [isEn, startTour]
+  );
+
   const handleOpenTour = () => {
     const key = resolveTourKey();
     if (!key) return;
-    const steps = getCustomerTourSteps(key, isEn).filter((step) => {
-      if (!step.element || typeof step.element !== "string") return true;
-      return isElementVisible(document.querySelector(step.element));
-    });
-    if (steps.length === 0) {
-      startTour();
-      return;
-    }
-    const instance = driver({
-      showProgress: true,
-      animate: true,
-      allowClose: true,
-      overlayOpacity: 0.55,
-      stagePadding: 6,
-      stageRadius: 12,
-      nextBtnText: isEn ? "Next →" : "Lanjut →",
-      prevBtnText: isEn ? "← Back" : "← Kembali",
-      doneBtnText: isEn ? "Done ✓" : "Selesai ✓",
-      progressText: isEn ? "{{current}} of {{total}}" : "{{current}} dari {{total}}",
-      steps,
-    });
-    instance.drive();
+    launchTourForKey(key, true);
   };
 
   const activeKey = resolveTourKey();
+
+  // FR-17: Auto-start 1x pada pengguna baru di halaman utama pemesanan & pelacakan
+  useEffect(() => {
+    if (!activeKey || !TOUR_AUTOSTART_KEYS.has(activeKey) || typeof window === "undefined") return;
+    if (hasSeenTour(window.localStorage, activeKey)) return;
+
+    const timer = setTimeout(() => {
+      launchTourForKey(activeKey, false);
+    }, 900);
+
+    return () => clearTimeout(timer);
+  }, [activeKey, launchTourForKey]);
+
   if (!activeKey) return null;
 
   const hasDevBugDock =

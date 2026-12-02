@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from "fastify";
 import { adminService } from "./admin.service";
 import { responseUtil } from "@/utils/response";
 import { logStoreActivity } from "@/utils/auditLog";
+import { runRestockReminders, sendSeasonalBroadcast } from "@/cron/restockReminder";
 
 export const adminController = {
   async getPublicAssets(_req: FastifyRequest, reply: FastifyReply) {
@@ -133,5 +134,46 @@ export const adminController = {
     const q = (req.query || {}) as { all?: string };
     const data = await adminService.clearErrorLogs(q.all !== "true");
     return responseUtil.success({ reply, data, message: "Log error berhasil dibersihkan" });
+  },
+
+  async getWaLogs(req: FastifyRequest, reply: FastifyReply) {
+    const q = (req.query || {}) as { limit?: string; status?: string };
+    const data = await adminService.listWaLogs({
+      limit: q.limit ? Number(q.limit) : 50,
+      status: q.status,
+    });
+    return responseUtil.success({ reply, data, message: "Log WhatsApp berhasil dimuat" });
+  },
+
+  async clearWaLogs(_req: FastifyRequest, reply: FastifyReply) {
+    const data = await adminService.clearWaLogs();
+    return responseUtil.success({ reply, data, message: "Log WhatsApp berhasil dibersihkan" });
+  },
+
+  async runRestockReminders(req: FastifyRequest, reply: FastifyReply) {
+    const body = (req.body || {}) as { limit?: number };
+    const data = await runRestockReminders({ limit: body.limit });
+    return responseUtil.success({
+      reply,
+      data,
+      message: "Worker pengingat restock selesai dijalankan.",
+    });
+  },
+
+  async sendSeasonalBroadcast(req: FastifyRequest, reply: FastifyReply) {
+    const body = (req.body || {}) as { title?: string; message?: string; limit?: number };
+    if (!body.title?.trim() || !body.message?.trim()) {
+      return responseUtil.badRequest(reply, "Judul dan isi pesan promo wajib diisi.");
+    }
+    const data = await sendSeasonalBroadcast({
+      title: body.title.trim(),
+      message: body.message.trim(),
+      limit: body.limit,
+    });
+    return responseUtil.success({
+      reply,
+      data,
+      message: "Broadcast promo musiman selesai diproses.",
+    });
   },
 };

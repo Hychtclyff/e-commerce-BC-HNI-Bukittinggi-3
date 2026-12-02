@@ -18,6 +18,8 @@ export async function profileRoutes(route: FastifyInstance) {
         authed.addHook('preHandler', requireAuth);
         authed.get('/wishlist', profileController.getWishlist);
         authed.post('/wishlist/toggle', profileController.toggleWishlist);
+        authed.get('/marketing-preferences', profileController.getMarketingPreferences);
+        authed.put('/marketing-preferences', profileController.updateMarketingPreferences);
     });
     server.post(
         '/search-hni-by-id',

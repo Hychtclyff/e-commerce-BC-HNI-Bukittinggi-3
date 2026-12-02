@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import type {
   StoreEsignature,
   StoreOrder,
@@ -19,6 +19,7 @@ import { TijarahInput } from "@/components/atom/tijarahInput";
 import { TijarahSelect } from "@/components/atom/tijarahSelect";
 import { TijarahDateRangePicker } from "@/components/atom/tijarahDateRangePicker";
 import { TijarahTabs } from "@/components/atom/tijarahTabs";
+import { TijarahPagination } from "@/components/molecules/TijarahPagination";
 import { MediaUploader } from "@/modules/media/components/MediaUploader";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 import { showToast } from "@/utils/toast";
@@ -274,6 +275,20 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
     dateFrom,
     dateTo,
   ]);
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 15;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter, paymentFilter, methodFilter, searchTerm, dateFrom, dateTo]);
+
+  const paginatedOrders = useMemo(() => {
+    const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
+    const safePage = Math.min(currentPage, totalPages);
+    const startIdx = (safePage - 1) * pageSize;
+    return filteredOrders.slice(startIdx, startIdx + pageSize);
+  }, [filteredOrders, currentPage]);
 
   const [isCancellingExpired, setIsCancellingExpired] = useState(false);
 
@@ -643,7 +658,7 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-subtle">
-                {filteredOrders.map((order) => (
+                {paginatedOrders.map((order) => (
                   <tr
                     key={order.id}
                     className="hover:bg-canvas/40 transition-colors"
@@ -820,6 +835,13 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
             </table>
           </div>
         )}
+        <TijarahPagination
+          currentPage={currentPage}
+          totalItems={filteredOrders.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          itemLabel="pesanan"
+        />
       </TijarahCard>
 
       {/* Modal Detail Pesanan Komprehensif */}

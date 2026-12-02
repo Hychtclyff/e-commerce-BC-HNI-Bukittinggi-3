@@ -198,7 +198,75 @@ export const productsService = {
       if (!product) {
         throw new AppError(t("products.product_not_found", {}, lang), 404);
       }
-      return product;
+
+      // Sinkronkan Khasiat & Komposisi dari store.product_knowledge
+      let knowledge: {
+        id: string;
+        benefits: string | null;
+        composition: string | null;
+        bpomNumber: string | null;
+        halalStatus: string | null;
+        usageGuidelines: string | null;
+      } | null = null;
+
+      try {
+        const pkRes = await pool.query(
+          `SELECT id, benefits, composition, bpom_number AS "bpomNumber",
+                  halal_status AS "halalStatus", usage_guidelines AS "usageGuidelines"
+           FROM store.product_knowledge
+           WHERE product_id = $1
+              OR ($2::text IS NOT NULL AND product_id = $2)
+              OR ($3::text IS NOT NULL AND LOWER(hni_code) = LOWER($3))
+              OR LOWER(name) = LOWER($4)
+           ORDER BY CASE WHEN product_id = $1 THEN 0 WHEN product_id = $2 THEN 1 ELSE 2 END
+           LIMIT 1`,
+          [product.id, product.parentProductId || null, product.sku || null, product.name || ""]
+        );
+        if (pkRes.rows[0]) {
+          knowledge = pkRes.rows[0];
+        }
+      } catch {
+        // Abaikan jika tabel product_knowledge belum tersedia
+      }
+
+      // Sinkronkan Artikel Terkait dari store.news berdasarkan tagged_product_ids
+      let relatedArticles: Array<{
+        id: string;
+        title: string;
+        titleEn: string | null;
+        slug: string;
+        summary: string | null;
+        summaryEn: string | null;
+        category: string;
+        thumbnailUrl: string | null;
+        publishedAt: string | null;
+      }> = [];
+
+      try {
+        const parentJson = product.parentProductId ? JSON.stringify([product.parentProductId]) : null;
+        const newsRes = await pool.query(
+          `SELECT id, title, title_en AS "titleEn", slug, summary, summary_en AS "summaryEn",
+                  category, thumbnail_url AS "thumbnailUrl", published_at AS "publishedAt"
+           FROM store.news
+           WHERE status = 'PUBLISHED'
+             AND (
+               tagged_product_ids @> $1::jsonb
+               OR ($2::text IS NOT NULL AND tagged_product_ids @> $2::jsonb)
+             )
+           ORDER BY published_at DESC NULLS LAST, created_at DESC
+           LIMIT 4`,
+          [JSON.stringify([product.id]), parentJson]
+        );
+        relatedArticles = newsRes.rows || [];
+      } catch {
+        // Abaikan jika tabel news belum tersedia
+      }
+
+      return {
+        ...product,
+        knowledge,
+        relatedArticles,
+      };
     } catch (error: any) {
       if (error instanceof AppError) throw error;
       throw new AppError(

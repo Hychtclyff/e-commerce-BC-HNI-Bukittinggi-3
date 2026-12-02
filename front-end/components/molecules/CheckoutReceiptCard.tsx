@@ -23,6 +23,7 @@ import {
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge, TijarahBadgeVariant } from "@/components/atom/tijarahBadge";
 import { TijarahAlert } from "@/components/atom/tijarahAlert";
+import { sanitizeClonedDocForHtml2Canvas } from "@/utils/html2canvasSafeColors";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 import { OrderReceiptResponse, OrderStatusType } from "@/types/checkout.types";
 import { ReceiptTemplate } from "@/modules/store/components/organism/templates/ReceiptTemplate";
@@ -280,37 +281,7 @@ export const CheckoutReceiptCard: React.FC<CheckoutReceiptCardProps> = ({
           const clonedEl =
             clonedDoc.getElementById(`erp-receipt-printable-${receipt.orderNumber}`) ||
             clonedDoc.getElementById(`receipt-printable-${receipt.orderNumber}`);
-          if (clonedEl) {
-            clonedEl.style.color = "#111827";
-            clonedEl.style.backgroundColor = "#ffffff";
-            const allElements = clonedEl.querySelectorAll("*");
-            allElements.forEach((el) => {
-              const htmlEl = el as HTMLElement;
-              const style = htmlEl.getAttribute("style") || "";
-              if (style.includes("oklab") || style.includes("oklch") || style.includes("lab(")) {
-                htmlEl.removeAttribute("style");
-              }
-              const computed = window.getComputedStyle(htmlEl);
-              if (
-                computed.color.includes("lab") ||
-                computed.color.includes("oklab") ||
-                computed.color.includes("oklch") ||
-                computed.borderColor.includes("lab") ||
-                computed.borderColor.includes("oklab") ||
-                computed.borderColor.includes("oklch")
-              ) {
-                htmlEl.style.color = "#111827";
-                htmlEl.style.borderColor = "#e5e7eb";
-              }
-              if (
-                computed.backgroundColor.includes("lab") ||
-                computed.backgroundColor.includes("oklab") ||
-                computed.backgroundColor.includes("oklch")
-              ) {
-                htmlEl.style.backgroundColor = "#ffffff";
-              }
-            });
-          }
+          sanitizeClonedDocForHtml2Canvas(clonedDoc, clonedEl);
         },
       });
 

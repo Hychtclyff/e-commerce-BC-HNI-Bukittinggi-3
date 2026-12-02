@@ -47,6 +47,27 @@ interface OrdersPanelProps {
   isSingleView?: boolean;
 }
 
+export function canCustomerConfirmReceived(ord: {
+  status?: string;
+  biteshipOrderId?: string | null;
+  shippingCourier?: string | null;
+  biteshipStatus?: string | null;
+}): boolean {
+  const status = String(ord.status || "").toUpperCase();
+  if (status === "COMPLETED" || status === "CANCELLED" || status === "REJECTED") {
+    return false;
+  }
+  const isBiteshipOrd =
+    Boolean(ord.biteshipOrderId) ||
+    String(ord.shippingCourier || "").startsWith("BITESHIP_");
+  return isBiteshipOrd
+    ? String(ord.biteshipStatus || "").toLowerCase() === "delivered" ||
+        status === "DELIVERED"
+    : status === "SHIPPED" ||
+        status === "DELIVERED" ||
+        status === "READY_FOR_PICKUP";
+}
+
 export function OrdersPanel({
   orders: propOrders,
   initialTab,
@@ -277,15 +298,7 @@ export function OrdersPanel({
                 ? ord.items
                 : ord.previewItems || [];
             const canCancel = ord.status === "PENDING_PAYMENT";
-            const isBiteshipOrd =
-              Boolean(ord.biteshipOrderId) ||
-              String(ord.shippingCourier || "").startsWith("BITESHIP_");
-            const canConfirmDelivered = isBiteshipOrd
-              ? String(ord.biteshipStatus || "").toLowerCase() === "delivered" ||
-                ord.status === "DELIVERED"
-              : ord.status === "SHIPPED" ||
-                ord.status === "DELIVERED" ||
-                ord.status === "READY_FOR_PICKUP";
+            const canConfirmDelivered = canCustomerConfirmReceived(ord);
 
             return (
               <TijarahCard

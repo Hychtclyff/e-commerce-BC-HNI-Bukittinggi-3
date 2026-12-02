@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import type { StoreInventoryItem, StoreNonHniProduct } from "../../../types/store.types";
 import type { InventoryPayload, NonHniProductPayload } from "../../../api/store.api";
 import { InventoryStockBadge } from "../../molecules/InventoryStockBadge";
@@ -16,6 +16,7 @@ import { TijarahInput } from "@/components/atom/tijarahInput";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
 import { TijarahSelect } from "@/components/atom/tijarahSelect";
 import { TijarahTabs, TijarahTabList, TijarahTab } from "@/components/atom/tijarahTabs";
+import { TijarahPagination } from "@/components/molecules/TijarahPagination";
 import { formatCurrency } from "@/utils/formatters";
 import { showToast } from "@/utils/toast";
 import {
@@ -180,6 +181,20 @@ export const InventoryPanel: React.FC<IInventoryPanelProps> = ({
       return true;
     });
   }, [inventory, stockFilter, categoryFilter, searchTerm]);
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 20;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [stockFilter, categoryFilter, searchTerm]);
+
+  const paginatedItems = useMemo(() => {
+    const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
+    const safePage = Math.min(currentPage, totalPages);
+    const startIdx = (safePage - 1) * pageSize;
+    return filteredItems.slice(startIdx, startIdx + pageSize);
+  }, [filteredItems, currentPage]);
 
   const handleOpenCreate = () => {
     setSelectedItemForEdit(null);
@@ -379,6 +394,13 @@ export const InventoryPanel: React.FC<IInventoryPanelProps> = ({
             </TijarahTabList>
           </TijarahTabs>
         </div>
+        <TijarahPagination
+          currentPage={currentPage}
+          totalItems={filteredItems.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          itemLabel="SKU"
+        />
       </TijarahCard>
 
       {catalogTab === "NON_HNI" ? (
@@ -680,7 +702,7 @@ export const InventoryPanel: React.FC<IInventoryPanelProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
-                  {filteredItems.map((item) => {
+                  {paginatedItems.map((item) => {
                     const physical = item.stock ?? item.physicalStock ?? 0;
                     const points = item.pointStock ?? item.stock ?? 0;
                     const diff = points - physical;
@@ -779,7 +801,7 @@ export const InventoryPanel: React.FC<IInventoryPanelProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
-                  {filteredItems.map((item) => {
+                  {paginatedItems.map((item) => {
                     const physical = item.stock ?? item.physicalStock ?? 0;
                     const pointStk = item.pointStock ?? item.stock ?? 0;
                     const hasDiscrepancy = physical !== pointStk;
@@ -938,6 +960,13 @@ export const InventoryPanel: React.FC<IInventoryPanelProps> = ({
             <span>Habis: {stats.out}</span>
           </div>
         </div>
+        <TijarahPagination
+          currentPage={currentPage}
+          totalItems={filteredItems.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          itemLabel="SKU"
+        />
       </TijarahCard>
 
       {/* Modal Breakdown Sachet */}

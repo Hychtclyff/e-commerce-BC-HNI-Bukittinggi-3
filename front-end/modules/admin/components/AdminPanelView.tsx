@@ -26,6 +26,7 @@ import {
   Eraser,
   ChevronDown,
   ChevronUp,
+  MessageCircle,
 } from "lucide-react";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
@@ -44,7 +45,7 @@ import {
   SystemErrorLogItem,
 } from "../api/admin.api";
 
-type AdminTab = "assets" | "configs" | "users" | "migrations" | "errors" | "health" | "audit";
+type AdminTab = "assets" | "configs" | "users" | "migrations" | "errors" | "wa_logs" | "health" | "audit";
 
 const USER_TYPE_OPTIONS = [
   { id: "OWNER", label: "OWNER (Pemilik)", keywords: "owner pemilik" },
@@ -88,6 +89,26 @@ export function AdminPanelView() {
   const [errorLogs, setErrorLogs] = useState<SystemErrorLogItem[]>([]);
   const [errorFilter, setErrorFilter] = useState<"all" | "open" | "resolved">("open");
   const [errorSearch, setErrorSearch] = useState("");
+  const [waLogs, setWaLogs] = useState<any[]>([]);
+  const [loadingWaLogs, setLoadingWaLogs] = useState(false);
+
+  const loadWaLogs = useCallback(async () => {
+    setLoadingWaLogs(true);
+    try {
+      const res: any = await apiClient.get("/admin/wa-logs?limit=50");
+      setWaLogs(res?.data?.data || []);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingWaLogs(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "wa_logs") {
+      void loadWaLogs();
+    }
+  }, [activeTab, loadWaLogs]);
   const [expandedErrorId, setExpandedErrorId] = useState<string | null>(null);
 
   // New / Edit asset form
@@ -333,6 +354,11 @@ export function AdminPanelView() {
                 ? `Error Logs${openErrorCount > 0 ? ` (${openErrorCount})` : ""}`
                 : `Log Error${openErrorCount > 0 ? ` (${openErrorCount})` : ""}`,
               icon: <Bug className="w-4 h-4" />,
+            },
+            {
+              id: "wa_logs" as const,
+              label: isEn ? "WA Logs" : "Log WA",
+              icon: <MessageCircle className="w-4 h-4" />,
             },
             { id: "health" as const, label: isEn ? "Server Health" : "Health Server", icon: <Activity className="w-4 h-4" /> },
             { id: "audit" as const, label: isEn ? "Audit Trail" : "Audit Aktivitas", icon: <ShieldCheck className="w-4 h-4" /> },
@@ -1028,6 +1054,96 @@ export function AdminPanelView() {
                 </p>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* TAB WA LOGS */}
+        {activeTab === "wa_logs" && (
+          <div className="rounded-2xl border border-border-subtle bg-surface p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-text-primary">
+                  {isEn ? "WhatsApp Outbound Logs (MOCK / FONNTE / META)" : "Riwayat Pengiriman WhatsApp (MOCK / FONNTE / META)"}
+                </h2>
+                <p className="text-xs text-text-muted">
+                  {isEn
+                    ? "Latest 50 transactional and marketing WhatsApp messages recorded by the backend."
+                    : "50 pesan WhatsApp transaksional & marketing terbaru yang dicatat server."}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <TijarahButton
+                  type="button"
+                  tijarahVariant="secondary"
+                  size="sm"
+                  isLoading={loadingWaLogs}
+                  onClick={() => void loadWaLogs()}
+                  className="text-xs h-8 px-3"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                  {isEn ? "Refresh" : "Muat Ulang"}
+                </TijarahButton>
+                <TijarahButton
+                  type="button"
+                  tijarahVariant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    await apiClient.delete("/admin/wa-logs");
+                    setWaLogs([]);
+                    showToast.success("Log WA Dibersihkan", "Seluruh riwayat log WA telah dihapus.");
+                  }}
+                  className="text-xs h-8 px-3"
+                >
+                  <Eraser className="w-3.5 h-3.5 mr-1" />
+                  {isEn ? "Clear" : "Bersihkan"}
+                </TijarahButton>
+              </div>
+            </div>
+
+            {waLogs.length === 0 ? (
+              <p className="text-xs text-text-muted py-6 text-center">
+                {isEn ? "No WhatsApp logs recorded yet." : "Belum ada catatan pengiriman WhatsApp."}
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-[520px] overflow-y-auto">
+                {waLogs.map((log: any) => (
+                  <div
+                    key={log.id}
+                    className="p-3 rounded-xl border border-border-subtle bg-canvas text-xs space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <TijarahBadge
+                          tijarahVariant={
+                            log.status === "SENT"
+                              ? "success"
+                              : log.status === "FAILED"
+                                ? "danger"
+                                : "warning"
+                          }
+                        >
+                          {log.status} ({log.provider})
+                        </TijarahBadge>
+                        <TijarahBadge tijarahVariant="secondary">{log.channel}</TijarahBadge>
+                        <span className="font-mono font-bold text-text-primary">{log.targetPhone}</span>
+                        {log.redirectedToTest && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary-sage/10 text-primary-sage font-semibold">
+                            DEV_REDIRECT
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] font-mono text-text-muted">
+                        {log.createdAt ? new Date(log.createdAt).toLocaleString(isEn ? "en-US" : "id-ID") : ""}
+                      </span>
+                    </div>
+                    <p className="text-text-primary whitespace-pre-wrap leading-relaxed">{log.message}</p>
+                    {log.errorReason && (
+                      <p className="text-[11px] text-status-danger font-medium">{log.errorReason}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

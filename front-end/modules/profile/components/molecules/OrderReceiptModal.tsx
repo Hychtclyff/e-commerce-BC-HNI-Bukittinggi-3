@@ -7,6 +7,7 @@ import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahModal } from "@/components/atom/tijarahModal";
 import { useProfileTranslation } from "../../hooks/useProfileTranslation";
 import { formatCurrency } from "@/utils/formatters";
+import { sanitizeClonedDocForHtml2Canvas } from "@/utils/html2canvasSafeColors";
 import {
   FileText,
   Truck,
@@ -72,37 +73,7 @@ export function OrderReceiptModal({ order, onClose }: OrderReceiptModalProps) {
         backgroundColor: "#ffffff",
         onclone: (clonedDoc) => {
           const clonedEl = clonedDoc.getElementById(`profile-receipt-printable-${invoiceNumber}`);
-          if (clonedEl) {
-            clonedEl.style.color = "#111827";
-            clonedEl.style.backgroundColor = "#ffffff";
-            const allElements = clonedEl.querySelectorAll("*");
-            allElements.forEach((el) => {
-              const htmlEl = el as HTMLElement;
-              const style = htmlEl.getAttribute("style") || "";
-              if (style.includes("oklab") || style.includes("oklch") || style.includes("lab(")) {
-                htmlEl.removeAttribute("style");
-              }
-              const computed = window.getComputedStyle(htmlEl);
-              if (
-                computed.color.includes("lab") ||
-                computed.color.includes("oklab") ||
-                computed.color.includes("oklch") ||
-                computed.borderColor.includes("lab") ||
-                computed.borderColor.includes("oklab") ||
-                computed.borderColor.includes("oklch")
-              ) {
-                htmlEl.style.color = "#111827";
-                htmlEl.style.borderColor = "#e5e7eb";
-              }
-              if (
-                computed.backgroundColor.includes("lab") ||
-                computed.backgroundColor.includes("oklab") ||
-                computed.backgroundColor.includes("oklch")
-              ) {
-                htmlEl.style.backgroundColor = "#ffffff";
-              }
-            });
-          }
+          sanitizeClonedDocForHtml2Canvas(clonedDoc, clonedEl);
         },
       });
 

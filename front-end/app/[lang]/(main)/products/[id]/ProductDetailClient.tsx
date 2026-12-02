@@ -16,6 +16,10 @@ import {
   Trash2,
   Heart,
   BadgeCheck,
+  Leaf,
+  FlaskConical,
+  BookOpen,
+  FileText,
 } from "lucide-react";
 import { ShopProduct } from "@/modules/shop/types/shop.types";
 import { shopApi } from "@/modules/shop/api/shop.api";
@@ -283,6 +287,53 @@ export default function ProductDetailClient({ product }: IProductDetailClientPro
                 {product.description || "Produk herbal dan suplemen alami berkualitas tinggi dari jaringan resmi HNI (Herbal Network International), diproduksi sesuai standar higienis dan kaidah syariah."}
               </p>
             </div>
+
+            {/* Khasiat & Komposisi (Sinkron dari store.product_knowledge) */}
+            {product.knowledge && (
+              <div className="mt-2 p-4 rounded-2xl border border-border-subtle bg-canvas/60 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xs font-extrabold text-text-primary uppercase tracking-wider flex items-center gap-1.5">
+                    <Leaf className="w-4 h-4 text-primary-sage" />
+                    <span>Khasiat &amp; Komposisi Herbal</span>
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {product.knowledge.halalStatus && (
+                      <TijarahBadge tijarahVariant="success">{product.knowledge.halalStatus}</TijarahBadge>
+                    )}
+                    {product.knowledge.bpomNumber && (
+                      <TijarahBadge tijarahVariant="secondary">BPOM: {product.knowledge.bpomNumber}</TijarahBadge>
+                    )}
+                  </div>
+                </div>
+
+                {product.knowledge.benefits && (
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-bold text-text-primary uppercase tracking-wide">Khasiat &amp; Kegunaan</p>
+                    <p className="text-xs text-text-muted leading-relaxed whitespace-pre-line">{product.knowledge.benefits}</p>
+                  </div>
+                )}
+
+                {product.knowledge.composition && (
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-bold text-text-primary uppercase tracking-wide flex items-center gap-1">
+                      <FlaskConical className="w-3.5 h-3.5 text-primary-sage" />
+                      <span>Komposisi</span>
+                    </p>
+                    <p className="text-xs text-text-muted leading-relaxed whitespace-pre-line">{product.knowledge.composition}</p>
+                  </div>
+                )}
+
+                {product.knowledge.usageGuidelines && (
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-bold text-text-primary uppercase tracking-wide flex items-center gap-1">
+                      <BookOpen className="w-3.5 h-3.5 text-accent-gold" />
+                      <span>Aturan Pakai</span>
+                    </p>
+                    <p className="text-xs text-text-muted leading-relaxed whitespace-pre-line">{product.knowledge.usageGuidelines}</p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Kontrol Kuantitas & Pembelian */}
@@ -523,6 +574,55 @@ export default function ProductDetailClient({ product }: IProductDetailClientPro
           </div>
         </div>
       </section>
+
+      {/* Artikel & Edukasi Terkait (Sinkron dari store.news) */}
+      {product.relatedArticles && product.relatedArticles.length > 0 && (
+        <section className="mt-12 pt-10 border-t border-border-subtle space-y-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-bold text-text-primary flex items-center gap-2">
+              <FileText className="w-5 h-5 text-primary-sage" />
+              <span>Artikel &amp; Edukasi Terkait</span>
+            </h2>
+            <Link href="/news" className="text-xs font-bold text-primary-sage hover:underline">
+              Lihat Semua Artikel
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {product.relatedArticles.map((art) => (
+              <Link
+                key={art.id}
+                href={`/news/${art.slug || art.id}`}
+                className="group rounded-2xl border border-border-subtle bg-surface overflow-hidden hover:border-primary-sage transition-all flex flex-col"
+              >
+                <div className="aspect-video bg-canvas overflow-hidden flex items-center justify-center">
+                  {art.thumbnailUrl ? (
+                    <img
+                      src={art.thumbnailUrl}
+                      alt={art.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                    />
+                  ) : (
+                    <FileText className="w-7 h-7 text-text-muted/40" />
+                  )}
+                </div>
+                <div className="p-4 flex flex-col gap-1.5 flex-1">
+                  {art.category && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary-sage">
+                      {art.category}
+                    </span>
+                  )}
+                  <h3 className="text-sm font-bold text-text-primary line-clamp-2 group-hover:text-primary-sage">
+                    {art.title}
+                  </h3>
+                  {art.summary && (
+                    <p className="text-xs text-text-muted line-clamp-2">{art.summary}</p>
+                  )}
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Produk Terkait */}
       {relatedProducts.length > 0 && (

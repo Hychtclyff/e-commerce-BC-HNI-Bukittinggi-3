@@ -238,7 +238,7 @@ export function useStoreErp(activeTab?: StoreTabType) {
   const esignaturesQuery = useQuery<StoreEsignature[], Error>({
     queryKey: KEYS.esignatures,
     queryFn: () => storeApi.getEsignatures(),
-    enabled: erpReady && isTab("esignature"),
+    enabled: erpReady && isTab("esignature", "orders"),
     staleTime: 1000 * 60,
   });
   const productKnowledgeQuery = useQuery<StoreProductKnowledge[], Error>({

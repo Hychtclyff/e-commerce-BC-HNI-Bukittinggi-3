@@ -19,6 +19,7 @@ import { paymentService } from "../payments/payment.service";
 import { storeService } from "../store/store.service";
 import { paymentEvents } from "../payments/paymentEvents";
 import { biteshipService } from "../shipping/biteship.service";
+import { whatsappService } from "@/services/whatsapp.service";
 
 export function generateOrderSlug(orderNumber: string): string {
   return orderNumber
@@ -965,6 +966,13 @@ export const checkoutService = {
         message: `Pembayaran untuk pesanan #${order.orderNumber} telah diterima. Status pesanan kini beralih ke Sedang Dikemas.`,
         category: "ORDER_STATUS",
         referenceId: order.id,
+      });
+
+      void whatsappService.notifyOwnerOrderPaid({
+        orderNumber: order.orderNumber,
+        customerName: order.recipientName || "Pelanggan Tijarah",
+        courier: order.shippingCourier || order.shippingType || "DELIVERY",
+        totalAmount: Number(order.totalAmount || 0),
       });
 
       await notificationsService.createNotification({

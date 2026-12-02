@@ -5,6 +5,7 @@ import { getUserRbacAccess } from "@/utils/rbacSeeder";
 import { HNIProfileData, SearchHNIProfilePayload } from "./profile.schema";
 import { axiosClient, getRuntimeHsisAuth } from "@/config/axios";
 import { storeService } from "../store/store.service";
+import { whatsappService } from "@/services/whatsapp.service";
 
 export interface UpdateProfilePayload {
     fullName?: string;
@@ -25,6 +26,30 @@ export async function ensureHniVerificationColumns() {
 }
 
 export const profileService = {
+    async getMarketingPreferences(userId: string) {
+        const res = await pool.query(
+            `SELECT COALESCE(wa_marketing_opt_in, true) AS "waMarketingOptIn", last_marketing_wa_at AS "lastMarketingWaAt"
+             FROM core_auth.users WHERE id = $1 LIMIT 1`,
+            [userId]
+        );
+        return {
+            waMarketingOptIn: Boolean(res.rows[0]?.waMarketingOptIn ?? true),
+            lastMarketingWaAt: res.rows[0]?.lastMarketingWaAt || null,
+        };
+    },
+
+    async updateMarketingPreferences(userId: string, waMarketingOptIn: boolean) {
+        const res = await pool.query(
+            `UPDATE core_auth.users SET wa_marketing_opt_in = $2, "updatedAt" = NOW()
+             WHERE id = $1
+             RETURNING COALESCE(wa_marketing_opt_in, true) AS "waMarketingOptIn"`,
+            [userId, waMarketingOptIn]
+        );
+        if ((res.rowCount ?? 0) === 0) {
+            throw new AppError("Pengguna tidak ditemukan.", 404);
+        }
+        return { waMarketingOptIn: Boolean(res.rows[0].waMarketingOptIn) };
+    },
     async getProfile(userId: string, lang: SupportedLanguage = 'id') {
         try {
             const user = await db.orm.core_auth.User.where({ id: userId })
@@ -191,10 +216,18 @@ export const profileService = {
                 });
                 await pool.query(
                     `UPDATE core_auth.hni_profiles
-                     SET submitted_phone = $2, verification_status = $3, verification_notes = NULL
+                     SET submitted_phone = $2, verification_status = $3, verification_notes = NULL,
+                         pending_wa_notified = CASE WHEN $3 = 'VERIFIED' THEN false ELSE true END
                      WHERE id = $1`,
                     [createdHniProfile.id, submittedPhone || existingUser.phoneNumber || null, verificationStatus]
                 ).catch(() => {});
+                if (!isVerified) {
+                    void whatsappService.notifyOwnerProfilePending({
+                        userName: existingUser.fullName || existingUser.email || "Pelanggan",
+                        hniMemberId: String(hniProfile.hniMemberId || "-"),
+                        phone: submittedPhone || existingUser.phoneNumber || null,
+                    });
+                }
                 if (isVerified) {
                     await db.orm.core_auth.User.where({ id: userId }).update({ userType: 'agen' });
                     if (hniProfile.hniMemberId) {
@@ -220,12 +253,27 @@ export const profileService = {
                         isVerified,
                         isDeleted: false,
                     });
+                const prevPendingNotifiedRes = await pool.query(
+                    `SELECT COALESCE(pending_wa_notified, false) AS "pendingWaNotified"
+                     FROM core_auth.hni_profiles WHERE id = $1 LIMIT 1`,
+                    [existingHniProfile.id]
+                ).catch(() => ({ rows: [{ pendingWaNotified: false }] }));
+                const alreadyNotified = Boolean(prevPendingNotifiedRes.rows[0]?.pendingWaNotified);
+
                 await pool.query(
                     `UPDATE core_auth.hni_profiles
-                     SET submitted_phone = $2, verification_status = $3, verification_notes = NULL
+                     SET submitted_phone = $2, verification_status = $3, verification_notes = NULL,
+                         pending_wa_notified = CASE WHEN $3 = 'VERIFIED' THEN false ELSE true END
                      WHERE id = $1`,
                     [existingHniProfile.id, submittedPhone || existingUser.phoneNumber || null, verificationStatus]
                 ).catch(() => {});
+                if (!isVerified && !alreadyNotified) {
+                    void whatsappService.notifyOwnerProfilePending({
+                        userName: existingUser.fullName || existingUser.email || "Pelanggan",
+                        hniMemberId: String(hniProfile.hniMemberId || "-"),
+                        phone: submittedPhone || existingUser.phoneNumber || null,
+                    });
+                }
                 if (isVerified) {
                     await db.orm.core_auth.User.where({ id: userId }).update({ userType: 'agen' });
                     if (hniProfile.hniMemberId) {

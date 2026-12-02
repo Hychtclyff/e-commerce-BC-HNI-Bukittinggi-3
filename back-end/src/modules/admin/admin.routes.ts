@@ -23,5 +23,9 @@ export async function adminRoutes(route: FastifyInstance) {
     protectedRoute.get("/error-logs", adminController.getErrorLogs);
     protectedRoute.patch("/error-logs/:id/resolve", adminController.resolveErrorLog);
     protectedRoute.delete("/error-logs", adminController.clearErrorLogs);
+    protectedRoute.get("/wa-logs", adminController.getWaLogs);
+    protectedRoute.delete("/wa-logs", adminController.clearWaLogs);
+    protectedRoute.post("/marketing/restock-run", adminController.runRestockReminders);
+    protectedRoute.post("/marketing/broadcast", adminController.sendSeasonalBroadcast);
   });
 }

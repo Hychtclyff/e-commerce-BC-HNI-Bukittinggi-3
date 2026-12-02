@@ -1,13 +1,15 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { useTheme } from "next-themes";
 import { usePathname, useRouter } from "next/navigation";
 import { TijarahCard } from "@/components/atom/tijarahCard";
 import { ChangePasswordForm } from "../form/changePasswordForm";
 import { useTranslations } from "next-intl";
-import { Globe, Sun, Moon, KeyRound } from "lucide-react";
+import { Globe, Sun, Moon, KeyRound, MessageCircle } from "lucide-react";
 import { authService } from "@/modules/auth/services/auth.service";
+import { apiClient } from "@/lib/axios/client";
+import { showToast } from "@/utils/toast";
 
 export function SettingsPanel() {
   const { theme, setTheme } = useTheme();
@@ -17,6 +19,38 @@ export function SettingsPanel() {
   const tPwd = useTranslations("passwordForm");
 
   const currentLang = pathname.startsWith("/en") ? "en" : "id";
+  const [waMarketingOptIn, setWaMarketingOptIn] = useState<boolean>(true);
+  const [savingWaPref, setSavingWaPref] = useState<boolean>(false);
+
+  useEffect(() => {
+    apiClient
+      .get("/profile/marketing-preferences")
+      .then((res: any) => {
+        const val = res?.data?.data?.waMarketingOptIn ?? res?.data?.waMarketingOptIn;
+        if (typeof val === "boolean") setWaMarketingOptIn(val);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleToggleWaMarketing = async () => {
+    const nextVal = !waMarketingOptIn;
+    setWaMarketingOptIn(nextVal);
+    setSavingWaPref(true);
+    try {
+      await apiClient.put("/profile/marketing-preferences", { waMarketingOptIn: nextVal });
+      showToast.success(
+        "Preferensi Disimpan",
+        nextVal
+          ? "Pengingat restock & promo WhatsApp diaktifkan."
+          : "Pengingat restock & promo WhatsApp dinonaktifkan."
+      );
+    } catch {
+      setWaMarketingOptIn(!nextVal);
+      showToast.error("Gagal", "Tidak dapat memperbarui preferensi notifikasi.");
+    } finally {
+      setSavingWaPref(false);
+    }
+  };
 
   const handleLanguageChange = (newLang: string) => {
     if (newLang === currentLang) return;
@@ -107,6 +141,37 @@ export function SettingsPanel() {
             await authService.changePassword(data.oldPassword, data.newPassword);
           }}
         />
+      </TijarahCard>
+
+      {/* 3. FR-16: Preferensi Pengingat & Promo WhatsApp */}
+      <TijarahCard tijarahVariant="default" className="p-6 border border-border-subtle">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h3 className="text-base font-extrabold text-text-primary flex items-center gap-2">
+              <MessageCircle className="w-5 h-5 text-primary-sage shrink-0" />
+              <span>Pengingat Restock & Promo WhatsApp</span>
+            </h3>
+            <p className="text-xs text-text-muted leading-relaxed">
+              Terima pengingat otomatis saat produk harian Anda mendekati masa habis serta info promo musiman (dengan jeda minimal 14 hari).
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={waMarketingOptIn}
+            disabled={savingWaPref}
+            onClick={() => void handleToggleWaMarketing()}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+              waMarketingOptIn ? "bg-primary-sage" : "bg-border-subtle"
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                waMarketingOptIn ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
+          </button>
+        </div>
       </TijarahCard>
     </div>
   );

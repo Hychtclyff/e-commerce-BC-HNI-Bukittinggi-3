@@ -1,50 +1,5 @@
 import type { StoreOrder } from "../types/store.types";
-
-/**
- * Replaces modern CSS color functions (lab, oklab, oklch) unsupported by html2canvas@1.4
- * inside cloned stylesheets and element styles so PDF export never crashes.
- */
-function sanitizeClonedDocColors(clonedDoc: Document, rootEl: HTMLElement | null) {
-  const colorFnRegex = /(?:oklab|oklch|lab)\([^)]*\)/gi;
-
-  clonedDoc.querySelectorAll("style").forEach((styleTag) => {
-    if (styleTag.textContent && colorFnRegex.test(styleTag.textContent)) {
-      styleTag.textContent = styleTag.textContent.replace(colorFnRegex, "#111827");
-    }
-  });
-
-  if (!rootEl) return;
-  rootEl.style.color = "#111827";
-  rootEl.style.backgroundColor = "#ffffff";
-
-  rootEl.querySelectorAll("*").forEach((el) => {
-    const htmlEl = el as HTMLElement;
-    const inlineStyle = htmlEl.getAttribute("style") || "";
-    if (colorFnRegex.test(inlineStyle)) {
-      htmlEl.setAttribute("style", inlineStyle.replace(colorFnRegex, "#111827"));
-    }
-
-    const computed = window.getComputedStyle(htmlEl);
-    if (
-      computed.color.includes("lab") ||
-      computed.color.includes("oklch")
-    ) {
-      htmlEl.style.color = "#111827";
-    }
-    if (
-      computed.borderColor.includes("lab") ||
-      computed.borderColor.includes("oklch")
-    ) {
-      htmlEl.style.borderColor = "#e2e8f0";
-    }
-    if (
-      computed.backgroundColor.includes("lab") ||
-      computed.backgroundColor.includes("oklch")
-    ) {
-      htmlEl.style.backgroundColor = "#ffffff";
-    }
-  });
-}
+import { sanitizeClonedDocForHtml2Canvas } from "@/utils/html2canvasSafeColors";
 
 export async function downloadReceiptElementPdf(
   node: HTMLElement,
@@ -67,7 +22,7 @@ export async function downloadReceiptElementPdf(
       logging: false,
       onclone: (clonedDoc) => {
         const clonedEl = clonedDoc.getElementById(markerId);
-        sanitizeClonedDocColors(clonedDoc, clonedEl);
+        sanitizeClonedDocForHtml2Canvas(clonedDoc, clonedEl);
       },
     });
 

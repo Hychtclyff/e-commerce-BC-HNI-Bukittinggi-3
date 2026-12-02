@@ -6,6 +6,7 @@ import { paymentEvents } from "../payments/paymentEvents";
 import { notificationsService } from "../notifications/notifications.service";
 import { logStoreActivity } from "@/utils/auditLog";
 import { adminService } from "../admin/admin.service";
+import { whatsappService } from "@/services/whatsapp.service";
 
 const BITESHIP_BASE_URL = "https://api.biteship.com/v1";
 
@@ -120,7 +121,7 @@ export const biteshipService = {
       if ((unitWeight <= 0 || unitValue <= 0) && (item.productId || item.sku)) {
         const prodRes = await pool
           .query(
-            `SELECT name, "normalPrice", "agentPrice"
+            `SELECT name, "normalPrice", "agentPrice", COALESCE(weight_grams, 250) AS "weightGrams"
              FROM products.products
              WHERE id = $1 OR ($2::text IS NOT NULL AND sku = $2)
              LIMIT 1`,
@@ -129,6 +130,9 @@ export const biteshipService = {
           .catch(() => ({ rows: [] as any[] }));
         if (prodRes.rows[0]) {
           itemName = prodRes.rows[0].name || itemName;
+          if (unitWeight <= 0) {
+            unitWeight = Number(prodRes.rows[0].weightGrams || 250);
+          }
           if (unitValue <= 0) {
             unitValue = Number(prodRes.rows[0].normalPrice || prodRes.rows[0].agentPrice || 50000);
           }
@@ -160,7 +164,11 @@ export const biteshipService = {
       (sum, it) => sum + it.value * it.quantity,
       0
     );
-    const couriersStr = input.couriers || "jne,jnt,sicepat,pos,anteraja";
+    const allowedCouriersConfig = await adminService.getConfigValue(
+      "BITESHIP_ALLOWED_COURIERS",
+      "sicepat,gosend"
+    );
+    const couriersStr = input.couriers || allowedCouriersConfig || "sicepat,gosend";
     const cacheKey = `${originPostalCode}:${destPostalCode || ""}:${input.destinationLatitude || ""}:${input.destinationLongitude || ""}:${totalWeightGrams}:${totalValue}:${couriersStr}`;
     const cached = ratesCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
@@ -711,6 +719,16 @@ export const biteshipService = {
           referenceId: order.id,
         })
         .catch(() => {});
+
+      // FR-12: Notifikasi WA ke Customer saat paket DELIVERED
+      if (nextOrderStatus === "DELIVERED" && order.orderStatus !== "DELIVERED") {
+        void whatsappService.notifyCustomerOrderCompleted({
+          customerPhone: order.recipientPhone || null,
+          customerName: order.recipientName || "Pelanggan",
+          orderNumber: order.orderNumber,
+          slug: order.slug || null,
+        });
+      }
     }
 
     return {

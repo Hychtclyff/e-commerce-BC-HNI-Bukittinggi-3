@@ -42,6 +42,8 @@ async function getProductById(id: string): Promise<ShopProduct | null> {
           isFraction: Boolean(item.isFraction),
           parentProductId: item.parentProductId ? String(item.parentProductId) : null,
           allowAgentPrice: item.allowAgentPrice !== false,
+          knowledge: item.knowledge || null,
+          relatedArticles: Array.isArray(item.relatedArticles) ? item.relatedArticles : [],
         };
       }
     }

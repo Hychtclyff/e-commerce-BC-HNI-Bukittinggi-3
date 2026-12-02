@@ -8,6 +8,27 @@ import {
   CheckoutItem,
 } from "@/types/checkout.types";
 
+export interface IProductKnowledgeInfo {
+  id: string;
+  benefits?: string | null;
+  composition?: string | null;
+  bpomNumber?: string | null;
+  halalStatus?: string | null;
+  usageGuidelines?: string | null;
+}
+
+export interface IRelatedArticle {
+  id: string;
+  title: string;
+  titleEn?: string | null;
+  slug: string;
+  summary?: string | null;
+  summaryEn?: string | null;
+  category?: string;
+  thumbnailUrl?: string | null;
+  publishedAt?: string | null;
+}
+
 export interface ShopProduct {
   id: string;
   name: string;
@@ -27,6 +48,8 @@ export interface ShopProduct {
   isFraction?: boolean;
   parentProductId?: string | null;
   allowAgentPrice?: boolean;
+  knowledge?: IProductKnowledgeInfo | null;
+  relatedArticles?: IRelatedArticle[];
 }
 
 export interface CartItem {

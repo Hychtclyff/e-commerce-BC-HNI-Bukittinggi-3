@@ -5,6 +5,7 @@ import { xenditService } from "@/config/xendit";
 import { EmailService } from '@/services/email.service';
 import { notificationsService } from "../notifications/notifications.service";
 import { paymentEvents } from "./paymentEvents";
+import { whatsappService } from "@/services/whatsapp.service";
 import ejs from 'ejs';
 import path from 'path';
 
@@ -81,13 +82,21 @@ export const paymentService = {
         // Generate Resi Otomatis
         await paymentService.generateReceipt(order.id, lang);
 
-        // Kirim Notifikasi
+        // Kirim Notifikasi In-App
         await notificationsService.createNotification({
           userId: order.userId,
           title: "Pembayaran Berhasil",
           message: `Pembayaran untuk pesanan ${order.orderNumber} telah diterima via Xendit. Pesanan sedang dipersiapkan toko.`,
           category: "ORDER_STATUS",
           referenceId: order.id,
+        });
+
+        // FR-10: Notifikasi WA non-blocking ke Owner saat Order PAID
+        void whatsappService.notifyOwnerOrderPaid({
+          orderNumber: order.orderNumber,
+          customerName: order.recipientName || "Pelanggan Tijarah",
+          courier: order.shippingCourier || order.shippingType || "DELIVERY",
+          totalAmount: Number(order.totalAmount || 0),
         });
       } else if (status === 'EXPIRED' || status === 'invoice.expired') {
         newPaymentStatus = 'EXPIRED';
@@ -440,6 +449,13 @@ export const paymentService = {
             message: `Pembayaran untuk pesanan ${order.orderNumber} telah terverifikasi via Xendit. Pesanan sedang menunggu persetujuan toko.`,
             category: 'ORDER_STATUS',
             referenceId: order.id,
+          });
+
+          void whatsappService.notifyOwnerOrderPaid({
+            orderNumber: order.orderNumber,
+            customerName: order.recipientName || "Pelanggan Tijarah",
+            courier: order.shippingCourier || order.shippingType || "DELIVERY",
+            totalAmount: Number(order.totalAmount || 0),
           });
         }
 

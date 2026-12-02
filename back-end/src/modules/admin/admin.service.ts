@@ -7,6 +7,7 @@ import { spawn } from "child_process";
 import { ensureSchemaColumns } from "@/utils/schemaGuard";
 import { ensureRbacSeeded } from "@/utils/rbacSeeder";
 import { encryptSecret, decryptSecret } from "@/utils/secretCrypto";
+import { ensureWaLogsTable } from "@/services/whatsapp.service";
 import {
   listSystemErrors,
   setSystemErrorResolved,
@@ -40,6 +41,70 @@ const DEFAULT_SYSTEM_CONFIGS: Array<{
     value: env.STORE_ORIGIN_POSTAL_CODE || "26111",
     isSecret: false,
     description: "Kode pos gudang BC HNI 3 Bukittinggi untuk kalkulasi tarif Biteship.",
+  },
+  {
+    key: "BITESHIP_ALLOWED_COURIERS",
+    category: "SHIPPING",
+    label: "Kurir Biteship Aktif",
+    value: "sicepat,gosend",
+    isSecret: false,
+    description: "Daftar kode kurir Biteship yang ditampilkan saat checkout (pisahkan dengan koma).",
+  },
+  {
+    key: "BITESHIP_WEBHOOK_SECRET",
+    category: "SHIPPING",
+    label: "Biteship Webhook Secret",
+    value: "",
+    isSecret: true,
+    description: "Token/signature opsional untuk memverifikasi webhook Biteship.",
+  },
+  {
+    key: "WA_PROVIDER",
+    category: "NOTIFICATION",
+    label: "Provider WhatsApp Gateway",
+    value: "MOCK",
+    isSecret: false,
+    description: "Mode pengiriman WA: MOCK (gratis/log), FONNTE, atau META_CLOUD.",
+  },
+  {
+    key: "WA_TRANSACTIONAL_TOKEN",
+    category: "NOTIFICATION",
+    label: "Token WA Transaksional (Nomor A)",
+    value: "",
+    isSecret: true,
+    description: "API token Fonnte / Meta Cloud API khusus notifikasi transaksi.",
+  },
+  {
+    key: "WA_MARKETING_TOKEN",
+    category: "NOTIFICATION",
+    label: "Token WA Marketing & Restock (Nomor B)",
+    value: "",
+    isSecret: true,
+    description: "API token Fonnte / Meta Cloud API terpisah untuk pengingat restock & promo.",
+  },
+  {
+    key: "WA_MARKETING_COOLDOWN_DAYS",
+    category: "NOTIFICATION",
+    label: "Cooldown WA Marketing (Hari)",
+    value: "14",
+    isSecret: false,
+    description: "Jeda minimal antar pesan pengingat/promo per pelanggan (7-14 hari).",
+  },
+  {
+    key: "OWNER_WA_PHONE",
+    category: "NOTIFICATION",
+    label: "Nomor WhatsApp Owner",
+    value: "",
+    isSecret: false,
+    description: "Nomor WhatsApp owner penerima notifikasi order lunas & approval profil.",
+  },
+  {
+    key: "TEST_WA_PHONE",
+    category: "NOTIFICATION",
+    label: "Nomor WhatsApp Testing (Dev)",
+    value: "",
+    isSecret: false,
+    description: "Jika NODE_ENV != production, seluruh pesan WA dialihkan ke nomor ini.",
   },
   {
     key: "XENDIT_SECRET_KEY",
@@ -735,6 +800,37 @@ export const adminService = {
       clearedConfigKeys: clearedKeys,
       timestamp: new Date().toISOString(),
     };
+  },
+
+  async listWaLogs(opts?: { limit?: number; status?: string }) {
+    await ensureWaLogsTable();
+    const limit = Math.min(200, Math.max(1, Number(opts?.limit || 50)));
+    const conditions: string[] = [];
+    const params: any[] = [];
+    if (opts?.status && opts.status !== "ALL") {
+      params.push(opts.status.toUpperCase());
+      conditions.push(`status = $${params.length}`);
+    }
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    params.push(limit);
+
+    const res = await pool.query(
+      `SELECT id, channel, provider, target_phone AS "targetPhone",
+              redirected_to_test AS "redirectedToTest", status, message,
+              error_reason AS "errorReason", created_at AS "createdAt"
+       FROM store.wa_logs
+       ${whereClause}
+       ORDER BY created_at DESC
+       LIMIT $${params.length}`,
+      params
+    );
+    return res.rows || [];
+  },
+
+  async clearWaLogs() {
+    await ensureWaLogsTable();
+    const res = await pool.query(`DELETE FROM store.wa_logs`);
+    return { deleted: res.rowCount ?? 0 };
   },
 
   async listErrorLogs(opts?: { status?: "all" | "open" | "resolved"; search?: string; limit?: number }) {

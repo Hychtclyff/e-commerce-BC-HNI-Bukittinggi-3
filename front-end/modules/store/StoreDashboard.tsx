@@ -390,7 +390,7 @@ function StoreDashboardContent() {
               onConfirmRefund={(id, payload) => confirmOrderRefund({ orderId: id, ...payload })}
               onNavigateToCashier={() => setActiveTab("cashier")}
               onNavigateToEsignature={() => setActiveTab("esignature")}
-              esignatures={esignatures}
+              esignatures={isEsignaturesLoading ? undefined : esignatures}
               onRefresh={refetchAll}
               isAdvancing={isAdvancingOrder}
               isReadyingForPickup={isReadyingForPickup}

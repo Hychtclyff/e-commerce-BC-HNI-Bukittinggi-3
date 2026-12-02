@@ -164,7 +164,7 @@ export const adminApi = {
   },
 
   async runMigration(mode: "schema_guard" | "rbac_seed" | "db_sync"): Promise<MigrationRunResult> {
-    const res = await apiClient.post("/admin/migrations/run", { mode });
+    const res = await apiClient.post("/admin/migrations/run", { mode }, { timeout: 120000 });
     return res.data?.data ?? res.data;
   },
 

@@ -155,6 +155,17 @@ export async function ensureSchemaColumns(): Promise<void> {
         actor_email VARCHAR(150),
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`,
+      `CREATE TABLE IF NOT EXISTS store.wa_logs (
+        id VARCHAR(64) PRIMARY KEY,
+        channel VARCHAR(40) NOT NULL DEFAULT 'TRANSACTIONAL',
+        provider VARCHAR(30) NOT NULL DEFAULT 'MOCK',
+        target_phone VARCHAR(40) NOT NULL,
+        redirected_to_test BOOLEAN NOT NULL DEFAULT false,
+        status VARCHAR(30) NOT NULL DEFAULT 'SENT',
+        message TEXT NOT NULL,
+        error_reason TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
       `CREATE TABLE IF NOT EXISTS store.esignatures (
         id VARCHAR(64) PRIMARY KEY,
         user_id VARCHAR(255),
@@ -334,6 +345,11 @@ export async function ensureSchemaColumns(): Promise<void> {
         ADD COLUMN IF NOT EXISTS refund_account_name VARCHAR(150),
         ADD COLUMN IF NOT EXISTS refund_proof_url TEXT`,
       `ALTER TABLE products.products ADD COLUMN IF NOT EXISTS unit VARCHAR(40) DEFAULT 'Pcs'`,
+      `ALTER TABLE products.products ADD COLUMN IF NOT EXISTS weight_grams INTEGER NOT NULL DEFAULT 250`,
+      `ALTER TABLE products.products ADD COLUMN IF NOT EXISTS restock_cycle_days INTEGER`,
+      `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS wa_marketing_opt_in BOOLEAN NOT NULL DEFAULT true`,
+      `ALTER TABLE core_auth.users ADD COLUMN IF NOT EXISTS last_marketing_wa_at TIMESTAMPTZ`,
+      `ALTER TABLE core_auth.hni_profiles ADD COLUMN IF NOT EXISTS pending_wa_notified BOOLEAN NOT NULL DEFAULT false`,
       `CREATE TABLE IF NOT EXISTS products.categories (
         id VARCHAR(64) PRIMARY KEY,
         name VARCHAR(120) UNIQUE NOT NULL,

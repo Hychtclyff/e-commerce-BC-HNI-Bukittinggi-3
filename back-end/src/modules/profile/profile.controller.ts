@@ -31,6 +31,20 @@ export const profileController = {
         }
     },
 
+    getMarketingPreferences: async (req: FastifyRequest, res: FastifyReply) => {
+        const userId = (req as any).user?.id;
+        if (!userId) return responseUtil.unauthorized(res, 'Autentikasi diperlukan.');
+        const data = await profileService.getMarketingPreferences(userId);
+        return responseUtil.success({ reply: res, message: 'Preferensi notifikasi berhasil dimuat.', data });
+    },
+
+    updateMarketingPreferences: async (req: FastifyRequest<{ Body: { waMarketingOptIn: boolean } }>, res: FastifyReply) => {
+        const userId = (req as any).user?.id;
+        if (!userId) return responseUtil.unauthorized(res, 'Autentikasi diperlukan.');
+        const data = await profileService.updateMarketingPreferences(userId, Boolean(req.body?.waMarketingOptIn));
+        return responseUtil.success({ reply: res, message: 'Preferensi notifikasi berhasil diperbarui.', data });
+    },
+
     getProfile: async (req: FastifyRequest<{ Params: GetProfileParams }>, res: FastifyReply) => {
         const lang = getLanguageFromRequest(req);
 

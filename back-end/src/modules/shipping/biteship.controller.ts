@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from "fastify";
 import { biteshipService } from "./biteship.service";
+import { adminService } from "../admin/admin.service";
 import { responseUtil } from "@/utils/response";
 import { AppError } from "@/utils/AppError";
 
@@ -56,6 +57,16 @@ export const biteshipController = {
 
   async webhook(req: FastifyRequest, reply: FastifyReply) {
     try {
+      const secret = await adminService.getConfigValue("BITESHIP_WEBHOOK_SECRET", "");
+      if (secret) {
+        const headerSig =
+          (req.headers["x-biteship-signature"] as string) ||
+          (req.headers["x-callback-token"] as string) ||
+          "";
+        if (!headerSig || headerSig !== secret) {
+          return responseUtil.unauthorized(reply, "Unauthorized: Invalid Biteship webhook signature");
+        }
+      }
       const data = await biteshipService.handleWebhook(req.body || {});
       return reply.code(200).send(data);
     } catch (error: any) {
