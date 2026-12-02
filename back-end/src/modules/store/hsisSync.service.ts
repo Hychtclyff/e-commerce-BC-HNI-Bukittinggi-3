@@ -195,13 +195,14 @@ export const hsisSyncService = {
     return results;
   },
 
-  async syncHsisSales(options?: { custId?: string; hari1?: string; hari2?: string }) {
+  async syncHsisSales(options?: { custId?: string; hari1?: string; hari2?: string; maxDetailFetch?: number }) {
     const defaults = getDefaultMonthRange();
     const { hari1, hari2 } = validateSingleMonthPeriod(
       options?.hari1 || defaults.hari1,
       options?.hari2 || defaults.hari2
     );
     const custId = String(options?.custId || "").trim();
+    const batchLimit = Math.min(Math.max(Number(options?.maxDetailFetch ?? 25) || 25, 1), 50);
 
     return withHsisSyncLock(async () => {
     let saldoSynced = false;
@@ -245,10 +246,32 @@ export const hsisSyncService = {
     const suggestedMatches: SuggestedMatch[] = [];
     const lineErrors: Array<{ invoiceId: string; error: string }> = [];
 
+    // 1. Batch-cek invoice_id yang sudah ada agar tidak menembak DB/HSIS berulang kali
+    const allInvoiceIds = validRows.map((r) => String(r.nd).trim());
+    const existingInvoiceSet = new Set<string>();
+    if (allInvoiceIds.length > 0) {
+      try {
+        const existRes = await pool.query(
+          `SELECT invoice_id FROM orders.orders WHERE invoice_id = ANY($1::text[])`,
+          [allInvoiceIds]
+        );
+        for (const r of existRes.rows || []) {
+          if (r.invoice_id) existingInvoiceSet.add(String(r.invoice_id).trim());
+        }
+      } catch {
+        // Fallback ke ORM jika pool belum aktif (misal saat unit test mock)
+        for (const invId of allInvoiceIds) {
+          const ex = await db.orm.orders.Order.where({ invoiceId: invId }).first();
+          if (ex) existingInvoiceSet.add(invId);
+        }
+      }
+    }
+
+    // 2. Pisahkan baris existing, smart match, dan baris baru yang butuh fetch /lines
+    const pendingDetailRows: HsisJualanRow[] = [];
     for (const row of validRows) {
       const invoiceId = String(row.nd).trim();
-      const existing = await db.orm.orders.Order.where({ invoiceId }).first();
-      if (existing) {
+      if (existingInvoiceSet.has(invoiceId)) {
         skippedExisting.push(invoiceId);
         continue;
       }
@@ -277,6 +300,24 @@ export const hsisSyncService = {
         continue;
       }
 
+      pendingDetailRows.push(row);
+    }
+
+    // 3. Batasi jumlah fetch /lines per eksekusi (maks batchLimit) + jeda sopan agar aman dari rate-limit HSIS
+    const batchRows = pendingDetailRows.slice(0, batchLimit);
+    let remainingToSyncCount = Math.max(0, pendingDetailRows.length - batchRows.length);
+    let rateLimitedStop = false;
+
+    for (let idx = 0; idx < batchRows.length; idx++) {
+      const row = batchRows[idx];
+      const invoiceId = String(row.nd).trim();
+      const hsisAmount = Number(row.tvs ?? 0);
+      const hsisMemberId = String(row.sc || "").trim();
+
+      if (idx > 0 && process.env.NODE_ENV !== "test") {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+      }
+
       // Tarik detail item dari /jualan/:nd/lines
       let lines: HsisJualanLine[] = [];
       try {
@@ -289,10 +330,16 @@ export const hsisSyncService = {
             ? lineRes.data
             : [];
       } catch (err: any) {
+        const status = err?.response?.status;
         lineErrors.push({
           invoiceId,
           error: err?.message || "Failed to fetch /lines",
         });
+        if (status === 429 || status === 401 || status === 403) {
+          rateLimitedStop = true;
+          remainingToSyncCount += batchRows.length - idx;
+          break;
+        }
         continue;
       }
 
@@ -393,6 +440,10 @@ export const hsisSyncService = {
       importedCount: imported.length,
       importedInvoices: imported,
       skippedExistingCount: skippedExisting.length,
+      remainingToSyncCount,
+      hasMoreToSync: remainingToSyncCount > 0,
+      batchLimit,
+      rateLimitedStop,
       suggestedMatches,
       lineErrors,
       report,

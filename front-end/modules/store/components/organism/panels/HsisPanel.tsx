@@ -6,6 +6,7 @@ import { TijarahCard } from "@/components/atom/tijarahCard";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
 import { TijarahInput } from "@/components/atom/tijarahInput";
+import { TijarahDateRangePicker } from "@/components/atom/tijarahDateRangePicker";
 import { TijarahTabs, TijarahTabList, TijarahTab } from "@/components/atom/tijarahTabs";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 import {
@@ -184,12 +185,26 @@ export const HsisPanel: React.FC<IHsisPanelProps> = ({
           `${res.lineErrors[0].invoiceId}: ${res.lineErrors[0].error}`
         );
       }
+      if (res?.rateLimitedStop) {
+        showToast.warning(
+          isEn ? "HSIS Rate Limit / Session Guard" : "Penarikan Batch Dihentikan Sementara",
+          isEn
+            ? "HSIS returned an auth/rate-limit response. Sync paused safely."
+            : "HSIS membalas limit/sesi (401/403/429). Sync dihentikan sementara agar aman."
+        );
+      }
+      const remainingMsg =
+        Number(res?.remainingToSyncCount || 0) > 0
+          ? isEn
+            ? ` • Remaining: ${res.remainingToSyncCount} (capped at ${res.batchLimit ?? 25}/click — click Sync again for next batch)`
+            : ` • Tersisa: ${res.remainingToSyncCount} nota (dibatasi ${res.batchLimit ?? 25}/klik agar aman — klik Sync lagi untuk batch berikutnya)`
+          : "";
       showToast.success(
         t("syncSuccessTitle"),
         `${t("syncSuccessDesc", {
           imported: res?.importedCount ?? 0,
           suggested: res?.suggestedMatches?.length ?? 0,
-        })} (Fetched: ${res?.totalRowsFetched ?? 0}, Existing: ${res?.skippedExistingCount ?? 0})`
+        })} (Fetched: ${res?.totalRowsFetched ?? 0}, Existing: ${res?.skippedExistingCount ?? 0}${remainingMsg})`
       );
     } catch (err: any) {
       showToast.error(isEn ? "HSIS Sync Failed" : "Sinkronisasi HSIS Gagal", err?.message || "");
@@ -306,7 +321,7 @@ export const HsisPanel: React.FC<IHsisPanelProps> = ({
   return (
     <div className="flex flex-col gap-5 w-full">
       {/* 1. Header & Sync Controls */}
-      <TijarahCard tijarahVariant="default" className="p-4 sm:p-5 rounded-2xl border border-border-subtle">
+      <TijarahCard tijarahVariant="default" className="p-4 sm:p-5 rounded-2xl border border-border-subtle !overflow-visible">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -404,29 +419,34 @@ export const HsisPanel: React.FC<IHsisPanelProps> = ({
 
         {/* Filter Periode Sync Penjualan HSIS (Wajib 1 Bulan, Default Bulan Berjalan) */}
         <div className="mt-4 pt-3 border-t border-border-subtle grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end text-xs">
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-5">
             <label className="text-[11px] font-semibold text-text-muted block mb-1">
-              {isEn ? "Start Date (hari1)" : "Tanggal Mulai (hari1)"}
+              {isEn ? "Sync Period (hari1 - hari2)" : "Periode Tanggal Sync (hari1 - hari2)"}
             </label>
-            <input
-              type="date"
-              value={syncHari1}
-              onChange={(e) => setSyncHari1(e.target.value)}
-              className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-canvas text-xs text-text-primary font-mono"
+            <TijarahDateRangePicker
+              align="left"
+              size="sm"
+              className="w-full"
+              placeholder={isEn ? "Select 1-month period" : "Pilih rentang tanggal (1 bulan)"}
+              value={{ startDate: syncHari1, endDate: syncHari2 }}
+              onChange={(range) => {
+                setSyncHari1(range.startDate);
+                setSyncHari2(range.endDate);
+                if (range.startDate && range.endDate && range.startDate.slice(0, 7) !== range.endDate.slice(0, 7)) {
+                  showToast.warning(
+                    isEn
+                      ? "HSIS sales sync must be within the same month."
+                      : "Sync penjualan HSIS wajib berada dalam 1 periode / satu bulan yang sama."
+                  );
+                }
+              }}
+              onClear={() => {
+                setSyncHari1(defaultMonthRange.hari1);
+                setSyncHari2(defaultMonthRange.hari2);
+              }}
             />
           </div>
-          <div className="sm:col-span-3">
-            <label className="text-[11px] font-semibold text-text-muted block mb-1">
-              {isEn ? "End Date (hari2)" : "Tanggal Akhir (hari2)"}
-            </label>
-            <input
-              type="date"
-              value={syncHari2}
-              onChange={(e) => setSyncHari2(e.target.value)}
-              className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-canvas text-xs text-text-primary font-mono"
-            />
-          </div>
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-4">
             <label className="text-[11px] font-semibold text-text-muted block mb-1">
               {isEn ? "Customer ID (Optional)" : "Cust ID HNI (Opsional)"}
             </label>
@@ -438,7 +458,7 @@ export const HsisPanel: React.FC<IHsisPanelProps> = ({
               className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-canvas text-xs text-text-primary font-mono"
             />
           </div>
-          <div className="sm:col-span-3 flex items-center justify-between gap-2">
+          <div className="sm:col-span-3 flex items-center justify-between gap-2 pb-1">
             <span className="text-[10px] text-text-muted leading-tight">
               {isEn ? "Max 1 month period" : "Wajib 1 periode / 1 bulan"}
             </span>

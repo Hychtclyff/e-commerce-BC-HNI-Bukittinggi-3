@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { TijarahButton } from "./tijarahButton";
 import { Calendar as CalendarIcon, X, ChevronLeft, ChevronRight, Check } from "lucide-react";
 import clsx from "clsx";
@@ -47,7 +48,33 @@ export const TijarahDateRangePicker: React.FC<ITijarahDateRangePickerProps> = ({
   align = "right",
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [popoverStyle, setPopoverStyle] = useState<{ top: number; left: number }>({
+    top: 0,
+    left: 16,
+  });
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const updatePopoverPosition = useCallback(() => {
+    if (!containerRef.current || typeof window === "undefined") return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const isDesktop = window.innerWidth >= 640;
+    const popoverWidth = Math.min(isDesktop ? 384 : 320, window.innerWidth - 32);
+    const rawLeft = align === "right" ? rect.right - popoverWidth : rect.left;
+    const clampedLeft = Math.max(16, Math.min(rawLeft, window.innerWidth - popoverWidth - 16));
+    const spaceBelow = window.innerHeight - rect.bottom - 16;
+    const estimatedHeight = 360;
+    const top =
+      spaceBelow >= estimatedHeight || rect.top < estimatedHeight
+        ? Math.max(16, Math.min(rect.bottom + 8, window.innerHeight - estimatedHeight - 16))
+        : Math.max(16, rect.top - estimatedHeight - 8);
+    setPopoverStyle({ top, left: clampedLeft });
+  }, [align]);
 
   // Month navigation state
   const [viewDate, setViewDate] = useState(() => {
@@ -63,18 +90,30 @@ export const TijarahDateRangePicker: React.FC<ITijarahDateRangePickerProps> = ({
     setTempEnd(value?.endDate || "");
   }, [value]);
 
-  // Click outside to close
+  // Click outside to close + keep portal aligned on scroll/resize
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
         setIsOpen(false);
       }
     };
     if (isOpen) {
+      updatePopoverPosition();
       document.addEventListener("mousedown", handleClickOutside);
+      window.addEventListener("resize", updatePopoverPosition);
+      window.addEventListener("scroll", updatePopoverPosition, true);
     }
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isOpen]);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("resize", updatePopoverPosition);
+      window.removeEventListener("scroll", updatePopoverPosition, true);
+    };
+  }, [isOpen, updatePopoverPosition]);
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -198,12 +237,13 @@ export const TijarahDateRangePicker: React.FC<ITijarahDateRangePickerProps> = ({
         )}
       </button>
 
-      {/* Popover Dropdown */}
-      {isOpen && (
-        <div className={clsx(
-          "absolute z-50 mt-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] p-4 rounded-2xl bg-surface border border-border-subtle shadow-2xl space-y-3.5 animate-in fade-in zoom-in-95 duration-150",
-          align === "right" ? "right-0" : "left-0"
-        )}>
+      {/* Popover Dropdown (Portal agar tidak terpotong oleh card overflow-hidden) */}
+      {isOpen && mounted && createPortal(
+        <div
+          ref={popoverRef}
+          style={{ top: popoverStyle.top, left: popoverStyle.left }}
+          className="fixed z-[9995] w-80 sm:w-96 max-w-[calc(100vw-2rem)] p-4 rounded-2xl bg-surface border border-border-subtle shadow-2xl space-y-3.5 animate-in fade-in zoom-in-95 duration-150"
+        >
           {/* Header Quick Presets */}
           <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-hide">
             <button
@@ -342,7 +382,8 @@ export const TijarahDateRangePicker: React.FC<ITijarahDateRangePickerProps> = ({
               </TijarahButton>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
