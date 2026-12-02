@@ -40,38 +40,39 @@ interface AuthIdentity {
 
 async function resolveAuthIdentity(req: FastifyRequest): Promise<AuthIdentity | null> {
   const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim();
-    if (token) {
-      // 1. Coba verifikasi sebagai internal app JWT
-      try {
-        const decoded = jwt.verify(token, env.JWT_SECRET) as {
-          userId?: string;
-          sub?: string;
-          email?: string;
-        };
-        if (decoded?.userId || decoded?.sub || decoded?.email) {
-          return {
-            userId: decoded.userId || decoded.sub ? String(decoded.userId || decoded.sub) : undefined,
-            email: decoded.email ? String(decoded.email) : undefined,
-          };
-        }
-      } catch {
-        // lanjut verifikasi sebagai Supabase JWT
-      }
+  const queryToken = typeof (req.query as any)?.token === 'string' ? String((req.query as any).token).trim() : '';
+  const bearerToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const token = bearerToken || queryToken;
 
-      // 2. Verifikasi sebagai Supabase Access Token
-      try {
-        const { data, error } = await supabase.auth.getUser(token);
-        if (!error && data?.user) {
-          return {
-            userId: data.user.id,
-            email: data.user.email || undefined,
-          };
-        }
-      } catch {
-        // token tidak valid
+  if (token) {
+    // 1. Coba verifikasi sebagai internal app JWT
+    try {
+      const decoded = jwt.verify(token, env.JWT_SECRET) as {
+        userId?: string;
+        sub?: string;
+        email?: string;
+      };
+      if (decoded?.userId || decoded?.sub || decoded?.email) {
+        return {
+          userId: decoded.userId || decoded.sub ? String(decoded.userId || decoded.sub) : undefined,
+          email: decoded.email ? String(decoded.email) : undefined,
+        };
       }
+    } catch {
+      // lanjut verifikasi sebagai Supabase JWT
+    }
+
+    // 2. Verifikasi sebagai Supabase Access Token
+    try {
+      const { data, error } = await supabase.auth.getUser(token);
+      if (!error && data?.user) {
+        return {
+          userId: data.user.id,
+          email: data.user.email || undefined,
+        };
+      }
+    } catch {
+      // token tidak valid
     }
   }
 
@@ -181,6 +182,64 @@ export async function requireStoreStaff(
       reply,
       new AppError(
         'Akses ditolak: hanya staf, kasir, admin, atau owner toko yang dapat mengakses modul ERP.',
+        403
+      )
+    );
+  }
+
+  (req as any).storeUser = {
+    id: user.id,
+    email: user.email,
+    userType,
+    staffRole,
+    roles: rbac.roles,
+    permissions: rbac.permissions,
+  } satisfies AuthenticatedStoreUser;
+}
+
+const ALLOWED_ADMIN_ROLES = new Set(['OWNER', 'ADMIN']);
+
+export async function requireAdminOrOwner(
+  req: FastifyRequest,
+  reply: FastifyReply
+): Promise<void> {
+  const user = await loadAuthenticatedUser(
+    req,
+    reply,
+    'Autentikasi diperlukan untuk mengakses Admin Panel.'
+  );
+  if (!user) return;
+
+  const userType = String(user.userType || 'CUSTOMER').toUpperCase();
+
+  const staffRes = await pool.query(
+    `SELECT role
+     FROM store.agents
+     WHERE (linked_user_id = $1 OR LOWER(email) = LOWER($2))
+       AND status = 'ACTIVE'
+       AND COALESCE(source_channel, 'TIJARAH') <> 'HSIS_SYNC'
+     LIMIT 1`,
+    [user.id, user.email || '']
+  );
+
+  const staffRole = staffRes.rows[0]?.role
+    ? String(staffRes.rows[0].role).toUpperCase()
+    : null;
+
+  const rbac = await getUserRbacAccess(user.id);
+  const hasAdminRbacRole = rbac.roles.some((r) => ALLOWED_ADMIN_ROLES.has(String(r).toUpperCase()));
+
+  const isAllowed =
+    ALLOWED_ADMIN_ROLES.has(userType) ||
+    (staffRole !== null && ALLOWED_ADMIN_ROLES.has(staffRole)) ||
+    hasAdminRbacRole ||
+    rbac.permissions.includes('admin:access');
+
+  if (!isAllowed) {
+    return responseUtil.appError(
+      reply,
+      new AppError(
+        'Akses ditolak: hanya OWNER atau ADMIN sistem yang dapat mengakses endpoint Admin Panel.',
         403
       )
     );

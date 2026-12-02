@@ -1,4 +1,5 @@
 import { db, pool } from "@/prisma/db";
+import { env } from "@/config/env";
 import { AppError } from "@/utils/AppError";
 import { verifyEsignVerifyToken } from "@/utils/esignToken";
 import { SupportedLanguage, t } from "@/i18n";
@@ -342,6 +343,13 @@ export const checkoutService = {
     lang: SupportedLanguage = "id",
   ) {
     try {
+      if (payload.paymentMethod === "CASH_STORE" && payload.shippingType !== "PICKUP") {
+        throw new AppError(
+          "Metode pembayaran CASH_STORE hanya tersedia untuk pengambilan langsung di toko (PICKUP).",
+          400,
+        );
+      }
+
       const user = await db.orm.core_auth.User.where({ id: userId })
         .include("hniProfile")
         .first();
@@ -477,7 +485,7 @@ export const checkoutService = {
         "EWALLET_GOPAY",
       ].includes(payload.paymentMethod);
 
-      // Penanganan Kasbon B2B Tempo H+14
+      // Penanganan Kasbon B2B Tempo H+14 (Validasi awal sebelum transaksi; pemotongan atomik dilakukan di dalam BEGIN..COMMIT)
       if (payload.paymentMethod === "B2B_CREDIT") {
         const creditProfile = await db.orm.b2b_credit.CreditProfile.where({
           userId,
@@ -499,35 +507,18 @@ export const checkoutService = {
         dueDateIso = new Date(
           Date.now() + 14 * 24 * 60 * 60 * 1000,
         ).toISOString();
-        const newCurrentBalance = creditProfile.currentBalance - totalAmount;
-        const newUsedBalance = creditProfile.usedBalance + totalAmount;
-
-        // Potong saldo plafon kasbon
-        await db.orm.b2b_credit.CreditProfile.where({
-          id: creditProfile.id,
-        }).update({
-          currentBalance: newCurrentBalance,
-          usedBalance: newUsedBalance,
-          dueDate: creditProfile.dueDate || dueDateIso,
-        });
-
-        // Catat mutasi kasbon
-        await db.orm.b2b_credit.CreditLedgerEntry.create({
-          creditProfileId: creditProfile.id,
-          type: "DISBURSEMENT",
-          amount: totalAmount,
-          runningBalance: newUsedBalance,
-          referenceNo: orderNumber,
-          description: `Pembelian Produk Tempo H+14 (${orderNumber})`,
-          itemsJson: JSON.stringify(processedItems),
-        });
-
         orderStatus = "PROCESSING";
         paymentStatus = "TEMPO_ACTIVE";
       } else if (
         payload.paymentMethod === "QRIS_MOCKUP" ||
         payload.paymentMethod === "BANK_TRANSFER_MOCKUP"
       ) {
+        if (env.NODE_ENV === "production") {
+          throw new AppError(
+            "Metode pembayaran simulasi tidak tersedia di environment production.",
+            400,
+          );
+        }
         orderStatus = "PENDING_PAYMENT";
         paymentStatus = "UNPAID";
       } else if (isXenditOnline) {
@@ -566,28 +557,9 @@ export const checkoutService = {
             vaNumber = vaRes.accountNumber;
           } catch (e: any) {
             console.warn(
-              "❌ Gagal generate direct Fixed VA, fallback ke invoice:",
+              "❌ Gagal generate direct Fixed VA, lanjut menggunakan Xendit Invoice:",
               e.message,
             );
-          }
-
-          // Fallback nomor VA deterministik resmi sesuai bank
-          if (!vaNumber) {
-            const bankPrefixes: Record<string, string> = {
-              BCA: "38165",
-              BRI: "88812",
-              MANDIRI: "89022",
-              BNI: "98814",
-              BSI: "70014",
-              PERMATA: "85281",
-              CIMB: "59190",
-              MUAMALAT: "84001",
-            };
-            const prefix = bankPrefixes[bankCode] || "88800";
-            const numPart = (
-              orderNumber.replace(/\D/g, "") + Date.now().toString()
-            ).slice(-10);
-            vaNumber = `${prefix}${numPart}`;
           }
         }
 
@@ -601,17 +573,13 @@ export const checkoutService = {
             qrString = qrRes.qrString;
           } catch (e: any) {
             console.warn(
-              "❌ Gagal generate direct QRIS, fallback ke invoice:",
+              "❌ Gagal generate direct QRIS, lanjut menggunakan Xendit Invoice:",
               e.message,
             );
           }
-
-          if (!qrString) {
-            qrString = `00020101021226600016ID.CO.TIJARAH.WWW01189360000201112233440215${orderNumber}520454995303360540${totalAmount}5802ID5919BC HNI BUKITTINGGI6011BUKITTINGGI61052611162230119${orderNumber}6304ABCD`;
-          }
         }
 
-        // 3. Buat Invoice Xendit
+        // 3. Buat Invoice Xendit (Wajib berhasil untuk metode Xendit Online)
         try {
           let specificMethods: string[] | undefined = undefined;
           if (payload.paymentMethod === "QRIS") {
@@ -644,29 +612,14 @@ export const checkoutService = {
           };
         } catch (err: any) {
           console.error("❌ Gagal membuat invoice Xendit:", err.message);
+          throw new AppError(
+            "Layanan pembayaran Xendit sedang tidak tersedia. Silakan coba beberapa saat lagi.",
+            503,
+          );
         }
       }
 
-      // Kurangi stok produk secara atomik (baik HNI maupun Non-HNI)
-      for (const item of processedItems) {
-        const product = await db.orm.products.Product.where({
-          id: item.productId,
-        }).first();
-        if (product) {
-          await db.orm.products.Product.where({ id: product.id }).update({
-            stock: Math.max(0, product.stock - item.qty),
-          });
-        } else {
-          await pool
-            .query(
-              `UPDATE store.non_hni_products SET stock = GREATEST(0, stock - $1), updated_at = NOW() WHERE id = $2`,
-              [item.qty, item.productId]
-            )
-            .catch(() => {});
-        }
-      }
-
-      // Buat record Order
+      // Siapkan metadata alamat & notes sebelum transaksi ACID
       let shippingAddressText: string | undefined =
         payload.shippingType === "PICKUP"
           ? "Pickup di Outlet BC HNI 3 Bukittinggi (Jl. Sudirman No. 45)"
@@ -713,40 +666,159 @@ export const checkoutService = {
             })
           : payload.notes || undefined;
 
-      const order = await db.orm.orders.Order.create({
-        orderNumber,
-        slug,
-        userId,
-        isAgentPriceApplied: isAgent,
-        shippingType: payload.shippingType,
-        addressId: payload.shippingType === "DELIVERY" ? (payload.addressId || undefined) : undefined,
-        recipientName,
-        recipientPhone,
-        shippingAddressText,
-        shippingCourier:
-          payload.shippingCourier ||
-          (payload.shippingType === "PICKUP"
-            ? "PICKUP_STORE"
-            : "LOCAL_BC3_DELIVERY"),
-        subtotal,
-        shippingCost,
-        discountAmount,
-        voucherCode: payload.voucherCode || undefined,
-        totalAmount,
-        totalTpPoints,
-        paymentMethod: payload.paymentMethod,
-        paymentStatus,
-        orderStatus,
-        dueDate: dueDateIso || undefined,
-        notes: finalNotes,
-      });
+      const resolvedCourier =
+        payload.shippingCourier ||
+        (payload.shippingType === "PICKUP"
+          ? "PICKUP_STORE"
+          : "LOCAL_BC3_DELIVERY");
 
-      // Buat OrderItems
-      for (const item of processedItems) {
-        await db.orm.orders.OrderItem.create({
-          orderId: order.id,
-          ...item,
-        });
+      // Eksekusi mutasi kritis (Kasbon FOR UPDATE, Stok Atomik, Order & OrderItems) dalam 1 ACID Transaction
+      const client = await pool.connect();
+      let order: { id: string; orderNumber: string; slug: string };
+      try {
+        await client.query("BEGIN");
+
+        if (payload.paymentMethod === "B2B_CREDIT") {
+          const cpRes = await client.query(
+            `SELECT id, status, "isLocked", "currentBalance", "usedBalance", "dueDate"
+             FROM b2b_credit.b2b_credit_profiles
+             WHERE "userId" = $1
+             FOR UPDATE`,
+            [userId],
+          );
+          const cp = cpRes.rows[0];
+          if (!cp || cp.status !== "ACTIVE" || cp.isLocked) {
+            throw new AppError(t("checkout.kasbon_not_eligible", {}, lang), 400);
+          }
+          if (Number(cp.currentBalance) < totalAmount) {
+            throw new AppError(
+              t("checkout.kasbon_insufficient_balance", {}, lang),
+              400,
+            );
+          }
+
+          const newCurrentBalance = Number(cp.currentBalance) - totalAmount;
+          const newUsedBalance = Number(cp.usedBalance) + totalAmount;
+
+          await client.query(
+            `UPDATE b2b_credit.b2b_credit_profiles
+             SET "currentBalance" = $1,
+                 "usedBalance" = $2,
+                 "dueDate" = COALESCE("dueDate", $3),
+                 "updatedAt" = NOW()
+             WHERE id = $4`,
+            [newCurrentBalance, newUsedBalance, dueDateIso, cp.id],
+          );
+
+          await client.query(
+            `INSERT INTO b2b_credit.credit_ledger_entries
+               (id, "creditProfileId", type, amount, "runningBalance", "referenceNo", description, "itemsJson", "createdAt")
+             VALUES (gen_random_uuid()::text, $1, 'DISBURSEMENT', $2, $3, $4, $5, $6, NOW())`,
+            [
+              cp.id,
+              totalAmount,
+              newUsedBalance,
+              orderNumber,
+              `Pembelian Produk Tempo H+14 (${orderNumber})`,
+              JSON.stringify(processedItems),
+            ],
+          );
+        }
+
+        // Kurangi stok secara atomik di level SQL (mencegah lost update / overselling)
+        for (const item of processedItems) {
+          const hniUpdate = await client.query(
+            `UPDATE products.products
+             SET stock = stock - $1, "updatedAt" = NOW()
+             WHERE id = $2 AND stock >= $1
+             RETURNING id`,
+            [item.qty, item.productId],
+          );
+
+          if ((hniUpdate.rowCount ?? 0) === 0) {
+            const nonHniUpdate = await client.query(
+              `UPDATE store.non_hni_products
+               SET stock = stock - $1, updated_at = NOW()
+               WHERE id = $2 AND stock >= $1
+               RETURNING id`,
+              [item.qty, item.productId],
+            );
+            if ((nonHniUpdate.rowCount ?? 0) === 0) {
+              throw new AppError(
+                t(
+                  "checkout.insufficient_stock",
+                  { productName: item.productName, stock: 0 },
+                  lang,
+                ),
+                400,
+              );
+            }
+          }
+        }
+
+        // Buat record Order
+        const orderInsertRes = await client.query(
+          `INSERT INTO orders.orders
+             (id, "orderNumber", slug, "userId", "isAgentPriceApplied", "shippingType", "addressId",
+              "recipientName", "recipientPhone", "shippingAddressText", "shippingCourier",
+              subtotal, "shippingCost", "discountAmount", "voucherCode", "totalAmount", "totalTpPoints",
+              "paymentMethod", "paymentStatus", "orderStatus", "dueDate", notes, "createdAt", "updatedAt")
+           VALUES
+             (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6,
+              $7, $8, $9, $10,
+              $11, $12, $13, $14, $15, $16,
+              $17, $18, $19, $20, $21, NOW(), NOW())
+           RETURNING id, "orderNumber", slug`,
+          [
+            orderNumber,
+            slug,
+            userId,
+            isAgent,
+            payload.shippingType,
+            payload.shippingType === "DELIVERY" ? payload.addressId || null : null,
+            recipientName || null,
+            recipientPhone || null,
+            shippingAddressText || null,
+            resolvedCourier,
+            subtotal,
+            shippingCost,
+            discountAmount,
+            payload.voucherCode || null,
+            totalAmount,
+            totalTpPoints,
+            payload.paymentMethod,
+            paymentStatus,
+            orderStatus,
+            dueDateIso || null,
+            finalNotes || null,
+          ],
+        );
+        order = orderInsertRes.rows[0];
+
+        // Buat OrderItems
+        for (const item of processedItems) {
+          await client.query(
+            `INSERT INTO orders.order_items
+               (id, "orderId", "productId", "productName", qty, "unitPrice", "tpPoints", "totalPrice")
+             VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7)`,
+            [
+              order.id,
+              item.productId,
+              item.productName,
+              item.qty,
+              item.unitPrice,
+              item.tpPoints,
+              item.totalPrice,
+            ],
+          );
+        }
+
+        await client.query("COMMIT");
+      } catch (txErr) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
       }
 
       // Tandai voucher sudah digunakan oleh user jika ada

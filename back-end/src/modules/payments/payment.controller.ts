@@ -13,8 +13,11 @@ export const paymentController = {
         const lang = getLanguageFromRequest(req);
         const signature = req.headers["x-callback-token"] as string;
 
-        if (env.XENDIT_WEBHOOK_TOKEN && signature && signature !== env.XENDIT_WEBHOOK_TOKEN) {
-            return responseUtil.unauthorized(res, "Unauthorized: Invalid callback token");
+        if (env.NODE_ENV === "production" && !env.XENDIT_WEBHOOK_TOKEN) {
+            return responseUtil.unauthorized(res, "Unauthorized: Webhook token is not configured");
+        }
+        if (env.XENDIT_WEBHOOK_TOKEN && (!signature || signature !== env.XENDIT_WEBHOOK_TOKEN)) {
+            return responseUtil.unauthorized(res, "Unauthorized: Invalid or missing callback token");
         }
 
         try {

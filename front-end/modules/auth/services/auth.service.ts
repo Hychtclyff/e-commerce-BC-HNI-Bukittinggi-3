@@ -27,12 +27,14 @@ export const authService = {
                 refreshToken,
             });
 
-            // Sync ke document.cookie agar Middleware & Server Components dapat membaca token
+            // Sync ke HttpOnly BFF session cookie & access_token cookie
             if (typeof window !== "undefined") {
                 document.cookie = `access_token=${accessToken}; path=/; max-age=86400; SameSite=Lax`;
-                if (refreshToken) {
-                    document.cookie = `refresh_token=${refreshToken}; path=/; max-age=604800; SameSite=Lax`;
-                }
+                void fetch("/api/auth/session", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ accessToken, refreshToken }),
+                }).catch(() => {});
             }
         }
 
@@ -58,9 +60,11 @@ export const authService = {
             });
             if (typeof window !== "undefined") {
                 document.cookie = `access_token=${accessToken}; path=/; max-age=86400; SameSite=Lax`;
-                if (refreshToken) {
-                    document.cookie = `refresh_token=${refreshToken}; path=/; max-age=604800; SameSite=Lax`;
-                }
+                void fetch("/api/auth/session", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ accessToken, refreshToken }),
+                }).catch(() => {});
             }
         }
 
@@ -91,7 +95,7 @@ export const authService = {
         useAuthStore.getState().logout();
         if (typeof window !== "undefined") {
             document.cookie = "access_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-            document.cookie = "refresh_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+            void fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
         }
     },
 

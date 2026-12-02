@@ -6,6 +6,7 @@ import path from "path";
 import { spawn } from "child_process";
 import { ensureSchemaColumns } from "@/utils/schemaGuard";
 import { ensureRbacSeeded } from "@/utils/rbacSeeder";
+import { encryptSecret, decryptSecret } from "@/utils/secretCrypto";
 import {
   listSystemErrors,
   setSystemErrorResolved,
@@ -306,11 +307,12 @@ export async function ensureAdminTables() {
   `).catch(() => {});
 
   for (const cfg of DEFAULT_SYSTEM_CONFIGS) {
+    const storedVal = cfg.isSecret && cfg.value ? encryptSecret(cfg.value) : cfg.value;
     await pool.query(
       `INSERT INTO store.system_configs (key, category, label, value, is_secret, description)
        VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (key) DO NOTHING`,
-      [cfg.key, cfg.category, cfg.label, cfg.value, cfg.isSecret, cfg.description]
+      [cfg.key, cfg.category, cfg.label, storedVal, cfg.isSecret, cfg.description]
     );
   }
 
@@ -341,10 +343,11 @@ export const adminService = {
     try {
       await ensureAdminTables();
       const res = await pool.query(
-        `SELECT value FROM store.system_configs WHERE key = $1 LIMIT 1`,
+        `SELECT value, is_secret AS "isSecret" FROM store.system_configs WHERE key = $1 LIMIT 1`,
         [key]
       );
-      const val = String(res.rows[0]?.value || "").trim();
+      const rawVal = String(res.rows[0]?.value || "").trim();
+      const val = res.rows[0]?.isSecret && rawVal ? decryptSecret(rawVal).trim() : rawVal;
       configCache.set(key, { value: val, expiresAt: Date.now() + 30_000 });
       return val || fallback;
     } catch {
@@ -359,20 +362,31 @@ export const adminService = {
        FROM store.system_configs
        ORDER BY category ASC, key ASC`
     );
-    return res.rows.map((r) => ({
-      key: r.key,
-      category: r.category,
-      label: r.label,
-      value: r.isSecret ? maskSecret(String(r.value || "")) : String(r.value || ""),
-      hasValue: Boolean(String(r.value || "").trim()),
-      isSecret: Boolean(r.isSecret),
-      description: r.description || "",
-      updatedAt: r.updatedAt,
-    }));
+    return res.rows.map((r) => {
+      let plainVal = String(r.value || "");
+      if (r.isSecret && plainVal) {
+        try {
+          plainVal = decryptSecret(plainVal);
+        } catch {
+          plainVal = "";
+        }
+      }
+      return {
+        key: r.key,
+        category: r.category,
+        label: r.label,
+        value: r.isSecret ? maskSecret(plainVal) : plainVal,
+        hasValue: Boolean(plainVal.trim()),
+        isSecret: Boolean(r.isSecret),
+        description: r.description || "",
+        updatedAt: r.updatedAt,
+      };
+    });
   },
 
   async upsertConfigs(items: Array<{ key: string; value: string; category?: string; label?: string; isSecret?: boolean; description?: string }>) {
     await ensureAdminTables();
+    const secretKeySet = new Set(DEFAULT_SYSTEM_CONFIGS.filter((c) => c.isSecret).map((c) => c.key));
     for (const item of items) {
       const key = String(item.key || "").trim();
       if (!key) continue;
@@ -380,6 +394,9 @@ export const adminService = {
       if (item.value && item.value.includes("••••")) {
         continue;
       }
+      const isSecret = Boolean(item.isSecret) || secretKeySet.has(key);
+      const rawValue = String(item.value ?? "");
+      const storedValue = isSecret && rawValue ? encryptSecret(rawValue) : rawValue;
       await pool.query(
         `INSERT INTO store.system_configs (key, category, label, value, is_secret, description, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, NOW())
@@ -390,8 +407,8 @@ export const adminService = {
           key,
           item.category || "GENERAL",
           item.label || key,
-          String(item.value ?? ""),
-          Boolean(item.isSecret),
+          storedValue,
+          isSecret,
           item.description || null,
         ]
       );

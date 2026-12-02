@@ -139,6 +139,22 @@ export async function ensureSchemaColumns(): Promise<void> {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`,
+      `CREATE TABLE IF NOT EXISTS store.stock_movements (
+        id VARCHAR(64) PRIMARY KEY,
+        product_id VARCHAR(255) NOT NULL,
+        product_name VARCHAR(255) NOT NULL,
+        movement_type VARCHAR(40) NOT NULL,
+        qty INTEGER NOT NULL,
+        target_product_id VARCHAR(255),
+        added_child_qty INTEGER NOT NULL DEFAULT 0,
+        recipient_or_debtor VARCHAR(200),
+        notes TEXT,
+        hsis_sync_status VARCHAR(30) NOT NULL DEFAULT 'NOT_APPLICABLE',
+        hsis_invoice_id VARCHAR(120),
+        actor_id VARCHAR(255),
+        actor_email VARCHAR(150),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
       `CREATE TABLE IF NOT EXISTS store.esignatures (
         id VARCHAR(64) PRIMARY KEY,
         user_id VARCHAR(255),

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
 import type { StoreTabType, StoreOrder } from "./types/store.types";
 import { useAuthStore } from "@/modules/auth/services/auth.store";
 import { hasErpAccess } from "@/lib/auth/erpAccess";
@@ -10,32 +11,33 @@ import { TijarahButton } from "@/components/atom/tijarahButton";
 import { useStoreErp } from "./hooks/useStoreErp";
 import { StoreHeader } from "./components/organism/StoreHeader";
 import { StoreSidebarNav } from "./components/organism/StoreSidebarNav";
-import { OverviewPanel } from "./components/organism/panels/OverviewPanel";
-import { CashierPanel } from "./components/organism/panels/CashierPanel";
-import { InventoryPanel } from "./components/organism/panels/InventoryPanel";
-import { OrdersPanel } from "./components/organism/panels/OrdersPanel";
-import { KasbonPanel } from "./components/organism/panels/KasbonPanel";
-import { VouchersPanel } from "./components/organism/panels/VouchersPanel";
-import { TemplatesPanel } from "./components/organism/panels/TemplatesPanel";
-import { ReportsPanel } from "./components/organism/panels/ReportsPanel";
-import { DevicesPanel } from "./components/organism/panels/DevicesPanel";
-import { AgentsPanel } from "./components/organism/panels/AgentsPanel";
-import { HsisPanel } from "./components/organism/panels/HsisPanel";
-import { ProductOrderManagementPanel } from "./components/organism/panels/ProductOrderManagementPanel";
-import { DeliveryMethodPanel } from "./components/organism/panels/DeliveryMethodPanel";
-import { EsignaturePanel } from "./components/organism/panels/EsignaturePanel";
-import { ProductKnowledgePanel } from "./components/organism/panels/ProductKnowledgePanel";
-import { NewsPanel } from "@/modules/news/components/NewsPanel";
-import { ContactsPanel } from "./components/organism/panels/ContactsPanel";
-import { MediaLibraryPanel } from "./components/organism/panels/MediaLibraryPanel";
-import { PurchasingPanel } from "./components/organism/panels/PurchasingPanel";
-import { ReturnsPanel } from "./components/organism/panels/ReturnsPanel";
-import { AuditLogsPanel } from "./components/organism/panels/AuditLogsPanel";
-import { StoreSettingsPanel } from "./components/organism/panels/StoreSettingsPanel";
 import { CashierShiftBanner } from "./components/molecules/CashierShiftBanner";
 import { RejectOrderModal } from "./components/organism/modals/RejectOrderModal";
 import { ShipOrderModal } from "./components/organism/modals/ShipOrderModal";
 import { ReceiptPrintModal } from "./components/organism/modals/ReceiptPrintModal";
+
+const OverviewPanel = dynamic(() => import("./components/organism/panels/OverviewPanel").then((m) => m.OverviewPanel), { ssr: false });
+const CashierPanel = dynamic(() => import("./components/organism/panels/CashierPanel").then((m) => m.CashierPanel), { ssr: false });
+const InventoryPanel = dynamic(() => import("./components/organism/panels/InventoryPanel").then((m) => m.InventoryPanel), { ssr: false });
+const OrdersPanel = dynamic(() => import("./components/organism/panels/OrdersPanel").then((m) => m.OrdersPanel), { ssr: false });
+const KasbonPanel = dynamic(() => import("./components/organism/panels/KasbonPanel").then((m) => m.KasbonPanel), { ssr: false });
+const VouchersPanel = dynamic(() => import("./components/organism/panels/VouchersPanel").then((m) => m.VouchersPanel), { ssr: false });
+const TemplatesPanel = dynamic(() => import("./components/organism/panels/TemplatesPanel").then((m) => m.TemplatesPanel), { ssr: false });
+const ReportsPanel = dynamic(() => import("./components/organism/panels/ReportsPanel").then((m) => m.ReportsPanel), { ssr: false });
+const DevicesPanel = dynamic(() => import("./components/organism/panels/DevicesPanel").then((m) => m.DevicesPanel), { ssr: false });
+const AgentsPanel = dynamic(() => import("./components/organism/panels/AgentsPanel").then((m) => m.AgentsPanel), { ssr: false });
+const HsisPanel = dynamic(() => import("./components/organism/panels/HsisPanel").then((m) => m.HsisPanel), { ssr: false });
+const ProductOrderManagementPanel = dynamic(() => import("./components/organism/panels/ProductOrderManagementPanel").then((m) => m.ProductOrderManagementPanel), { ssr: false });
+const DeliveryMethodPanel = dynamic(() => import("./components/organism/panels/DeliveryMethodPanel").then((m) => m.DeliveryMethodPanel), { ssr: false });
+const EsignaturePanel = dynamic(() => import("./components/organism/panels/EsignaturePanel").then((m) => m.EsignaturePanel), { ssr: false });
+const ProductKnowledgePanel = dynamic(() => import("./components/organism/panels/ProductKnowledgePanel").then((m) => m.ProductKnowledgePanel), { ssr: false });
+const NewsPanel = dynamic(() => import("@/modules/news/components/NewsPanel").then((m) => m.NewsPanel), { ssr: false });
+const ContactsPanel = dynamic(() => import("./components/organism/panels/ContactsPanel").then((m) => m.ContactsPanel), { ssr: false });
+const MediaLibraryPanel = dynamic(() => import("./components/organism/panels/MediaLibraryPanel").then((m) => m.MediaLibraryPanel), { ssr: false });
+const PurchasingPanel = dynamic(() => import("./components/organism/panels/PurchasingPanel").then((m) => m.PurchasingPanel), { ssr: false });
+const ReturnsPanel = dynamic(() => import("./components/organism/panels/ReturnsPanel").then((m) => m.ReturnsPanel), { ssr: false });
+const AuditLogsPanel = dynamic(() => import("./components/organism/panels/AuditLogsPanel").then((m) => m.AuditLogsPanel), { ssr: false });
+const StoreSettingsPanel = dynamic(() => import("./components/organism/panels/StoreSettingsPanel").then((m) => m.StoreSettingsPanel), { ssr: false });
 
 export function StoreDashboard() {
   const user = useAuthStore((state) => state.user);
@@ -246,7 +248,7 @@ function StoreDashboardContent() {
     metrics,
     isRefreshing,
     refetchAll,
-  } = useStoreErp();
+  } = useStoreErp(activeTab);
 
   // Handlers Aksi Pesanan
   const handleConfirmShip = async (

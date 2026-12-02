@@ -96,7 +96,13 @@ export const storeController = {
   // Orders
   async getOrders(req: FastifyRequest, reply: FastifyReply) {
     try {
-      const data = await storeService.getOrders();
+      const q = (req.query || {}) as { page?: number; limit?: number; status?: string; search?: string };
+      const data = await storeService.getOrders({
+        page: q.page,
+        limit: q.limit,
+        status: q.status,
+        search: q.search,
+      });
       return responseUtil.success({ reply, message: 'Berhasil memuat daftar pesanan', data });
     } catch (error: any) {
       if (error instanceof AppError) return responseUtil.appError(reply, error);

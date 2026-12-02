@@ -1,13 +1,13 @@
 import { FastifyInstance } from "fastify";
 import { adminController } from "./admin.controller";
-import { requireStoreStaff } from "@/utils/authGuard";
+import { requireAdminOrOwner } from "@/utils/authGuard";
 
 export async function adminRoutes(route: FastifyInstance) {
   route.get("/public-assets", adminController.getPublicAssets);
   route.get("/public-flags", adminController.getPublicFlags);
 
   route.register(async (protectedRoute) => {
-    protectedRoute.addHook("preHandler", requireStoreStaff);
+    protectedRoute.addHook("preHandler", requireAdminOrOwner);
 
     protectedRoute.get("/health", adminController.getHealth);
     protectedRoute.get("/configs", adminController.getConfigs);

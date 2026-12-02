@@ -4,6 +4,9 @@ import { storeController } from './store.controller';
 import { erpExtensionsController } from './erpExtensions.controller';
 import { hsisDispatcher } from './hsis/hsis.dispatcher';
 import { requireStoreStaff } from '@/utils/authGuard';
+import { stockMovementService } from './stockMovement.service';
+import { responseUtil } from '@/utils/response';
+import { AppError } from '@/utils/AppError';
 
 export async function storeRoutes(route: FastifyInstance) {
   // Public store routes (dapat diakses oleh publik / storefront / checkout)
@@ -51,6 +54,39 @@ export async function storeRoutes(route: FastifyInstance) {
     staffRoute.delete('/inventory/:id', storeController.deleteInventory);
     staffRoute.post('/inventory/breakdown', storeController.breakdownProduct);
     staffRoute.post('/inventory/reconcile-points', storeController.reconcileProductPoints);
+
+    // 3b. Dual-Stock Physical Movement Ledger (Quick Stock-Out)
+    staffRoute.get('/stock-movements', async (req: FastifyRequest, reply: FastifyReply) => {
+      const q = (req.query || {}) as any;
+      const data = await stockMovementService.listMovements({
+        page: q.page,
+        limit: q.limit,
+        movementType: q.movementType,
+        hsisSyncStatus: q.hsisSyncStatus,
+      });
+      return responseUtil.success({ reply, message: 'Berhasil memuat riwayat mutasi stok fisik.', data });
+    });
+    staffRoute.post('/stock-movements', async (req: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const actor = (req as any).storeUser || { id: 'SYSTEM' };
+        const data = await stockMovementService.recordMovement(actor, req.body as any);
+        return responseUtil.created({ reply, message: 'Mutasi stok fisik berhasil dicatat.', data });
+      } catch (err: any) {
+        if (err instanceof AppError) return responseUtil.appError(reply, err);
+        throw err;
+      }
+    });
+    staffRoute.patch('/stock-movements/:id/hsis-posted', async (req: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { id } = req.params as { id: string };
+        const body = (req.body || {}) as { hsisInvoiceId?: string };
+        const data = await stockMovementService.markHsisPosted(id, body.hsisInvoiceId);
+        return responseUtil.success({ reply, message: 'Status sinkronisasi HSIS berhasil diperbarui.', data });
+      } catch (err: any) {
+        if (err instanceof AppError) return responseUtil.appError(reply, err);
+        throw err;
+      }
+    });
 
     // 4. POS Devices
     staffRoute.get('/devices', storeController.getDevices);

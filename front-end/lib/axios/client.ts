@@ -64,11 +64,6 @@ apiClient.interceptors.request.use(
                 if (token) {
                     config.headers.Authorization = `Bearer ${token}`;
                 }
-
-                const authUser = useAuthStore.getState().user;
-                if (authUser?.id) {
-                    config.headers["x-user-id"] = String(authUser.id);
-                }
             } catch (err) {
                 console.error("Gagal mengambil token untuk Axios request:", err);
             }
@@ -109,13 +104,20 @@ function clearAuthSession() {
 async function attemptSessionRefresh(): Promise<string | null> {
     if (typeof window === "undefined") return null;
 
-    // Refresh via Backend /auth/refresh menggunakan refreshToken
-    let storedRefreshToken = useAuthStore.getState().refreshToken;
-    if (!storedRefreshToken) {
-        const match = document.cookie.match(/(?:^|;\s*)refresh_token=([^;]*)/);
-        if (match?.[1]) storedRefreshToken = decodeURIComponent(match[1]);
+    // 1. Utamakan refresh via Next.js BFF (membaca HttpOnly refresh_token cookie di server)
+    try {
+        const bffRes = await axios.post("/api/auth/refresh");
+        const nextAccessToken = bffRes.data?.accessToken;
+        if (nextAccessToken) {
+            useAuthStore.getState().setTokens({ accessToken: nextAccessToken });
+            document.cookie = `access_token=${nextAccessToken}; path=/; max-age=86400; SameSite=Lax`;
+            return nextAccessToken;
+        }
+    } catch {
+        // lanjut fallback jika refreshToken masih ada di memory
     }
 
+    const storedRefreshToken = useAuthStore.getState().refreshToken;
     if (!storedRefreshToken) return null;
 
     try {
@@ -124,15 +126,10 @@ async function attemptSessionRefresh(): Promise<string | null> {
         });
         const payload = res.data?.data ?? res.data;
         const nextAccessToken = payload?.appToken || payload?.token || payload?.accessToken;
-        const nextRefreshToken = payload?.refreshToken || storedRefreshToken;
 
         if (nextAccessToken) {
-            useAuthStore.getState().setTokens({
-                accessToken: nextAccessToken,
-                refreshToken: nextRefreshToken,
-            });
+            useAuthStore.getState().setTokens({ accessToken: nextAccessToken });
             document.cookie = `access_token=${nextAccessToken}; path=/; max-age=86400; SameSite=Lax`;
-            document.cookie = `refresh_token=${nextRefreshToken}; path=/; max-age=604800; SameSite=Lax`;
             return nextAccessToken;
         }
     } catch {

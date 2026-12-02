@@ -1,4 +1,4 @@
-import { db } from "@/prisma/db";
+import { db, pool } from "@/prisma/db";
 import { AppError } from "@/utils/AppError";
 import { SupportedLanguage, t } from "@/i18n";
 
@@ -417,12 +417,16 @@ export const voucherService = {
         if (!voucherId) return;
         const now = new Date().toISOString();
 
-        const voucher = await db.orm.promotions.Voucher.where({ id: voucherId }).first();
-        if (voucher) {
-            const currentUsed = Number((voucher as any).usedCount ?? 0);
-            await db.orm.promotions.Voucher.where({ id: voucherId }).update({
-                usedCount: currentUsed + 1,
-            } as any);
+        // Atomic quota increment (mencegah race condition melebihi quota)
+        const updateRes = await pool.query(
+            `UPDATE promotions.vouchers
+             SET used_count = used_count + 1
+             WHERE id = $1 AND (quota <= 0 OR used_count < quota)
+             RETURNING id`,
+            [voucherId]
+        );
+        if ((updateRes.rowCount ?? 0) === 0) {
+            throw new AppError("Kuota voucher telah habis atau tidak ditemukan.", 400);
         }
 
         if (!userId || userId === "GUEST_USER") return;

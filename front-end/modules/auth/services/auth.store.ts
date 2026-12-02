@@ -71,6 +71,11 @@ export const useAuthStore = create<AuthState>()(
         {
             name: "tijarah-auth-storage",
             storage: createJSONStorage(() => localStorage),
+            partialize: (state) => ({
+                user: state.user,
+                accessToken: state.accessToken,
+                isAuthenticated: state.isAuthenticated,
+            }),
             onRehydrateStorage: () => (state) => {
                 state?.setHasHydrated(true);
             },

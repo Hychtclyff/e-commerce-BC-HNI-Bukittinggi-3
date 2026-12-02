@@ -15,20 +15,30 @@ const ACTIVE_PENDING_STATUSES = new Set([
   "COMPLETED",
 ]);
 
-let hsisSyncInFlight: Promise<any> | null = null;
-async function withHsisSyncLock<T>(fn: () => Promise<T>): Promise<T> {
-  if (hsisSyncInFlight) {
-    throw new AppError(
-      "Proses sinkronisasi HSIS sedang berjalan. Tunggu beberapa saat hingga selesai.",
-      409
-    );
-  }
-  const run = fn();
-  hsisSyncInFlight = run;
+const HSIS_SYNC_ADVISORY_LOCK_ID = 88442211;
+export async function withHsisSyncLock<T>(fn: () => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let acquired = false;
   try {
-    return await run;
+    const lockRes = await client.query(
+      `SELECT pg_try_advisory_lock($1) AS acquired`,
+      [HSIS_SYNC_ADVISORY_LOCK_ID]
+    );
+    acquired = Boolean(lockRes.rows[0]?.acquired);
+    if (!acquired) {
+      throw new AppError(
+        "Proses sinkronisasi HSIS sedang berjalan di worker lain. Tunggu beberapa saat hingga selesai.",
+        409
+      );
+    }
+    return await fn();
   } finally {
-    hsisSyncInFlight = null;
+    if (acquired) {
+      await client
+        .query(`SELECT pg_advisory_unlock($1)`, [HSIS_SYNC_ADVISORY_LOCK_ID])
+        .catch(() => {});
+    }
+    client.release();
   }
 }
 
@@ -114,85 +124,124 @@ export interface SuggestedMatch {
 }
 
 export const hsisSyncService = {
-  async getPendingHsisOrders() {
-    const allOrders = await db.orm.orders.Order.all();
-    const pending = allOrders.filter(
-      (o) =>
-        !o.invoiceId &&
-        o.sourceChannel !== "OFFLINE_HSIS" &&
-        ACTIVE_PENDING_STATUSES.has(o.orderStatus)
+  async getPendingHsisOrders(limit = 200) {
+    const safeLimit = Math.min(500, Math.max(1, Number(limit) || 200));
+    const statuses = Array.from(ACTIVE_PENDING_STATUSES);
+
+    const ordersRes = await pool.query(
+      `SELECT
+         o.id, o."orderNumber", o.slug, o."createdAt", o."orderStatus",
+         o."paymentStatus", o."totalAmount", o."totalTpPoints",
+         o."recipientName", o.hsis_member_id,
+         u."fullName" AS "userFullName",
+         hp."hniMemberId" AS "profileHniMemberId"
+       FROM orders.orders o
+       LEFT JOIN core_auth.users u ON u.id = o."userId"
+       LEFT JOIN core_auth.hni_profiles hp ON hp."userId" = u.id
+       WHERE o.invoice_id IS NULL
+         AND COALESCE(o.source_channel, 'ONLINE') <> 'OFFLINE_HSIS'
+         AND o."orderStatus" = ANY($1::text[])
+       ORDER BY o."createdAt" DESC
+       LIMIT $2`,
+      [statuses, safeLimit]
     );
 
-    const results = [];
-    for (const order of pending) {
-      const items = await db.orm.orders.OrderItem.where({ orderId: order.id }).all();
-      const user = await db.orm.core_auth.User.where({ id: order.userId })
-        .include("hniProfile")
-        .first();
-      results.push({
-        id: order.id,
-        orderNumber: order.orderNumber,
-        slug: order.slug || generateOrderSlug(order.orderNumber),
-        createdAt: order.createdAt,
-        orderStatus: order.orderStatus,
-        paymentStatus: order.paymentStatus,
-        totalAmount: Number(order.totalAmount) || 0,
-        totalTpPoints: Number(order.totalTpPoints) || 0,
-        customerName: order.recipientName || user?.fullName || "Pelanggan",
-        hniMemberId: user?.hniProfile?.hniMemberId || order.hsisMemberId || null,
-        integrationStatus: "BELUM_INTEGRASI_HSIS",
-        items: items.map((it) => ({
+    const pending = ordersRes.rows || [];
+    const orderIds = pending.map((o: any) => o.id);
+    const itemsMap = new Map<string, any[]>();
+
+    if (orderIds.length > 0) {
+      const itemsRes = await pool.query(
+        `SELECT "orderId", "productId", sku, "productName", qty, "unitPrice", "totalPrice"
+         FROM orders.order_items
+         WHERE "orderId" = ANY($1::text[])`,
+        [orderIds]
+      );
+      for (const it of itemsRes.rows || []) {
+        const list = itemsMap.get(it.orderId) || [];
+        list.push({
           productId: it.productId,
           sku: it.sku || null,
           productName: it.productName,
           qty: Number(it.qty) || 0,
           unitPrice: Number(it.unitPrice) || 0,
           totalPrice: Number(it.totalPrice) || 0,
-        })),
-      });
+        });
+        itemsMap.set(it.orderId, list);
+      }
     }
 
-    results.sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-    return results;
+    return pending.map((order: any) => ({
+      id: order.id,
+      orderNumber: order.orderNumber,
+      slug: order.slug || generateOrderSlug(order.orderNumber),
+      createdAt: order.createdAt,
+      orderStatus: order.orderStatus,
+      paymentStatus: order.paymentStatus,
+      totalAmount: Number(order.totalAmount) || 0,
+      totalTpPoints: Number(order.totalTpPoints) || 0,
+      customerName: order.recipientName || order.userFullName || "Pelanggan",
+      hniMemberId: order.profileHniMemberId || order.hsis_member_id || null,
+      integrationStatus: "BELUM_INTEGRASI_HSIS",
+      items: itemsMap.get(order.id) || [],
+    }));
   },
 
-  async getOfflineHsisOrders() {
-    const allOrders = await db.orm.orders.Order.all();
-    const synced = allOrders.filter(
-      (o) => Boolean(o.invoiceId) || o.sourceChannel === "OFFLINE_HSIS"
+  async getOfflineHsisOrders(limit = 200) {
+    const safeLimit = Math.min(500, Math.max(1, Number(limit) || 200));
+    const ordersRes = await pool.query(
+      `SELECT
+         id, "orderNumber", invoice_id, source_channel,
+         hsis_member_id, hsis_customer_name, "recipientName",
+         hsis_sale_type, "totalAmount", "totalTpPoints", "createdAt"
+       FROM orders.orders
+       WHERE invoice_id IS NOT NULL OR source_channel = 'OFFLINE_HSIS'
+       ORDER BY "createdAt" DESC
+       LIMIT $1`,
+      [safeLimit]
     );
 
-    const results = [];
-    for (const order of synced) {
-      const items = await db.orm.orders.OrderItem.where({ orderId: order.id }).all();
-      results.push({
-        id: order.id,
-        orderNumber: order.orderNumber,
-        invoiceId: order.invoiceId || null,
-        sourceChannel: order.sourceChannel || "ONLINE",
-        hsisMemberId: order.hsisMemberId || null,
-        hsisCustomerName: order.hsisCustomerName || order.recipientName || "-",
-        hsisSaleType: order.hsisSaleType || "MLM",
-        totalAmount: Number(order.totalAmount) || 0,
-        totalTpPoints: Number(order.totalTpPoints) || 0,
-        createdAt: order.createdAt,
-        itemsCount: items.length,
-        items: items.map((it) => ({
+    const synced = ordersRes.rows || [];
+    const orderIds = synced.map((o: any) => o.id);
+    const itemsMap = new Map<string, any[]>();
+
+    if (orderIds.length > 0) {
+      const itemsRes = await pool.query(
+        `SELECT "orderId", sku, "productName", qty, "unitPrice", "totalPrice"
+         FROM orders.order_items
+         WHERE "orderId" = ANY($1::text[])`,
+        [orderIds]
+      );
+      for (const it of itemsRes.rows || []) {
+        const list = itemsMap.get(it.orderId) || [];
+        list.push({
           sku: it.sku || null,
           productName: it.productName,
           qty: Number(it.qty) || 0,
           unitPrice: Number(it.unitPrice) || 0,
           totalPrice: Number(it.totalPrice) || 0,
-        })),
-      });
+        });
+        itemsMap.set(it.orderId, list);
+      }
     }
 
-    results.sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-    return results;
+    return synced.map((order: any) => {
+      const items = itemsMap.get(order.id) || [];
+      return {
+        id: order.id,
+        orderNumber: order.orderNumber,
+        invoiceId: order.invoice_id || null,
+        sourceChannel: order.source_channel || "ONLINE",
+        hsisMemberId: order.hsis_member_id || null,
+        hsisCustomerName: order.hsis_customer_name || order.recipientName || "-",
+        hsisSaleType: order.hsis_sale_type || "MLM",
+        totalAmount: Number(order.totalAmount) || 0,
+        totalTpPoints: Number(order.totalTpPoints) || 0,
+        createdAt: order.createdAt,
+        itemsCount: items.length,
+        items,
+      };
+    });
   },
 
   async syncHsisSales(options?: { custId?: string; hari1?: string; hari2?: string; maxDetailFetch?: number }) {

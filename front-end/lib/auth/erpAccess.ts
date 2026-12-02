@@ -7,6 +7,21 @@ export const ALLOWED_ERP_ROLES = new Set([
   "GUDANG",
 ]);
 
+export const ALLOWED_ADMIN_ROLES = new Set([
+  "OWNER",
+  "ADMIN",
+]);
+
+export function hasAdminAccess(user: Record<string, any> | null | undefined): boolean {
+  if (!user) return false;
+  if (Array.isArray(user.permissions) && user.permissions.includes("admin:access")) {
+    return true;
+  }
+  const userType = String(user.userType || "").trim().toUpperCase();
+  const staffRole = String(user.staffRole || user.role || "").trim().toUpperCase();
+  return ALLOWED_ADMIN_ROLES.has(userType) || ALLOWED_ADMIN_ROLES.has(staffRole);
+}
+
 export function hasErpAccess(user: Record<string, any> | null | undefined): boolean {
   if (!user) return false;
   if (Array.isArray(user.permissions) && user.permissions.includes("erp:access")) {

@@ -19,19 +19,15 @@ export async function cancelExpiredOrders(): Promise<ICancelExpiredOrdersResult>
   const cancelledOrderNumbers: string[] = [];
 
   try {
-    // 1. Cari order yang berstatus PENDING / PENDING_PAYMENT yang melewati batas pembayaran
-    // Kriteria:
-    // a. paymentStatus = 'PENDING' atau 'UNPAID'
-    // b. orderStatus IN ('PENDING', 'PENDING_PAYMENT')
-    // c. dueDate < NOW() ATAU createdAt < NOW() - INTERVAL '24 hours'
+    // 1. Cari order yang berstatus PENDING / PENDING_PAYMENT yang melewati batas pembayaran (3 jam jika dueDate null)
     const expiredOrdersQuery = `
-      SELECT id, "orderNumber", "userId", "totalAmount", "createdAt", "dueDate"
+      SELECT id, "orderNumber", "userId", "voucherCode", "totalAmount", "createdAt", "dueDate"
       FROM orders.orders
       WHERE "orderStatus" IN ('PENDING', 'PENDING_PAYMENT')
         AND ("paymentStatus" IN ('PENDING', 'UNPAID') OR "paymentStatus" IS NULL)
         AND (
           ("dueDate" IS NOT NULL AND "dueDate" < NOW())
-          OR ("dueDate" IS NULL AND "createdAt" < NOW() - INTERVAL '24 hours')
+          OR ("dueDate" IS NULL AND "createdAt" < NOW() - INTERVAL '3 hours')
         )
     `;
 
@@ -59,16 +55,25 @@ export async function cancelExpiredOrders(): Promise<ICancelExpiredOrdersResult>
           [order.id]
         );
 
-        // 3. Kembalikan stok produk ke tabel products.products
+        // 3. Kembalikan stok produk ke tabel products.products (atau store.non_hni_products)
         for (const item of itemsRes.rows) {
           const qty = Number(item.qty) || 1;
           if (item.productId) {
-            await client.query(
+            const hniRestore = await client.query(
               `UPDATE products.products 
                SET stock = stock + $1, "updatedAt" = NOW() 
-               WHERE id = $2`,
+               WHERE id = $2
+               RETURNING id`,
               [qty, item.productId]
             );
+            if ((hniRestore.rowCount ?? 0) === 0) {
+              await client.query(
+                `UPDATE store.non_hni_products
+                 SET stock = stock + $1, updated_at = NOW()
+                 WHERE id = $2`,
+                [qty, item.productId]
+              );
+            }
           } else if (item.sku) {
             await client.query(
               `UPDATE products.products 
@@ -78,6 +83,16 @@ export async function cancelExpiredOrders(): Promise<ICancelExpiredOrdersResult>
             );
           }
           restoredItemsCount += qty;
+        }
+
+        // 3b. Kembalikan kuota voucher jika pesanan menggunakan voucher
+        if (order.voucherCode) {
+          await client.query(
+            `UPDATE promotions.vouchers
+             SET used_count = GREATEST(0, used_count - 1)
+             WHERE code = $1`,
+            [order.voucherCode]
+          );
         }
 
         // 4. Update status order menjadi CANCELLED & EXPIRED

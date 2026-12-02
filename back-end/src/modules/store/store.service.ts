@@ -15,57 +15,44 @@ import { xenditService } from '../../config/xendit';
 import { SupportedLanguage, t } from '@/i18n';
 import { axiosClient, setRuntimeHsisAuth, getRuntimeHsisAuth } from '@/config/axios';
 import { captureHsisTokenInteractive } from './hsis/hsisBrowserAuth';
-import { ensureBiteshipOrderColumns } from '../shipping/biteship.service';
+import { storeMetricsService } from './domains/storeMetrics.service';
+import { stockMovementService } from './stockMovement.service';
 
 const execAsync = promisify(exec);
 
 export const storeService = {
   // ==========================================
-  // 1. METRICS & RINGKASAN ERP
+  // 1. METRICS & RINGKASAN ERP (Extracted Domain)
   // ==========================================
-  async getMetrics() {
-    const ordersRes = await pool.query(`
-      SELECT 
-        COUNT(*) as total_orders,
-        COALESCE(SUM(CASE WHEN "orderStatus" IN ('COMPLETED', 'DELIVERED', 'SHIPPED', 'PROCESSING') AND "paymentStatus" = 'PAID' THEN "totalAmount" ELSE 0 END), 0) as total_revenue,
-        COUNT(CASE WHEN "orderStatus" IN ('PENDING') THEN 1 END) as pending_approval,
-        COUNT(CASE WHEN "orderStatus" = 'PROCESSING' THEN 1 END) as pending_shipment
-      FROM orders.orders
-    `);
-
-    const productsRes = await pool.query(`
-      SELECT 
-        COUNT(*) as total_sku,
-        COUNT(CASE WHEN stock <= 10 THEN 1 END) as low_stock
-      FROM products.products
-    `);
-
-    const creditRes = await pool.query(`
-      SELECT COUNT(*) as pending_credit
-      FROM b2b_credit.b2b_credit_applications
-      WHERE status IN ('PENDING', 'PENDING_APPROVAL')
-    `);
-
-    const o = ordersRes.rows[0];
-    const p = productsRes.rows[0];
-    const c = creditRes.rows[0];
-
-    return {
-      totalRevenue: Number(o.total_revenue) || 0,
-      totalOrders: Number(o.total_orders) || 0,
-      pendingApprovalCount: Number(o.pending_approval) || 0,
-      pendingShipmentCount: Number(o.pending_shipment) || 0,
-      lowStockCount: Number(p.low_stock) || 0,
-      totalSku: Number(p.total_sku) || 0,
-      pendingCreditCount: Number(c.pending_credit) || 0,
-    };
-  },
+  ...storeMetricsService,
+  stockMovement: stockMovementService,
 
   // ==========================================
   // 2. PESANAN (ORDERS & STORE APPROVAL)
   // ==========================================
-  async getOrders() {
-    await ensureBiteshipOrderColumns();
+  async getOrders(options?: { page?: number; limit?: number; status?: string; search?: string }) {
+    const page = Math.max(1, Number(options?.page || 1));
+    const limit = Math.min(200, Math.max(1, Number(options?.limit || 100)));
+    const offset = (page - 1) * limit;
+
+    const conditions: string[] = [];
+    const params: any[] = [];
+
+    if (options?.status && options.status !== 'ALL') {
+      params.push(options.status);
+      conditions.push(`o."orderStatus" = $${params.length}`);
+    }
+
+    if (options?.search && options.search.trim()) {
+      params.push(`%${options.search.trim()}%`);
+      const idx = params.length;
+      conditions.push(`(o."orderNumber" ILIKE $${idx} OR COALESCE(o."recipientName", u."fullName", '') ILIKE $${idx})`);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
+
     const res = await pool.query(`
       SELECT 
         o.id,
@@ -125,9 +112,11 @@ export const storeService = {
       FROM orders.orders o
       LEFT JOIN core_auth.users u ON u.id = o."userId"
       LEFT JOIN orders.order_items oi ON oi."orderId" = o.id
+      ${whereClause}
       GROUP BY o.id, u."fullName", u."phoneNumber", u."userType"
       ORDER BY o."createdAt" DESC
-    `);
+      LIMIT $${limitIdx} OFFSET $${offsetIdx}
+    `, [...params, limit, offset]);
 
     return res.rows.map((row) => {
       let cleanNotes: string | null = row.notes || null;

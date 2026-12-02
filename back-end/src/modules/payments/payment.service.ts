@@ -1,4 +1,4 @@
-import { db } from "@/prisma/db";
+import { db, pool } from "@/prisma/db";
 import { AppError } from "@/utils/AppError";
 import { SupportedLanguage, t } from "@/i18n";
 import { xenditService } from "@/config/xendit";
@@ -48,13 +48,19 @@ export const paymentService = {
         newPaymentStatus = 'PAID';
         newOrderStatus = 'PROCESSING';
 
-        // Update Order
-        await db.orm.orders.Order
-          .where({ id: order.id })
-          .update({
-            paymentStatus: newPaymentStatus,
-            orderStatus: newOrderStatus,
-          });
+        // Atomic conditional update (mencegah race condition saat Xendit retry paralel)
+        const updRes = await pool.query(
+          `UPDATE orders.orders
+           SET "paymentStatus" = 'PAID',
+               "orderStatus" = CASE WHEN "orderStatus" IN ('PENDING', 'PENDING_PAYMENT', 'WAITING_APPROVAL') THEN 'PROCESSING' ELSE "orderStatus" END,
+               "updatedAt" = NOW()
+           WHERE id = $1 AND COALESCE("paymentStatus", 'UNPAID') <> 'PAID'
+           RETURNING id`,
+          [order.id]
+        );
+        if ((updRes.rowCount ?? 0) === 0) {
+          return { success: true, message: 'Webhook already processed (Idempotent)' };
+        }
 
         paymentEvents.emitOrderUpdated({
           orderId: order.id,
@@ -87,12 +93,18 @@ export const paymentService = {
         newPaymentStatus = 'EXPIRED';
         newOrderStatus = 'CANCELLED';
 
-        await db.orm.orders.Order
-          .where({ id: order.id })
-          .update({
-            paymentStatus: newPaymentStatus,
-            orderStatus: newOrderStatus,
-          });
+        const updRes = await pool.query(
+          `UPDATE orders.orders
+           SET "paymentStatus" = 'EXPIRED',
+               "orderStatus" = 'CANCELLED',
+               "updatedAt" = NOW()
+           WHERE id = $1 AND COALESCE("paymentStatus", 'UNPAID') NOT IN ('PAID', 'EXPIRED')
+           RETURNING id`,
+          [order.id]
+        );
+        if ((updRes.rowCount ?? 0) === 0) {
+          return { success: true, message: 'Webhook already processed (Idempotent)' };
+        }
 
         paymentEvents.emitOrderUpdated({
           orderId: order.id,

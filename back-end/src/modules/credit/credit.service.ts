@@ -1,4 +1,4 @@
-import { db } from "@/prisma/db";
+import { db, pool } from "@/prisma/db";
 import { AppError } from "@/utils/AppError";
 import { SupportedLanguage, t } from "@/i18n";
 import { ApplyCreditBody, ApproveCreditApplicationBody, RejectCreditApplicationBody } from "./credit.schema";
@@ -169,59 +169,85 @@ export const creditService = {
     },
 
     async approveApplication(targetId: string, payload: ApproveCreditApplicationBody, adminUserId: string = "ADMIN", lang: SupportedLanguage = 'id') {
+        const client = await pool.connect();
         try {
-            const nowIso = new Date().toISOString();
             const approvedLimit = payload.approvedLimit || 2000000;
+            await client.query("BEGIN");
 
-            // Cari via application ID atau userId / creditProfileId
-            let application = await db.orm.b2b_credit.CreditApplication
-                .where({ id: targetId })
-                .first();
+            // 1. Cek apakah targetId adalah applicationId; jika ya, klaim secara atomik
+            const appCheck = await client.query(
+                `SELECT id, "creditProfileId", status FROM b2b_credit.b2b_credit_applications WHERE id = $1 LIMIT 1`,
+                [targetId]
+            );
 
-            let profileId = application?.creditProfileId;
+            let profileId: string | undefined = appCheck.rows[0]?.creditProfileId;
 
-            if (!application) {
-                const profile = await db.orm.b2b_credit.CreditProfile
-                    .where({ id: targetId })
-                    .first();
-                if (profile) {
-                    profileId = profile.id;
+            if (appCheck.rows.length > 0) {
+                const claimRes = await client.query(
+                    `UPDATE b2b_credit.b2b_credit_applications
+                     SET status = 'APPROVED',
+                         "reviewedBy" = $2,
+                         "reviewedAt" = NOW(),
+                         "adminNotes" = $3,
+                         "updatedAt" = NOW()
+                     WHERE id = $1 AND status IN ('PENDING_APPROVAL', 'PENDING')
+                     RETURNING id, "creditProfileId"`,
+                    [targetId, adminUserId, payload.notes || "Disetujui oleh admin"]
+                );
+                if ((claimRes.rowCount ?? 0) === 0) {
+                    throw new AppError("Pengajuan kasbon ini sudah diproses sebelumnya.", 409);
                 }
+                profileId = claimRes.rows[0].creditProfileId;
+            } else {
+                const profLookup = await client.query(
+                    `SELECT id FROM b2b_credit.b2b_credit_profiles WHERE id = $1 LIMIT 1`,
+                    [targetId]
+                );
+                profileId = profLookup.rows[0]?.id;
             }
 
             if (!profileId) {
                 throw new AppError(t('credit.application_not_found', {}, lang), 404);
             }
 
-            // Update credit profile menjadi ACTIVE & unlock
-            const updatedProfile = await db.orm.b2b_credit.CreditProfile
-                .where({ id: profileId })
-                .update({
-                    status: "ACTIVE",
-                    isLocked: false,
-                    creditLimit: approvedLimit,
-                    currentBalance: approvedLimit,
-                    approvedAt: nowIso,
-                    approvedBy: adminUserId,
-                    rejectionReason: null,
-                });
-
-            // Update status di histori aplikasi jika ada
-            if (application) {
-                await db.orm.b2b_credit.CreditApplication
-                    .where({ id: application.id })
-                    .update({
-                        status: "APPROVED",
-                        reviewedBy: adminUserId,
-                        reviewedAt: nowIso,
-                        adminNotes: payload.notes || "Disetujui oleh admin",
-                    });
+            // 2. Lock CreditProfile dengan FOR UPDATE agar tidak menimpa usedBalance aktif
+            const profRes = await client.query(
+                `SELECT id, COALESCE("usedBalance", 0) AS "usedBalance"
+                 FROM b2b_credit.b2b_credit_profiles
+                 WHERE id = $1
+                 FOR UPDATE`,
+                [profileId]
+            );
+            if (profRes.rows.length === 0) {
+                throw new AppError(t('credit.application_not_found', {}, lang), 404);
             }
 
-            return updatedProfile;
+            const usedBalance = Number(profRes.rows[0].usedBalance || 0);
+            const nextCurrentBalance = Math.max(0, approvedLimit - usedBalance);
+
+            const updatedRes = await client.query(
+                `UPDATE b2b_credit.b2b_credit_profiles
+                 SET status = 'ACTIVE',
+                     "isLocked" = false,
+                     "creditLimit" = $2,
+                     "currentBalance" = $3,
+                     "approvedAt" = NOW(),
+                     "approvedBy" = $4,
+                     "rejectionReason" = NULL,
+                     "updatedAt" = NOW()
+                 WHERE id = $1
+                 RETURNING *`,
+                [profileId, approvedLimit, nextCurrentBalance, adminUserId]
+            );
+
+            await client.query("COMMIT");
+            return updatedRes.rows[0];
         } catch (error: any) {
+            await client.query("ROLLBACK").catch(() => {});
             if (error instanceof AppError) throw error;
             throw new AppError(t('credit.approve_failed', { message: error.message }, lang), 500);
+        } finally {
+            client.release();
         }
     },
 
