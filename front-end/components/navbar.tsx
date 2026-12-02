@@ -224,6 +224,7 @@ export const Navbar = () => {
                     <div className="flex items-center gap-1">
                         <Link
                             href="/shop"
+                            data-tour="nav-shop"
                             aria-label="Shop"
                             title="Katalog Produk"
                             className={clsx(
@@ -274,7 +275,7 @@ export const Navbar = () => {
 
                     {/* Auth / Profile Section */}
                     {user ? (
-                        <div className="relative">
+                        <div className="relative" data-tour="nav-auth">
                             <button
                                 id="navbar-profile-menu-btn"
                                 type="button"
@@ -360,7 +361,7 @@ export const Navbar = () => {
                             )}
                         </div>
                     ) : (
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2" data-tour="nav-auth">
                             <Link
                                 id="navbar-login-btn"
                                 href="/login"

@@ -1,0 +1,83 @@
+/* Custom Driver.js Theme synchronized with Tijarah Light/Dark semantic tokens */
+.driver-popover {
+  background-color: var(--surface) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 1rem !important;
+  padding: 1rem 1.125rem !important;
+  box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.15), 0 8px 10px -6px rgb(0 0 0 / 0.1) !important;
+  max-width: 340px !important;
+  font-family: var(--font-sans), sans-serif !important;
+}
+
+.driver-popover-title {
+  font-size: 0.9rem !important;
+  font-weight: 800 !important;
+  color: var(--text-primary) !important;
+  line-height: 1.35 !important;
+  margin-bottom: 0.35rem !important;
+}
+
+.driver-popover-description {
+  font-size: 0.78rem !important;
+  color: var(--text-muted) !important;
+  line-height: 1.5 !important;
+}
+
+.driver-popover-progress-text {
+  font-size: 0.7rem !important;
+  font-weight: 600 !important;
+  color: var(--text-muted) !important;
+}
+
+.driver-popover-footer {
+  margin-top: 0.85rem !important;
+  gap: 0.4rem !important;
+}
+
+.driver-popover-next-btn,
+.driver-popover-prev-btn {
+  border-radius: 0.6rem !important;
+  padding: 0.35rem 0.75rem !important;
+  font-size: 0.75rem !important;
+  font-weight: 700 !important;
+  text-shadow: none !important;
+  transition: opacity 0.15s ease !important;
+}
+
+.driver-popover-next-btn {
+  background-color: var(--primary-sage) !important;
+  color: #ffffff !important;
+  border: 1px solid transparent !important;
+}
+
+.driver-popover-next-btn:hover {
+  opacity: 0.92 !important;
+}
+
+.driver-popover-prev-btn {
+  background-color: var(--canvas) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-subtle) !important;
+}
+
+.driver-popover-close-btn {
+  color: var(--text-muted) !important;
+}
+
+.driver-popover-close-btn:hover {
+  color: var(--text-primary) !important;
+}
+
+.driver-popover-arrow-side-left {
+  border-left-color: var(--surface) !important;
+}
+.driver-popover-arrow-side-right {
+  border-right-color: var(--surface) !important;
+}
+.driver-popover-arrow-side-top {
+  border-top-color: var(--surface) !important;
+}
+.driver-popover-arrow-side-bottom {
+  border-bottom-color: var(--surface) !important;
+}

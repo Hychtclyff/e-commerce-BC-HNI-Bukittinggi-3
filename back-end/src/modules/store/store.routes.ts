@@ -66,8 +66,12 @@ export async function storeRoutes(route: FastifyInstance) {
     staffRoute.put('/delivery-methods/:id', storeController.updateDeliveryMethod);
     staffRoute.delete('/delivery-methods/:id', storeController.deleteDeliveryMethod);
 
-    // 5. Staff & Agents & Jaringan Agen
+    // 5. Staff & Agents & Jaringan Agen & Verifikasi HNI
     staffRoute.get('/agents', storeController.getAgents);
+    staffRoute.get('/agents/verifications', storeController.getHniVerifications);
+    staffRoute.post('/agents/hsis-lookup', storeController.hsisLookupForAgent);
+    staffRoute.post('/agents/verifications/:id/approve', storeController.approveHniVerification);
+    staffRoute.post('/agents/verifications/:id/reject', storeController.rejectHniVerification);
     staffRoute.get('/agents/network', storeController.getAgentNetwork);
     staffRoute.post('/agents/import', storeController.importAgentsCsv);
     staffRoute.post('/agents/sync-self', storeController.syncSelfAgent);

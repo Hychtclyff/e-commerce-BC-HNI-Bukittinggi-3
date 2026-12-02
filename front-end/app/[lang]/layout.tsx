@@ -7,6 +7,7 @@ import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { MetaPixel } from "@/components/analytics/MetaPixel";
 import { AnalyticsRouteTracker } from "@/components/analytics/AnalyticsRouteTracker";
 import { DevBugTrackerDock } from "@/components/dev/DevBugTrackerDock";
+import { FloatingTourTrigger } from "@/components/molecules/TijarahTourGuide";
 import { getSiteUrl } from "@/lib/api/baseUrl";
 import { Suspense } from "react";
 
@@ -69,6 +70,7 @@ export default async function RootLayout({
                         process.env.NEXT_PUBLIC_ENABLE_DEV_QA === "true") && (
                         <DevBugTrackerDock />
                     )}
+                    <FloatingTourTrigger />
                 </Providers>
 
                 {/* ── Analytics Scripts (non-blocking) ── */}

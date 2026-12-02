@@ -506,17 +506,19 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
           )}
 
           {canConfirmCompleted && (
-            <TijarahButton
-              type="button"
-              size="sm"
-              tijarahVariant="primary"
-              onClick={handleConfirmReceived}
-              isDisabled={isConfirming || isProcessing === "confirm"}
-              className="font-bold text-xs flex items-center gap-1.5 rounded-lg"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{isEn ? "Complete Order" : "Selesaikan Pesanan"}</span>
-            </TijarahButton>
+            <div data-tour="order-complete-btn">
+              <TijarahButton
+                type="button"
+                size="sm"
+                tijarahVariant="primary"
+                onClick={handleConfirmReceived}
+                isDisabled={isConfirming || isProcessing === "confirm"}
+                className="font-bold text-xs flex items-center gap-1.5 rounded-lg"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{isEn ? "Complete Order" : "Selesaikan Pesanan"}</span>
+              </TijarahButton>
+            </div>
           )}
 
           {!HOLD_CANCEL_RETURN && receipt.orderStatus === "COMPLETED" && !orderReturn && (
@@ -595,7 +597,7 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
 
       {receipt.shippingType === "DELIVERY" &&
         (receipt.biteshipOrderId || receipt.biteshipStatus || receipt.trackingNumber) && (
-          <div className="print:hidden">
+          <div className="print:hidden" data-tour="order-tracking-card">
             <BiteshipTrackingCard
               courierName={receipt.shippingCourier}
               trackingNumber={receipt.trackingNumber}

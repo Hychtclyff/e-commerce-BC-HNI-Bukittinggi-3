@@ -187,7 +187,7 @@ export function Profile() {
 
       {/* 4. Main Body: Sidebar + Active Panel for Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8 items-start">
-        <aside className="hidden lg:block lg:col-span-1 sticky top-24">
+        <aside data-tour="profile-tabs" className="hidden lg:block lg:col-span-1 sticky top-24">
           <ProfileSidebarNav
             activeTab={activeTab}
             onSelectTab={setActiveTab}

@@ -88,16 +88,17 @@ export const profileController = {
         }
     },
 
-    searchHNIProfile: async (req: FastifyRequest<{ Querystring: SearchHNIProfileQuery }>, res: FastifyReply) => {
+    searchHNIProfile: async (req: FastifyRequest<{ Querystring: SearchHNIProfileQuery & { localOnly?: string } }>, res: FastifyReply) => {
         const lang = getLanguageFromRequest(req);
 
         try {
-            const { noHandphone, keyword, searchType, filterType, start, limit } = req.query;
+            const { noHandphone, keyword, searchType, filterType, localOnly, start, limit } = req.query;
             const searchKeyword = noHandphone || keyword;
             const data = await profileService.searchHNIProfile({
                 keyword: searchKeyword,
                 searchType,
                 filterType,
+                localOnly: localOnly === 'true' || localOnly === '1',
                 start,
                 limit
             }, lang);
@@ -115,7 +116,7 @@ export const profileController = {
         }
     },
 
-    searchHniById: async (req: FastifyRequest<{ Body: { code: string; jual?: string } }>, res: FastifyReply) => {
+    searchHniById: async (req: FastifyRequest<{ Body: { code: string; jual?: string; localOnly?: boolean } }>, res: FastifyReply) => {
         const lang = getLanguageFromRequest(req);
 
         try {

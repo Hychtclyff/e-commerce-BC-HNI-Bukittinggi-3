@@ -1,7 +1,9 @@
 "use client";
 
 import React from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
+import { useRouter, usePathname } from "next/navigation";
+import { useAuthStore } from "@/modules/auth/services/auth.store";
 import { CheckoutProvider, useCheckoutContext } from "../context/CheckoutContext";
 import { CheckoutBreadcrumb } from "./molecules/CheckoutBreadcrumb";
 import { CheckoutItemsPreviewSheet } from "./molecules/CheckoutItemsPreviewSheet";
@@ -62,13 +64,29 @@ function CheckoutContent() {
 
 export function CheckoutPage() {
   const t = useTranslations("Checkout");
+  const locale = useLocale();
+  const router = useRouter();
+  const pathname = usePathname();
+  const user = useAuthStore((s) => s.user);
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const hasHydrated = useAuthStore((s) => s._hasHydrated);
+  const isAuthenticated = Boolean(user && accessToken);
   const [mounted, setMounted] = React.useState(false);
 
   React.useEffect(() => {
     setMounted(true);
   }, []);
 
-  if (!mounted) {
+  React.useEffect(() => {
+    if (!mounted || !hasHydrated) return;
+    if (!isAuthenticated) {
+      const search = typeof window !== "undefined" ? window.location.search : "";
+      const nextTarget = `${pathname || `/${locale}/checkout`}${search}`;
+      router.replace(`/${locale}/login?next=${encodeURIComponent(nextTarget)}`);
+    }
+  }, [mounted, hasHydrated, isAuthenticated, locale, pathname, router]);
+
+  if (!mounted || !hasHydrated || !isAuthenticated) {
     return (
       <div className="w-full min-h-screen py-6 sm:py-8 px-3 sm:px-6 lg:px-8 max-w-6xl mx-auto flex flex-col gap-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border-subtle">

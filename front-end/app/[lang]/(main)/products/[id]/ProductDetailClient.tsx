@@ -245,7 +245,10 @@ export default function ProductDetailClient({ product }: IProductDetailClientPro
             </div>
 
             {/* Kotak Harga & Poin HSIS */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-canvas border border-border-subtle flex flex-col gap-2">
+            <div
+              data-tour="product-price-badge"
+              className="p-4 sm:p-5 rounded-2xl bg-canvas border border-border-subtle flex flex-col gap-2"
+            >
               <div className="flex items-baseline gap-3">
                 <span className="text-3xl font-black text-primary-sage tracking-tight">
                   {formatCurrency(activePrice)}
@@ -283,7 +286,7 @@ export default function ProductDetailClient({ product }: IProductDetailClientPro
           </div>
 
           {/* Kontrol Kuantitas & Pembelian */}
-          <div className="mt-8 pt-6 border-t border-border-subtle flex flex-col gap-4">
+          <div data-tour="product-qty-actions" className="mt-8 pt-6 border-t border-border-subtle flex flex-col gap-4">
             {/* Status Keranjang Saat Ini */}
             {cartQty > 0 && (
               <div className="flex items-center justify-between p-3 rounded-xl bg-primary-sage/10 border border-primary-sage/20 text-xs text-primary-sage">

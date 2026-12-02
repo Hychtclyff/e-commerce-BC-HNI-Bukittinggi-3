@@ -626,7 +626,10 @@ export const CheckoutReceiptCard: React.FC<CheckoutReceiptCardProps> = ({
         {/* 6. Perhitungan Total (Summary Calculation) */}
         <div className="flex flex-col sm:flex-row items-start justify-between gap-6 pt-2">
           {/* QR Stamp & Digital Verification Notice */}
-          <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-surface-subtle/40 border border-border-subtle w-full sm:w-auto">
+          <div
+            data-tour="order-qr-receipt"
+            className="flex items-center gap-3.5 p-3 rounded-2xl bg-surface-subtle/40 border border-border-subtle w-full sm:w-auto"
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={verificationQrUrl}

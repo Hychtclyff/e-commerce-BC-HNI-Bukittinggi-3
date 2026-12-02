@@ -13,6 +13,17 @@ export interface UpdateProfilePayload {
     avatarUrl?: string | null;
 }
 
+let hniVerificationColsEnsured = false;
+
+export async function ensureHniVerificationColumns() {
+    if (hniVerificationColsEnsured) return;
+    await pool.query(`ALTER TABLE core_auth.hni_profiles ADD COLUMN IF NOT EXISTS submitted_phone VARCHAR(40)`).catch(() => {});
+    await pool.query(`ALTER TABLE core_auth.hni_profiles ADD COLUMN IF NOT EXISTS verification_status VARCHAR(30) DEFAULT 'VERIFIED'`).catch(() => {});
+    await pool.query(`ALTER TABLE core_auth.hni_profiles ADD COLUMN IF NOT EXISTS verification_notes TEXT`).catch(() => {});
+    await pool.query(`ALTER TABLE core_auth.hni_profiles ADD COLUMN IF NOT EXISTS verification_candidates JSONB NOT NULL DEFAULT '[]'::jsonb`).catch(() => {});
+    hniVerificationColsEnsured = true;
+}
+
 export const profileService = {
     async getProfile(userId: string, lang: SupportedLanguage = 'id') {
         try {
@@ -68,8 +79,41 @@ export const profileService = {
                 // fallback to existing value
             }
 
+            let hniVerificationMeta: {
+                submittedPhone?: string | null;
+                verificationStatus?: string | null;
+                verificationNotes?: string | null;
+                verificationCandidates?: any[] | null;
+            } = {};
+            if (user.hniProfile) {
+                try {
+                    await ensureHniVerificationColumns();
+                    const vRes = await pool.query(
+                        `SELECT submitted_phone AS "submittedPhone", verification_status AS "verificationStatus", verification_notes AS "verificationNotes", COALESCE(verification_candidates, '[]'::jsonb) AS "verificationCandidates"
+                         FROM core_auth.hni_profiles WHERE id = $1 LIMIT 1`,
+                        [user.hniProfile.id]
+                    );
+                    if (vRes.rows[0]) {
+                        hniVerificationMeta = vRes.rows[0];
+                    }
+                } catch {
+                    // ignore
+                }
+            }
+
             const syncedHniProfile = user.hniProfile
-                ? { ...user.hniProfile, totalPointsTP: syncedTpPoints }
+                ? {
+                    ...user.hniProfile,
+                    totalPointsTP: syncedTpPoints,
+                    submittedPhone: hniVerificationMeta.submittedPhone || null,
+                    verificationStatus:
+                        hniVerificationMeta.verificationStatus ||
+                        (user.hniProfile.isVerified ? 'VERIFIED' : 'PENDING_VERIFICATION'),
+                    verificationNotes: hniVerificationMeta.verificationNotes || null,
+                    verificationCandidates: Array.isArray(hniVerificationMeta.verificationCandidates)
+                        ? hniVerificationMeta.verificationCandidates
+                        : [],
+                }
                 : null;
 
             return {
@@ -133,15 +177,24 @@ export const profileService = {
                 throw new AppError(t('profile.user_not_found', {}, lang), 404);
             }
 
+            await ensureHniVerificationColumns();
             const isVerified = hniProfile.isVerified !== undefined ? hniProfile.isVerified : true;
+            const verificationStatus = isVerified ? 'VERIFIED' : 'PENDING_VERIFICATION';
+            const { submittedPhone, ...ormHniPayload } = hniProfile as any;
 
             const existingHniProfile = await db.orm.core_auth.HNIProfile.where({ userId }).first();
             if (!existingHniProfile) {
                 const createdHniProfile = await db.orm.core_auth.HNIProfile.create({
                     userId,
-                    ...hniProfile,
+                    ...ormHniPayload,
                     isVerified,
                 });
+                await pool.query(
+                    `UPDATE core_auth.hni_profiles
+                     SET submitted_phone = $2, verification_status = $3, verification_notes = NULL
+                     WHERE id = $1`,
+                    [createdHniProfile.id, submittedPhone || existingUser.phoneNumber || null, verificationStatus]
+                ).catch(() => {});
                 if (isVerified) {
                     await db.orm.core_auth.User.where({ id: userId }).update({ userType: 'agen' });
                     if (hniProfile.hniMemberId) {
@@ -153,15 +206,26 @@ export const profileService = {
                         ).catch(() => {});
                     }
                 }
-                return createdHniProfile;
+                return {
+                    ...createdHniProfile,
+                    submittedPhone: submittedPhone || existingUser.phoneNumber || null,
+                    verificationStatus,
+                    verificationNotes: null,
+                };
             } else {
                 const updatedHniProfile = await db.orm.core_auth.HNIProfile
                     .where({ id: existingHniProfile.id })
                     .update({
-                        ...hniProfile,
+                        ...ormHniPayload,
                         isVerified,
                         isDeleted: false,
                     });
+                await pool.query(
+                    `UPDATE core_auth.hni_profiles
+                     SET submitted_phone = $2, verification_status = $3, verification_notes = NULL
+                     WHERE id = $1`,
+                    [existingHniProfile.id, submittedPhone || existingUser.phoneNumber || null, verificationStatus]
+                ).catch(() => {});
                 if (isVerified) {
                     await db.orm.core_auth.User.where({ id: userId }).update({ userType: 'agen' });
                     if (hniProfile.hniMemberId) {
@@ -173,7 +237,12 @@ export const profileService = {
                         ).catch(() => {});
                     }
                 }
-                return updatedHniProfile;
+                return {
+                    ...updatedHniProfile,
+                    submittedPhone: submittedPhone || existingUser.phoneNumber || null,
+                    verificationStatus,
+                    verificationNotes: null,
+                };
             }
         } catch (error: any) {
             if (error instanceof AppError) throw error;
@@ -187,7 +256,7 @@ export const profileService = {
      * 2. Jika belum ada di DB lokal (misal pertama kali belanja), baru hit API HSIS (/orderhm/customer)
      *    dan simpan hasilnya ke store.agents untuk pencarian berikutnya.
      */
-    async searchHniMemberById(payload: { code: string; jual?: string }, lang: SupportedLanguage = 'id') {
+    async searchHniMemberById(payload: { code: string; jual?: string; localOnly?: boolean }, lang: SupportedLanguage = 'id') {
         try {
             const code = (payload.code || '').trim();
             if (!code) {
@@ -244,6 +313,13 @@ export const profileService = {
                         t: hp.phoneNumber || '',
                     },
                 };
+            }
+
+            if (payload.localOnly) {
+                throw new AppError(
+                    `No. ID HNI '${code}' belum terdaftar di database lokal BC. Silakan ajukan verifikasi manual dengan No. ID, Nama Lengkap, dan No. HP terdaftar.`,
+                    404
+                );
             }
 
             // 2. Belum ditemukan di DB lokal -> hidrasi token aktif HSIS & hit endpoint HSIS
@@ -307,11 +383,60 @@ export const profileService = {
      *   IN = pencarian by NIK
      *   ID = pencarian by ID agen via customer endpoint
      */
-    async searchHNIProfile(payload: SearchHNIProfilePayload, lang: SupportedLanguage = 'id') {
+    async searchHNIProfile(payload: Omit<SearchHNIProfilePayload, 'localOnly'> & { localOnly?: boolean }, lang: SupportedLanguage = 'id') {
         try {
             const keyword = (payload.keyword || payload.noHandphone || '').trim();
             if (!keyword) {
                 return { success: true, message: '', data: { total: 0, rows: [] } };
+            }
+
+            if (payload.localOnly) {
+                const likeKw = `%${keyword}%`;
+                const localAgents = await pool.query(
+                    `SELECT id, name, hni_id, phone, rank, tier, status
+                     FROM store.agents
+                     WHERE hni_id ILIKE $1 OR name ILIKE $1 OR phone ILIKE $1
+                     ORDER BY name ASC
+                     LIMIT 25`,
+                    [likeKw]
+                );
+                const rows = localAgents.rows.map((a) => ({
+                    ci: a.hni_id || '',
+                    cn: a.name || '',
+                    ds: a.tier || 'AB',
+                    ts: a.rank || 'A',
+                    dsts: [a.tier, a.rank].filter(Boolean).join(' - '),
+                    t: a.phone && a.phone !== '-' ? a.phone : '',
+                    status: a.status,
+                }));
+                if (rows.length === 0) {
+                    const localHp = await pool.query(
+                        `SELECT hp."hniMemberId", hp."hniMemberName", hp.rank, u."phoneNumber"
+                         FROM core_auth.hni_profiles hp
+                         LEFT JOIN core_auth.users u ON u.id = hp."userId"
+                         WHERE hp."isVerified" = true
+                           AND (hp."hniMemberId" ILIKE $1 OR hp."hniMemberName" ILIKE $1 OR u."phoneNumber" ILIKE $1)
+                         LIMIT 25`,
+                        [likeKw]
+                    );
+                    localHp.rows.forEach((hp) => {
+                        rows.push({
+                            ci: hp.hniMemberId || '',
+                            cn: hp.hniMemberName || '',
+                            ds: 'AB',
+                            ts: hp.rank || 'A',
+                            dsts: `AB - ${hp.rank || 'A'}`,
+                            t: hp.phoneNumber || '',
+                            status: 'ACTIVE',
+                        });
+                    });
+                }
+                return {
+                    success: true,
+                    source: 'LOCAL_DB',
+                    message: rows.length > 0 ? 'Data member ditemukan di database lokal Tijarah' : 'Data tidak ditemukan di database lokal',
+                    data: { total: rows.length, rows },
+                };
             }
 
             // Jika searchType adalah 'id' atau payload meminta pencarian ID

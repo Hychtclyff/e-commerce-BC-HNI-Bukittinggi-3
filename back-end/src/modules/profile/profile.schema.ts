@@ -44,6 +44,7 @@ export const updateHniProfileBodySchema = z.preprocess((val: any) => {
     uplineName: z.string().optional(),
     rank: z.string().optional(),
     rankMarketing: z.string().optional(),
+    submittedPhone: z.string().optional(),
     isVerified: z.boolean().optional(),
 }));
 
@@ -57,6 +58,7 @@ export const searchHNIProfileQuerySchema = z.object({
     keyword: z.string().optional(),
     searchType: z.enum(['name', 'nik', 'phone', 'id']).optional(),
     filterType: z.string().optional(),
+    localOnly: z.string().optional(),
     start: z.coerce.number().optional(),
     limit: z.coerce.number().optional(),
 });

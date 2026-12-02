@@ -109,14 +109,16 @@ export const StepPaymentSection: React.FC = () => {
               </div>
             )}
 
-            <PaymentMethodSelector
-              paymentMethod={paymentMethod}
-              onSelectPaymentMethod={setPaymentMethod}
-              isAgent={isAgent}
-              kasbonEligible={kasbonEligible}
-              creditLimitAvailable={kasbonAvailableBalance}
-              shippingType={shippingType}
-            />
+            <div data-tour="checkout-payment-methods">
+              <PaymentMethodSelector
+                paymentMethod={paymentMethod}
+                onSelectPaymentMethod={setPaymentMethod}
+                isAgent={isAgent}
+                kasbonEligible={kasbonEligible}
+                creditLimitAvailable={kasbonAvailableBalance}
+                shippingType={shippingType}
+              />
+            </div>
 
             <div className="flex items-center justify-between pt-6 border-t border-border-subtle mt-6">
               <TijarahButton
@@ -134,7 +136,7 @@ export const StepPaymentSection: React.FC = () => {
         </div>
 
         {/* Right Column: Order Summary with Dropdown Voucher (5 Cols) */}
-        <div className="lg:col-span-5">
+        <div className="lg:col-span-5" data-tour="checkout-summary">
           <OrderSummaryCard
             subtotal={subtotal}
             shippingCost={shippingCost}

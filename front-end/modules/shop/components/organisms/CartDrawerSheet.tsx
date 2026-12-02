@@ -102,7 +102,7 @@ export const CartDrawerSheet: React.FC<CartDrawerSheetProps> = ({
             </div>
 
             {/* CTAs */}
-            <div className="space-y-2">
+            <div className="space-y-2" data-tour="cart-sheet-checkout">
               <TijarahButton
                 type="button"
                 tijarahVariant="primary"
@@ -147,7 +147,7 @@ export const CartDrawerSheet: React.FC<CartDrawerSheetProps> = ({
           </TijarahButton>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div data-tour="cart-sheet-panel" className="space-y-3">
           {/* Header Action */}
           <div className="flex items-center justify-between pb-2 border-b border-border-subtle/60 text-xs">
             <span className="font-semibold text-text-muted">Daftar Produk Pilihan</span>

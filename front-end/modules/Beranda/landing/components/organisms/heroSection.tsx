@@ -181,7 +181,7 @@ export function HeroSection() {
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Link href={current.ctaHref}>
+            <Link href={current.ctaHref} data-tour="landing-hero-cta">
               <TijarahButton
                 tijarahVariant="primary"
                 size="md"

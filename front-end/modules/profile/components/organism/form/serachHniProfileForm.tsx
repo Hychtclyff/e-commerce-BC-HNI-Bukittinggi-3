@@ -227,6 +227,7 @@ export const SearchHniProfileSearch: React.FC<SearchHniProfileSearchProps> = ({
           const res = await profileApi.searchHniMemberById({
             code: trimmed,
             jual: "MLM",
+            localOnly: true,
           });
 
           const memberItem = res?.data ?? res;
@@ -234,15 +235,16 @@ export const SearchHniProfileSearch: React.FC<SearchHniProfileSearchProps> = ({
             const normalized = normalizeMember(memberItem);
             setResults([normalized]);
           } else {
-            const notFoundMsg = `Member HNI dengan ID '${trimmed}' tidak ditemukan di DB lokal maupun HSIS.`;
+            const notFoundMsg = `Member HNI dengan ID '${trimmed}' belum terdaftar di database lokal BC.`;
             setResults([]);
             setErrorMsg(notFoundMsg);
             onSearchFailed?.({ query: trimmed, message: notFoundMsg });
           }
         } else {
-          // Panggil endpoint GET /api/v1/profile/searchHniProfile dengan searchType name, nik, atau phone
+          // Panggil endpoint GET /api/v1/profile/searchHniProfile dengan localOnly=true
           const res = await profileApi.searchHniProfile({
             keyword: trimmed,
+            localOnly: true,
             noHandphone: searchType === "phone" ? trimmed : undefined,
             searchType,
             start: 0,

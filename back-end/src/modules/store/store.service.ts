@@ -4282,5 +4282,241 @@ export const storeService = {
     if ((res.rowCount ?? 0) === 0) throw new AppError('Pesan kontak tidak ditemukan', 404);
     return { success: true };
   },
+
+  // ==========================================
+  // VERIFIKASI HNI & PENCARIAN HSIS (ERP AGEN)
+  // ==========================================
+  async getHniVerifications() {
+    const { ensureHniVerificationColumns } = await import('../profile/profile.service');
+    await ensureHniVerificationColumns();
+    const res = await pool.query(
+      `SELECT hp.id,
+              hp."userId",
+              hp."hniMemberId",
+              hp."hniMemberName",
+              hp."uplineName",
+              hp.rank,
+              hp."rankMarketing",
+              hp."isVerified",
+              hp.submitted_phone AS "submittedPhone",
+              COALESCE(hp.verification_status, CASE WHEN hp."isVerified" THEN 'VERIFIED' ELSE 'PENDING_VERIFICATION' END) AS "verificationStatus",
+              hp.verification_notes AS "verificationNotes",
+              hp."updatedAt",
+              u."fullName" AS "userFullName",
+              u.email AS "userEmail",
+              u."phoneNumber" AS "userPhone"
+       FROM core_auth.hni_profiles hp
+       JOIN core_auth.users u ON u.id = hp."userId"
+       WHERE hp."isDeleted" = false
+       ORDER BY
+         CASE COALESCE(hp.verification_status, CASE WHEN hp."isVerified" THEN 'VERIFIED' ELSE 'PENDING_VERIFICATION' END)
+           WHEN 'PENDING_VERIFICATION' THEN 0
+           WHEN 'REJECTED' THEN 1
+           ELSE 2
+         END ASC,
+         hp."updatedAt" DESC
+       LIMIT 200`
+    );
+    return res.rows;
+  },
+
+  async hsisLookupForAgent(payload: { keyword: string; searchType?: 'name' | 'nik' | 'phone' | 'id' }) {
+    const { profileService } = await import('../profile/profile.service');
+    const kw = String(payload.keyword || '').trim();
+    if (!kw) {
+      throw new AppError('Kata kunci pencarian HSIS wajib diisi.', 400);
+    }
+    const res = await profileService.searchHNIProfile(
+      { keyword: kw, searchType: payload.searchType || 'name' },
+      'id'
+    );
+    return res;
+  },
+
+  async approveHniVerification(
+    profileId: string,
+    payload: {
+      hniMemberId?: string;
+      hniMemberName?: string;
+      uplineName?: string;
+      rank?: string;
+      rankMarketing?: string;
+      notes?: string;
+    },
+    actor?: { userId?: string; fullName?: string }
+  ) {
+    const { ensureHniVerificationColumns } = await import('../profile/profile.service');
+    await ensureHniVerificationColumns();
+
+    const existing = await pool.query(
+      `SELECT hp.*, u."phoneNumber" AS "userPhone"
+       FROM core_auth.hni_profiles hp
+       JOIN core_auth.users u ON u.id = hp."userId"
+       WHERE hp.id = $1 LIMIT 1`,
+      [profileId]
+    );
+    if (existing.rows.length === 0) {
+      throw new AppError('Pengajuan verifikasi HNI tidak ditemukan.', 404);
+    }
+    const cur = existing.rows[0];
+    const finalId = String(payload.hniMemberId || cur.hniMemberId || '').trim();
+    const finalName = String(payload.hniMemberName || cur.hniMemberName || '').trim();
+    const finalRank = String(payload.rank || cur.rank || 'AB').trim();
+    const finalRankMkt = String(payload.rankMarketing || cur.rankMarketing || finalRank).trim();
+    const finalUpline = String(payload.uplineName || cur.uplineName || '').trim();
+
+    await pool.query(
+      `UPDATE core_auth.hni_profiles
+       SET "hniMemberId" = $2,
+           "hniMemberName" = $3,
+           "uplineName" = $4,
+           rank = $5,
+           "rankMarketing" = $6,
+           "isVerified" = true,
+           verification_status = 'VERIFIED',
+           verification_notes = $7,
+           "updatedAt" = NOW()
+       WHERE id = $1`,
+      [profileId, finalId, finalName, finalUpline, finalRank, finalRankMkt, payload.notes || null]
+    );
+
+    await pool.query(
+      `UPDATE core_auth.users SET "userType" = 'agen', "updatedAt" = NOW() WHERE id = $1 AND LOWER(COALESCE("userType", '')) NOT IN ('owner','admin','staff','kasir','gudang','manager')`,
+      [cur.userId]
+    ).catch(() => {});
+
+    // Upsert ke store.agents agar langsung tersimpan di DB lokal Tijarah
+    const phone = cur.submitted_phone || cur.userPhone || '-';
+    await pool.query(
+      `INSERT INTO store.agents (id, name, hni_id, phone, rank, tier, status, role, source_channel, linked_user_id, is_registered_user)
+       VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', 'AGEN_HNI', 'VERIFICATION_APPROVAL', $7, true)
+       ON CONFLICT (hni_id) DO UPDATE SET
+         name = EXCLUDED.name,
+         phone = COALESCE(NULLIF(EXCLUDED.phone, '-'), store.agents.phone),
+         rank = EXCLUDED.rank,
+         linked_user_id = EXCLUDED.linked_user_id,
+         is_registered_user = true,
+         status = 'ACTIVE'`,
+      [
+        `AGT-${finalId.replace(/[^a-zA-Z0-9_-]/g, '')}`,
+        finalName,
+        finalId,
+        phone,
+        finalRank,
+        'AB',
+        cur.userId,
+      ]
+    ).catch(() => {});
+
+    await notificationsService.createNotification({
+      userId: cur.userId,
+      title: 'Verifikasi Member HNI Disetujui',
+      message: `ID Member HNI ${finalId} (${finalName}) telah diverifikasi oleh tim BC3. Harga Agen & Poin TP kini aktif.`,
+      category: 'SYSTEM',
+      referenceId: profileId,
+    }).catch(() => {});
+
+    await logStoreActivity({
+      actorId: actor?.userId,
+      actorEmail: actor?.fullName,
+      action: 'APPROVE_HNI_VERIFICATION',
+      module: 'AGENTS',
+      entityId: profileId,
+      summary: `Menyetujui verifikasi HNI ${finalId} (${finalName})`,
+    });
+
+    return { approved: true, hniMemberId: finalId, hniMemberName: finalName };
+  },
+
+  async rejectHniVerification(
+    profileId: string,
+    payload: {
+      notes: string;
+      candidatesToRegister?: Array<{
+        hniMemberId: string;
+        hniMemberName: string;
+        phone?: string;
+        rank?: string;
+        tier?: string;
+      }>;
+    },
+    actor?: { userId?: string; fullName?: string }
+  ) {
+    const { ensureHniVerificationColumns } = await import('../profile/profile.service');
+    await ensureHniVerificationColumns();
+
+    const existing = await pool.query(
+      `SELECT hp.* FROM core_auth.hni_profiles hp WHERE hp.id = $1 LIMIT 1`,
+      [profileId]
+    );
+    if (existing.rows.length === 0) {
+      throw new AppError('Pengajuan verifikasi HNI tidak ditemukan.', 404);
+    }
+    const cur = existing.rows[0];
+    const notes = String(payload.notes || '').trim();
+    if (!notes) {
+      throw new AppError('Catatan alasan penolakan wajib diisi agar pelanggan mengetahui tindak lanjutnya.', 400);
+    }
+
+    const candidates = Array.isArray(payload.candidatesToRegister) ? payload.candidatesToRegister : [];
+
+    await pool.query(
+      `UPDATE core_auth.hni_profiles
+       SET "isVerified" = false,
+           verification_status = 'REJECTED',
+           verification_notes = $2,
+           verification_candidates = $3::jsonb,
+           "updatedAt" = NOW()
+       WHERE id = $1`,
+      [profileId, notes, JSON.stringify(candidates)]
+    );
+
+    // Simpan kandidat No. ID temuan HSIS (mis. 2 No. ID berbeda) ke DB lokal store.agents
+    // sehingga pelanggan tinggal memilih di Profile dan tidak perlu verifikasi 2 kali
+    let registeredCount = 0;
+    for (const cand of candidates) {
+      const cid = String(cand.hniMemberId || '').trim();
+      const cname = String(cand.hniMemberName || '').trim();
+      if (!cid || !cname) continue;
+      await pool.query(
+        `INSERT INTO store.agents (id, name, hni_id, phone, rank, tier, status, role, source_channel, is_registered_user)
+         VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', 'AGEN_HNI', 'HSIS_VERIFICATION', false)
+         ON CONFLICT (hni_id) DO UPDATE SET
+           name = EXCLUDED.name,
+           phone = COALESCE(NULLIF(EXCLUDED.phone, '-'), store.agents.phone),
+           rank = EXCLUDED.rank,
+           tier = EXCLUDED.tier,
+           status = 'ACTIVE'`,
+        [
+          `AGT-HSIS-${cid.replace(/[^a-zA-Z0-9_-]/g, '')}`,
+          cname,
+          cid,
+          String(cand.phone || '-').trim() || '-',
+          String(cand.rank || 'A').trim(),
+          String(cand.tier || 'AB').trim(),
+        ]
+      ).catch(() => {});
+      registeredCount++;
+    }
+
+    await notificationsService.createNotification({
+      userId: cur.userId,
+      title: 'Verifikasi Member HNI Perlu Penyesuaian',
+      message: notes,
+      category: 'SYSTEM',
+      referenceId: profileId,
+    }).catch(() => {});
+
+    await logStoreActivity({
+      actorId: actor?.userId,
+      actorEmail: actor?.fullName,
+      action: 'REJECT_HNI_VERIFICATION',
+      module: 'AGENTS',
+      entityId: profileId,
+      summary: `Menolak verifikasi HNI ${cur.hniMemberId}: ${notes} (Tersimpan ${registeredCount} kandidat ID ke DB)`,
+    });
+
+    return { rejected: true, registeredCount, notes };
+  },
 };
 

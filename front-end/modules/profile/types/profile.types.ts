@@ -45,6 +45,16 @@ export interface HniProfileData {
   agencyType?: string | null;
   totalPointsTP?: number | null;
   isVerified: boolean;
+  submittedPhone?: string | null;
+  verificationStatus?: "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED" | string | null;
+  verificationNotes?: string | null;
+  verificationCandidates?: Array<{
+    hniMemberId: string;
+    hniMemberName: string;
+    phone?: string;
+    rank?: string;
+    tier?: string;
+  }> | null;
 }
 
 export interface AddressData {
@@ -326,6 +336,7 @@ export interface SearchHniParams {
   keyword?: string;
   searchType?: HniSearchType;
   filterType?: string;
+  localOnly?: boolean;
   start?: number;
   limit?: number;
 }

@@ -314,10 +314,11 @@ export const profileApi = {
    * Mencari agen/member HNI langsung berdasarkan ID Agen ke endpoint live HSIS
    * Payload: { code: string, jual?: "MLM" }
    */
-  async searchHniMemberById(payload: { code: string; jual?: string }): Promise<any> {
+  async searchHniMemberById(payload: { code: string; jual?: string; localOnly?: boolean }): Promise<any> {
     const res = await apiClient.post("/profile/search-hni-by-id", {
       code: payload.code.trim(),
       jual: payload.jual || "MLM",
+      ...(payload.localOnly ? { localOnly: true } : {}),
     });
     return res.data?.data ?? res.data;
   },

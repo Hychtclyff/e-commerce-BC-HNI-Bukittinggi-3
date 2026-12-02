@@ -195,7 +195,10 @@ export function ShopPage() {
 
       {/* 2. Cart Bar & Catalog */}
       <div className="py-8 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface border border-border-subtle p-4 rounded-xl">
+        <div
+          data-tour="shop-cart-bar"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface border border-border-subtle p-4 rounded-xl"
+        >
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-primary-sage/15 text-primary-sage flex items-center justify-center shrink-0">
               <ShoppingBag className="w-5 h-5" />
@@ -251,11 +254,13 @@ export function ShopPage() {
             ))}
           </div>
         ) : (
-          <ShopCatalogSection
-            products={products}
-            isAgent={isAgent}
-            onAddToCart={handleAddToCartWithFeedback}
-          />
+          <div data-tour="shop-catalog">
+            <ShopCatalogSection
+              products={products}
+              isAgent={isAgent}
+              onAddToCart={handleAddToCartWithFeedback}
+            />
+          </div>
         )}
       </div>
     </div>

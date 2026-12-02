@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { useTranslations, useLocale } from "next-intl";
 import { AgentNetworkPanel } from "./AgentNetworkPanel";
+import { HniVerificationPanel } from "./HniVerificationPanel";
 
 export interface IAgentsPanelProps {
   agents: StoreAgent[];
@@ -73,8 +74,8 @@ export const AgentsPanel: React.FC<IAgentsPanelProps> = ({
   const locale = useLocale();
   const isEn = locale === "en";
 
-  // Sub-Tab Switcher: 'ALL_USERS' | 'NETWORK_TREE' | 'STAFF_LIST'
-  const [subTab, setSubTab] = useState<"ALL_USERS" | "NETWORK_TREE" | "STAFF_LIST">("ALL_USERS");
+  // Sub-Tab Switcher: 'ALL_USERS' | 'NETWORK_TREE' | 'STAFF_LIST' | 'VERIFICATIONS'
+  const [subTab, setSubTab] = useState<"ALL_USERS" | "NETWORK_TREE" | "STAFF_LIST" | "VERIFICATIONS">("ALL_USERS");
 
   // State Manajemen Seluruh Pengguna Sistem
   const [users, setUsers] = useState<any[]>([]);
@@ -367,6 +368,18 @@ export const AgentsPanel: React.FC<IAgentsPanelProps> = ({
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>{isEn ? `Store Staff (${agents.length})` : `Staf Toko (${agents.length})`}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab("VERIFICATIONS")}
+              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
+                subTab === "VERIFICATIONS"
+                  ? "bg-primary-sage text-white"
+                  : "text-text-muted hover:text-text-primary"
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>{isEn ? "HNI Verification" : "Verifikasi HNI"}</span>
             </button>
           </div>
 
@@ -747,6 +760,8 @@ export const AgentsPanel: React.FC<IAgentsPanelProps> = ({
         </div>
       ) : subTab === "NETWORK_TREE" ? (
         <AgentNetworkPanel onRefreshParent={onRefreshAgents} />
+      ) : subTab === "VERIFICATIONS" ? (
+        <HniVerificationPanel onChanged={onRefreshAgents} />
       ) : (
         /* Tab STAFF_LIST (Staf & Kasir Gerai Lokal) */
         <div className="flex flex-col gap-4">

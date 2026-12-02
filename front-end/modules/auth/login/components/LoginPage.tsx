@@ -26,6 +26,10 @@ export const LoginPage = () => {
             if (params.get("expired") === "1") {
                 setServerHint("Sesi Anda telah berakhir. Silakan login kembali untuk melanjutkan.");
             }
+            const nextParam = params.get("next");
+            if (nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")) {
+                sessionStorage.setItem("tijarah_post_login_next", nextParam);
+            }
         }
     }, []);
 
@@ -37,11 +41,19 @@ export const LoginPage = () => {
             setServerHint(null);
             const loggedUser =
                 resData?.data?.user || resData?.user || useAuthStore.getState().user;
-            const nextUrl =
+            const queryNext =
                 typeof window !== "undefined"
                     ? new URLSearchParams(window.location.search).get("next")
                     : null;
-            router.push(getPostLoginRedirectPath(loggedUser, nextUrl));
+            const storedNext =
+                typeof window !== "undefined"
+                    ? sessionStorage.getItem("tijarah_post_login_next")
+                    : null;
+            if (typeof window !== "undefined") {
+                sessionStorage.removeItem("tijarah_post_login_next");
+            }
+            const target = getPostLoginRedirectPath(loggedUser, queryNext || storedNext);
+            router.replace(target);
         },
         onError: (error: any, variables: LoginFormData) => {
             const resData = error?.data || error?.response?.data;
@@ -112,23 +124,25 @@ export const LoginPage = () => {
             )}
 
             {/* Email/Password Form */}
-            <Suspense fallback={null}>
-                <LoginForm
-                    onSubmit={handleSubmit}
-                    emailLabel={t("emailLabel")}
-                    emailPlaceholder={t("emailPlaceholder")}
-                    passwordLabel={t("passwordLabel")}
-                    passwordPlaceholder={t("passwordPlaceholder")}
-                    forgotPasswordLabel={t("forgotPassword")}
-                    loginBtnLabel={t("loginBtn")}
-                    serverError={serverError}
-                    serverHint={serverHint}
-                    isPending={isPending}
-                />
-            </Suspense>
+            <div data-tour="login-form">
+                <Suspense fallback={null}>
+                    <LoginForm
+                        onSubmit={handleSubmit}
+                        emailLabel={t("emailLabel")}
+                        emailPlaceholder={t("emailPlaceholder")}
+                        passwordLabel={t("passwordLabel")}
+                        passwordPlaceholder={t("passwordPlaceholder")}
+                        forgotPasswordLabel={t("forgotPassword")}
+                        loginBtnLabel={t("loginBtn")}
+                        serverError={serverError}
+                        serverHint={serverHint}
+                        isPending={isPending}
+                    />
+                </Suspense>
+            </div>
 
             {/* Register link */}
-            <p className="text-center text-xs sm:text-sm text-text-muted">
+            <p data-tour="login-register-link" className="text-center text-xs sm:text-sm text-text-muted">
                 {t("registerLink")}{" "}
                 <Link
                     href="/register"

@@ -486,6 +486,57 @@ export const storeController = {
     }
   },
 
+  async getHniVerifications(_req: FastifyRequest, reply: FastifyReply) {
+    try {
+      const data = await storeService.getHniVerifications();
+      return responseUtil.success({ reply, message: 'Berhasil memuat daftar verifikasi HNI', data });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
+
+  async hsisLookupForAgent(req: FastifyRequest, reply: FastifyReply) {
+    try {
+      const body = (req.body || {}) as any;
+      const data = await storeService.hsisLookupForAgent(body);
+      return responseUtil.success({ reply, message: 'Pencarian HSIS berhasil', data });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
+
+  async approveHniVerification(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    try {
+      const user = (req as any).user;
+      const data = await storeService.approveHniVerification(
+        req.params.id,
+        (req.body as any) || {},
+        { userId: user?.id, fullName: user?.fullName || user?.email }
+      );
+      return responseUtil.success({ reply, message: 'Verifikasi member HNI disetujui', data });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
+
+  async rejectHniVerification(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    try {
+      const user = (req as any).user;
+      const data = await storeService.rejectHniVerification(
+        req.params.id,
+        (req.body as any) || {},
+        { userId: user?.id, fullName: user?.fullName || user?.email }
+      );
+      return responseUtil.success({ reply, message: 'Pengajuan verifikasi ditolak dengan catatan', data });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
+
   async importAgentsCsv(req: FastifyRequest<{ Body: { items: any[] } }>, reply: FastifyReply) {
     try {
       const items = (req.body as any)?.items || req.body;

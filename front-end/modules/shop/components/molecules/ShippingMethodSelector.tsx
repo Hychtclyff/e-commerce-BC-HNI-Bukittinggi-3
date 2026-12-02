@@ -83,7 +83,10 @@ export const ShippingMethodSelector: React.FC<ShippingMethodSelectorProps> = ({
   return (
     <div className="flex flex-col gap-4">
       {/* 1. Fulfillment Type Tabs (Delivery vs Pickup) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-canvas p-1 rounded-xl border border-border-subtle">
+      <div
+        data-tour="checkout-fulfillment"
+        className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-canvas p-1 rounded-xl border border-border-subtle"
+      >
         <button
           type="button"
           onClick={() => onSelectShippingType("DELIVERY")}
@@ -115,7 +118,7 @@ export const ShippingMethodSelector: React.FC<ShippingMethodSelectorProps> = ({
       {shippingType === "DELIVERY" ? (
         <div className="flex flex-col gap-3.5">
           {/* Address Picker */}
-          <div>
+          <div data-tour="checkout-address">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <span className="text-xs font-bold text-text-primary">
                 {addresses.length > 0
@@ -220,7 +223,7 @@ export const ShippingMethodSelector: React.FC<ShippingMethodSelectorProps> = ({
           </div>
 
           {/* Courier Selection: Travel Pool Drop-Off vs Shipping Aggregator */}
-          <div className="space-y-4">
+          <div data-tour="checkout-couriers" className="space-y-4">
             {travelPoolOptions.length > 0 && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
