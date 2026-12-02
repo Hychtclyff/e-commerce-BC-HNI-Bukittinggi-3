@@ -204,7 +204,7 @@ export const TijarahModal: React.FC<TijarahModalProps> = ({
             exit={{ opacity: 0, scale: 0.98, y: 6 }}
             transition={{ duration: 0.15 }}
             className={clsx(
-              "relative w-full rounded-xl bg-surface border border-border-subtle shadow-xl p-5 z-10 flex flex-col gap-3.5 text-text-primary",
+              "relative w-full max-h-[90dvh] overflow-y-auto overscroll-contain rounded-xl bg-surface border border-border-subtle shadow-xl p-4 sm:p-5 z-10 flex flex-col gap-3.5 text-text-primary",
               maxWidthStyles[maxWidth],
               className
             )}

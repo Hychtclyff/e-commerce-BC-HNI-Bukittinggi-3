@@ -177,7 +177,7 @@ export function Profile() {
       />
 
       {/* 3. Horizontal Navigation for Mobile / Tablet */}
-      <div className="lg:hidden">
+      <div data-tour="profile-tabs-mobile" className="lg:hidden">
         <ProfileTabsNav
           activeTab={activeTab}
           onSelectTab={setActiveTab}

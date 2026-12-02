@@ -1,6 +1,6 @@
 // @ts-ignore - bun:test types provided by bun runtime
 import { describe, it, expect, beforeEach, mock } from "bun:test";
-import { hsisSyncService, parseHsisDate } from "./hsisSync.service";
+import { hsisSyncService, parseHsisDate, getDefaultMonthRange, validateSingleMonthPeriod } from "./hsisSync.service";
 import { productsService } from "../products/products.service";
 import { db } from "@/prisma/db";
 import { axiosClient } from "@/config/axios";
@@ -323,5 +323,18 @@ describe("HSIS Integration Sync & Reconciliation", () => {
     expect(res.totalFetched).toBe(2);
     expect(res.report).toBeTruthy();
     expect(Array.isArray(res.report.items)).toBe(true);
+  });
+
+  it("computes default current month range and enforces single-month period validation", () => {
+    const def = getDefaultMonthRange(new Date("2026-11-15T00:00:00Z"));
+    expect(def.hari1).toBe("2026-11-01");
+    expect(def.hari2).toBe("2026-11-30");
+
+    const ok = validateSingleMonthPeriod("2026-11-01", "2026-11-30");
+    expect(ok.hari1).toBe("2026-11-01");
+    expect(ok.hari2).toBe("2026-11-30");
+
+    expect(() => validateSingleMonthPeriod("2026-11-01", "2026-12-01")).toThrow();
+    expect(() => validateSingleMonthPeriod("2026-11-20", "2026-11-10")).toThrow();
   });
 });

@@ -10,13 +10,15 @@ import { TijarahAlert } from "@/components/atom/tijarahAlert";
 export interface GoogleAuthButtonProps {
     mode?: "login" | "register";
     label: string;
+    forceEnabled?: boolean;
 }
 
-export function GoogleAuthButton({ mode = "login", label }: GoogleAuthButtonProps) {
+export function GoogleAuthButton({ mode = "login", label, forceEnabled }: GoogleAuthButtonProps) {
     const [isPending, startTransition] = useTransition();
     const [error, setError] = useState<string | null>(null);
 
-    if (!isGoogleAuthEnabled()) {
+    const enabled = forceEnabled !== undefined ? forceEnabled : isGoogleAuthEnabled();
+    if (!enabled) {
         return null;
     }
 

@@ -8,6 +8,7 @@ import { env } from "@/config/env";
 import { supabase } from "@/plugins/supabase";
 import { SupportedLanguage, t, translateSupabaseError } from "@/i18n";
 import { EmailService } from "@/services/email.service";
+import { adminService } from "@/modules/admin/admin.service";
 
 function checkUserVerification(
   supabaseUser: any,
@@ -406,22 +407,28 @@ export const authService = {
   },
 
   async getGoogleOAuthUrl(redirectTo?: string, lang: SupportedLanguage = "id") {
-    const isLocalSupabase = /localhost|127\.0\.0\.1/.test(env.SUPABASE_URL);
+    const [googleEnabledStr, clientId, clientSecret, frontendUrl] = await Promise.all([
+      adminService.getConfigValue("GOOGLE_OAUTH_ENABLED", String(env.GOOGLE_OAUTH_ENABLED ?? false)),
+      adminService.getConfigValue("GOOGLE_CLIENT_ID", env.GOOGLE_CLIENT_ID || ""),
+      adminService.getConfigValue("GOOGLE_CLIENT_SECRET", env.GOOGLE_CLIENT_SECRET || ""),
+      adminService.getConfigValue("FRONTEND_URL", env.FRONTEND_URL || "http://localhost:3000"),
+    ]);
+
     if (
-      env.GOOGLE_OAUTH_ENABLED === false ||
-      !env.GOOGLE_CLIENT_ID ||
-      !env.GOOGLE_CLIENT_SECRET
+      googleEnabledStr.toLowerCase() !== "true" ||
+      !clientId ||
+      !clientSecret
     ) {
       throw new AppError(
         lang === "en"
-          ? "Google sign-in is disabled in local development mode. Please sign in with email and password."
-          : "Login Google dinonaktifkan pada mode development lokal. Silakan masuk menggunakan email dan password.",
+          ? "Google sign-in is disabled by system configuration. Please sign in with email and password."
+          : "Login Google sedang dinonaktifkan pada konfigurasi sistem. Silakan masuk menggunakan email dan password.",
         400,
       );
     }
 
     try {
-      const cleanFrontendUrl = env.FRONTEND_URL.replace(/\/+$/, "");
+      const cleanFrontendUrl = frontendUrl.replace(/\/+$/, "");
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {

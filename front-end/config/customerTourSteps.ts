@@ -84,6 +84,16 @@ export function getCustomerTourSteps(key: CustomerTourKey, isEn: boolean): Drive
           },
         },
         {
+          element: '[data-tour="profile-tabs-mobile"]',
+          popover: {
+            title: isEn ? "1. Profile Navigation" : "1. Navigasi Profil Anda",
+            description: isEn
+              ? "Swipe horizontally to switch between HNI Member Sync, Saved Addresses, Order Tracking, and Account Settings."
+              : "Geser ke samping untuk berpindah antara Sinkronisasi Member HNI, Alamat Tersimpan, Daftar Pesanan, dan Pengaturan.",
+            side: "bottom",
+          },
+        },
+        {
           element: '[data-tour="profile-tab-hni"]',
           popover: {
             title: isEn ? "2. HNI / HSIS Member Sync" : "2. Sinkronisasi Member HNI / HSIS",

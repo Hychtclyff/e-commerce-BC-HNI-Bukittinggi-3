@@ -8,6 +8,11 @@ export const adminController = {
     return responseUtil.success({ reply, data, message: "Asset publik berhasil dimuat" });
   },
 
+  async getPublicFlags(_req: FastifyRequest, reply: FastifyReply) {
+    const data = await adminService.getPublicRuntimeFlags();
+    return responseUtil.success({ reply, data, message: "Konfigurasi publik berhasil dimuat" });
+  },
+
   async getHealth(_req: FastifyRequest, reply: FastifyReply) {
     const data = await adminService.getServerHealth();
     return responseUtil.success({ reply, data, message: "Status kesehatan server berhasil dimuat" });

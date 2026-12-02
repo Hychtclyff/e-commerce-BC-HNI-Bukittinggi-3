@@ -402,35 +402,76 @@ export function AdminPanelView() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {configs.map((cfg) => (
-                <div
-                  key={cfg.key}
-                  className="p-3.5 rounded-xl border border-border-subtle bg-canvas space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-text-primary">{cfg.label}</span>
-                    <TijarahBadge
-                      tijarahVariant={cfg.hasValue ? "success" : "warning"}
-                      className="text-[10px]"
-                    >
-                      {cfg.category} • {cfg.hasValue ? "Terkonfigurasi" : "Kosong"}
-                    </TijarahBadge>
+              {configs.map((cfg) => {
+                const isBooleanConfig = [
+                  "GOOGLE_OAUTH_ENABLED",
+                  "AUDIT_LOG_ENABLED",
+                  "REQUIRE_EMAIL_VERIFICATION",
+                  "ENABLE_DEV_QA",
+                ].includes(cfg.key);
+                const currentBool = String(configDraft[cfg.key] ?? "").toLowerCase() === "true";
+
+                return (
+                  <div
+                    key={cfg.key}
+                    className="p-3.5 rounded-xl border border-border-subtle bg-canvas space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-text-primary">{cfg.label}</span>
+                      <TijarahBadge
+                        tijarahVariant={cfg.hasValue ? "success" : "warning"}
+                        className="text-[10px]"
+                      >
+                        {cfg.category} • {cfg.hasValue ? "Terkonfigurasi" : "Kosong"}
+                      </TijarahBadge>
+                    </div>
+                    <p className="text-[10px] font-mono text-text-muted">{cfg.key}</p>
+                    {isBooleanConfig ? (
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfigDraft((prev) => ({ ...prev, [cfg.key]: "true" }))
+                          }
+                          className={`flex-1 h-9 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                            currentBool
+                              ? "bg-primary-sage text-white border-primary-sage shadow-sm"
+                              : "bg-surface text-text-muted border-border-subtle hover:text-text-primary"
+                          }`}
+                        >
+                          true (Aktif)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfigDraft((prev) => ({ ...prev, [cfg.key]: "false" }))
+                          }
+                          className={`flex-1 h-9 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                            !currentBool
+                              ? "bg-rose-600 text-white border-rose-600 shadow-sm"
+                              : "bg-surface text-text-muted border-border-subtle hover:text-text-primary"
+                          }`}
+                        >
+                          false (Nonaktif)
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type={cfg.isSecret ? "password" : "text"}
+                        value={configDraft[cfg.key] ?? ""}
+                        onChange={(e) =>
+                          setConfigDraft((prev) => ({ ...prev, [cfg.key]: e.target.value }))
+                        }
+                        placeholder={cfg.isSecret ? "Masukkan nilai baru untuk mengganti..." : "Nilai konfigurasi"}
+                        className="w-full h-9 px-3 rounded-lg border border-border-subtle bg-surface text-xs font-mono"
+                      />
+                    )}
+                    {cfg.description && (
+                      <p className="text-[10px] text-text-muted">{cfg.description}</p>
+                    )}
                   </div>
-                  <p className="text-[10px] font-mono text-text-muted">{cfg.key}</p>
-                  <input
-                    type={cfg.isSecret ? "password" : "text"}
-                    value={configDraft[cfg.key] ?? ""}
-                    onChange={(e) =>
-                      setConfigDraft((prev) => ({ ...prev, [cfg.key]: e.target.value }))
-                    }
-                    placeholder={cfg.isSecret ? "Masukkan nilai baru untuk mengganti..." : "Nilai konfigurasi"}
-                    className="w-full h-9 px-3 rounded-lg border border-border-subtle bg-surface text-xs font-mono"
-                  />
-                  {cfg.description && (
-                    <p className="text-[10px] text-text-muted">{cfg.description}</p>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

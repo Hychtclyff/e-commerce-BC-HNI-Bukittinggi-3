@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { GoogleAuthButton, AuthAlert, AuthCardWrapper, DevQuickLogin } from "@/modules/auth/components/common";
-import { isGoogleAuthEnabled } from "@/lib/api/baseUrl";
+import { getBackendApiBaseUrl, isGoogleAuthEnabled } from "@/lib/api/baseUrl";
 import { getPostLoginRedirectPath } from "@/lib/auth/erpAccess";
 import { useAuthStore } from "@/modules/auth/services/auth.store";
 import { LoginForm } from "./LoginForm";
@@ -19,6 +19,7 @@ export const LoginPage = () => {
     const router = useRouter();
     const [serverError, setServerError] = useState<string | null>(null);
     const [serverHint, setServerHint] = useState<string | null>(null);
+    const [googleEnabled, setGoogleEnabled] = useState<boolean>(() => isGoogleAuthEnabled());
 
     useEffect(() => {
         if (typeof window !== "undefined") {
@@ -30,6 +31,14 @@ export const LoginPage = () => {
             if (nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")) {
                 sessionStorage.setItem("tijarah_post_login_next", nextParam);
             }
+            fetch(`${getBackendApiBaseUrl()}/admin/public-flags`)
+                .then((res) => (res.ok ? res.json() : null))
+                .then((json) => {
+                    if (typeof json?.data?.googleOauthEnabled === "boolean") {
+                        setGoogleEnabled(json.data.googleOauthEnabled);
+                    }
+                })
+                .catch(() => {});
         }
     }, []);
 
@@ -110,9 +119,9 @@ export const LoginPage = () => {
             <Suspense fallback={null}>
                 <AuthAlert />
             </Suspense>
-            {isGoogleAuthEnabled() && (
+            {googleEnabled && (
                 <>
-                    <GoogleAuthButton mode="login" label={t("googleLoginBtn")} />
+                    <GoogleAuthButton mode="login" label={t("googleLoginBtn")} forceEnabled={googleEnabled} />
 
                     {/* Divider */}
                     <div className="flex items-center gap-3">

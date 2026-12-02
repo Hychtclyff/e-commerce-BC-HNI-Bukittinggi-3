@@ -77,6 +77,110 @@ const DEFAULT_SYSTEM_CONFIGS: Array<{
     isSecret: false,
     description: "Email pengirim SMTP.",
   },
+  {
+    key: "SMTP_PASS",
+    category: "NOTIFICATION",
+    label: "SMTP Password",
+    value: env.SMTP_PASS || "",
+    isSecret: true,
+    description: "Password atau App Password akun SMTP.",
+  },
+  {
+    key: "SMTP_FROM",
+    category: "NOTIFICATION",
+    label: "SMTP From Address",
+    value: env.SMTP_FROM || "",
+    isSecret: false,
+    description: "Alamat email pengirim default (From header) untuk email keluar.",
+  },
+  {
+    key: "token_HNI",
+    category: "HSIS",
+    label: "Token Default HSIS HNI",
+    value: env.token_HNI || "",
+    isSecret: true,
+    description: "Token otorisasi default integrasi HSIS HNI.",
+  },
+  {
+    key: "GOOGLE_OAUTH_ENABLED",
+    category: "AUTH",
+    label: "Login Google (OAuth)",
+    value: String(env.GOOGLE_OAUTH_ENABLED ?? false),
+    isSecret: false,
+    description: "Aktifkan atau nonaktifkan tombol & alur Login dengan Google (true/false).",
+  },
+  {
+    key: "GOOGLE_CLIENT_ID",
+    category: "AUTH",
+    label: "Google OAuth Client ID",
+    value: env.GOOGLE_CLIENT_ID || "",
+    isSecret: false,
+    description: "Google OAuth Client ID untuk autentikasi Google.",
+  },
+  {
+    key: "GOOGLE_CLIENT_SECRET",
+    category: "AUTH",
+    label: "Google OAuth Client Secret",
+    value: env.GOOGLE_CLIENT_SECRET || "",
+    isSecret: true,
+    description: "Google OAuth Client Secret untuk verifikasi server.",
+  },
+  {
+    key: "REQUIRE_EMAIL_VERIFICATION",
+    category: "AUTH",
+    label: "Wajib Verifikasi Email",
+    value: String(env.REQUIRE_EMAIL_VERIFICATION ?? true),
+    isSecret: false,
+    description: "Wajibkan verifikasi email saat pendaftaran akun baru (true/false).",
+  },
+  {
+    key: "JWT_EXPIRES_IN",
+    category: "AUTH",
+    label: "Masa Berlaku Token JWT",
+    value: env.JWT_EXPIRES_IN || "7d",
+    isSecret: false,
+    description: "Durasi masa berlaku token sesi login JWT (misal: 7d, 24h).",
+  },
+  {
+    key: "AUDIT_LOG_ENABLED",
+    category: "SYSTEM",
+    label: "Pencatatan Audit Log",
+    value: "true",
+    isSecret: false,
+    description: "Aktifkan pencatatan Audit Log aktivitas admin, kasir, dan sistem (true/false).",
+  },
+  {
+    key: "ENABLE_DEV_QA",
+    category: "SYSTEM",
+    label: "Panel QA & Bug Reporter",
+    value: String(env.ENABLE_DEV_QA ?? false),
+    isSecret: false,
+    description: "Aktifkan panel QA / Bug Reporter pengembang (true/false).",
+  },
+  {
+    key: "FRONTEND_URL",
+    category: "SYSTEM",
+    label: "Frontend URL",
+    value: env.FRONTEND_URL || "http://localhost:3000",
+    isSecret: false,
+    description: "URL utama storefront/frontend untuk redirect OAuth & link email.",
+  },
+  {
+    key: "BACKEND_URL",
+    category: "SYSTEM",
+    label: "Backend URL",
+    value: env.BACKEND_URL || "http://localhost:5000",
+    isSecret: false,
+    description: "URL dasar backend API server.",
+  },
+  {
+    key: "CORS_ORIGINS",
+    category: "SYSTEM",
+    label: "CORS Allowed Origins",
+    value: env.CORS_ORIGINS || "http://localhost:3000",
+    isSecret: false,
+    description: "Daftar origin CORS yang diizinkan (pisahkan dengan koma).",
+  },
 ];
 
 const DEFAULT_SYSTEM_ASSETS: Array<{
@@ -294,6 +398,21 @@ export const adminService = {
        ORDER BY category ASC, asset_key ASC`
     );
     return res.rows;
+  },
+
+  async getPublicRuntimeFlags() {
+    const [googleVal, auditVal, emailVerifVal, devQaVal] = await Promise.all([
+      this.getConfigValue("GOOGLE_OAUTH_ENABLED", String(env.GOOGLE_OAUTH_ENABLED ?? false)),
+      this.getConfigValue("AUDIT_LOG_ENABLED", "true"),
+      this.getConfigValue("REQUIRE_EMAIL_VERIFICATION", String(env.REQUIRE_EMAIL_VERIFICATION ?? true)),
+      this.getConfigValue("ENABLE_DEV_QA", String(env.ENABLE_DEV_QA ?? false)),
+    ]);
+    return {
+      googleOauthEnabled: googleVal.toLowerCase() === "true",
+      auditLogEnabled: auditVal.toLowerCase() !== "false",
+      requireEmailVerification: emailVerifVal.toLowerCase() === "true",
+      enableDevQa: devQaVal.toLowerCase() === "true",
+    };
   },
 
   async listAssets() {

@@ -32,6 +32,41 @@ async function withHsisSyncLock<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+export function getDefaultMonthRange(refDate = new Date()): { hari1: string; hari2: string } {
+  const year = refDate.getFullYear();
+  const monthIdx = refDate.getMonth(); // 0-based
+  const mm = String(monthIdx + 1).padStart(2, "0");
+  const lastDay = new Date(year, monthIdx + 1, 0).getDate();
+  return {
+    hari1: `${year}-${mm}-01`,
+    hari2: `${year}-${mm}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
+export function validateSingleMonthPeriod(hari1: string, hari2: string): { hari1: string; hari2: string } {
+  const isoRegex = /^\d{4}-\d{2}-\d{2}$/;
+  const h1 = String(hari1 || "").trim();
+  const h2 = String(hari2 || "").trim();
+  if (!isoRegex.test(h1) || !isoRegex.test(h2)) {
+    throw new AppError("Format tanggal hari1 dan hari2 wajib YYYY-MM-DD.", 400);
+  }
+  const d1 = new Date(`${h1}T00:00:00Z`);
+  const d2 = new Date(`${h2}T00:00:00Z`);
+  if (isNaN(d1.getTime()) || isNaN(d2.getTime())) {
+    throw new AppError("Tanggal periode tidak valid.", 400);
+  }
+  if (d1.getTime() > d2.getTime()) {
+    throw new AppError("Tanggal mulai (hari1) tidak boleh lebih besar dari tanggal akhir (hari2).", 400);
+  }
+  if (h1.slice(0, 7) !== h2.slice(0, 7)) {
+    throw new AppError(
+      "Rentang tanggal sync penjualan HSIS wajib berada dalam 1 periode / satu bulan yang sama.",
+      400
+    );
+  }
+  return { hari1: h1, hari2: h2 };
+}
+
 export function parseHsisDate(sd?: string): string {
   if (!sd) return new Date().toISOString();
   const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(sd.trim());
@@ -160,7 +195,14 @@ export const hsisSyncService = {
     return results;
   },
 
-  async syncHsisSales() {
+  async syncHsisSales(options?: { custId?: string; hari1?: string; hari2?: string }) {
+    const defaults = getDefaultMonthRange();
+    const { hari1, hari2 } = validateSingleMonthPeriod(
+      options?.hari1 || defaults.hari1,
+      options?.hari2 || defaults.hari2
+    );
+    const custId = String(options?.custId || "").trim();
+
     return withHsisSyncLock(async () => {
     let saldoSynced = false;
     let saldoError: string | null = null;
@@ -173,7 +215,14 @@ export const hsisSyncService = {
 
     let rawRows: HsisJualanRow[] = [];
     try {
-      const res = await axiosClient.get("/jualan", { params: { _dc: Date.now() } });
+      const res = await axiosClient.get("/jualan", {
+        params: {
+          custId,
+          hari1,
+          hari2,
+          _dc: Date.now(),
+        },
+      });
       rawRows = res.data?.data?.rows ?? res.data?.rows ?? (Array.isArray(res.data?.data) ? res.data.data : []);
     } catch (err: any) {
       throw new AppError(

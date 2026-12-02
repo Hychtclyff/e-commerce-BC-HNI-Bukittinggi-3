@@ -56,6 +56,15 @@ export function ProfileTabsNav({ activeTab, onSelectTab, onLogout }: ProfileTabs
               <button
                 key={tab.id}
                 type="button"
+                data-tour={
+                  tab.id === "hni"
+                    ? "profile-tab-hni"
+                    : tab.id === "addresses"
+                      ? "profile-tab-address"
+                      : tab.id === "orders"
+                        ? "profile-tab-orders"
+                        : undefined
+                }
                 onClick={() => onSelectTab(tab.id)}
                 className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive

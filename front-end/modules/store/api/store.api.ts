@@ -2060,8 +2060,8 @@ export const storeApi = {
     return res.data?.data ?? res.data;
   },
 
-  async syncHsisSales(): Promise<any> {
-    const res = await apiClient.post("/store/hsis/sync-sales");
+  async syncHsisSales(params?: { custId?: string; hari1?: string; hari2?: string }): Promise<any> {
+    const res = await apiClient.post("/store/hsis/sync-sales", params || {});
     return res.data?.data ?? res.data;
   },
 

@@ -1058,7 +1058,13 @@ export const storeController = {
   async syncHsisSales(req: FastifyRequest, reply: FastifyReply) {
     try {
       await storeService.getHsisSession();
-      const data = await hsisSyncService.syncHsisSales();
+      const body = (req.body || {}) as { custId?: string; hari1?: string; hari2?: string };
+      const query = (req.query || {}) as { custId?: string; hari1?: string; hari2?: string };
+      const data = await hsisSyncService.syncHsisSales({
+        custId: body.custId ?? query.custId ?? "",
+        hari1: body.hari1 ?? query.hari1,
+        hari2: body.hari2 ?? query.hari2,
+      });
       return responseUtil.success({
         reply,
         message: 'Sinkronisasi penjualan dan rekonsiliasi saldo HSIS selesai',

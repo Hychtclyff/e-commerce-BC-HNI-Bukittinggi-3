@@ -68,6 +68,20 @@ export const HsisPanel: React.FC<IHsisPanelProps> = ({
   const [activeTab, setActiveTab] = useState<"pending" | "discrepancy" | "offline" | "endpoints">("pending");
   const [syncingSales, setSyncingSales] = useState(false);
   const [syncingSaldo, setSyncingSaldo] = useState(false);
+
+  const defaultMonthRange = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const lastDay = new Date(y, now.getMonth() + 1, 0).getDate();
+    return {
+      hari1: `${y}-${m}-01`,
+      hari2: `${y}-${m}-${String(lastDay).padStart(2, "0")}`,
+    };
+  }, []);
+  const [syncHari1, setSyncHari1] = useState(defaultMonthRange.hari1);
+  const [syncHari2, setSyncHari2] = useState(defaultMonthRange.hari2);
+  const [syncCustId, setSyncCustId] = useState("");
   const [loadingReport, setLoadingReport] = useState(false);
   const [report, setReport] = useState<any | null>(null);
   const [reconSearch, setReconSearch] = useState("");
@@ -124,9 +138,37 @@ export const HsisPanel: React.FC<IHsisPanelProps> = ({
   };
 
   const handleSyncSalesAndSaldo = async () => {
+    if (!syncHari1 || !syncHari2) {
+      showToast.error(
+        isEn ? "Invalid Period" : "Periode Tidak Valid",
+        isEn ? "Start and end dates are required." : "Tanggal mulai dan akhir wajib diisi."
+      );
+      return;
+    }
+    if (syncHari1 > syncHari2) {
+      showToast.error(
+        isEn ? "Invalid Date Range" : "Rentang Tanggal Salah",
+        isEn ? "Start date cannot exceed end date." : "Tanggal mulai (hari1) tidak boleh lebih besar dari tanggal akhir (hari2)."
+      );
+      return;
+    }
+    if (syncHari1.slice(0, 7) !== syncHari2.slice(0, 7)) {
+      showToast.error(
+        isEn ? "Single Month Period Required" : "Wajib 1 Periode / 1 Bulan",
+        isEn
+          ? "HSIS sales sync must be within the same month and year."
+          : "Sync penjualan HSIS wajib berada dalam 1 periode / satu bulan yang sama."
+      );
+      return;
+    }
+
     setSyncingSales(true);
     try {
-      const res = await storeApi.syncHsisSales();
+      const res = await storeApi.syncHsisSales({
+        custId: syncCustId.trim(),
+        hari1: syncHari1,
+        hari2: syncHari2,
+      });
       if (res?.report) {
         setReport(res.report);
       } else {
@@ -357,6 +399,60 @@ export const HsisPanel: React.FC<IHsisPanelProps> = ({
               <RefreshCw className={`w-3.5 h-3.5 ${syncingSales ? "animate-spin" : ""}`} />
               <span>{syncingSales ? t("syncingBtn") : t("syncSalesBtn")}</span>
             </TijarahButton>
+          </div>
+        </div>
+
+        {/* Filter Periode Sync Penjualan HSIS (Wajib 1 Bulan, Default Bulan Berjalan) */}
+        <div className="mt-4 pt-3 border-t border-border-subtle grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end text-xs">
+          <div className="sm:col-span-3">
+            <label className="text-[11px] font-semibold text-text-muted block mb-1">
+              {isEn ? "Start Date (hari1)" : "Tanggal Mulai (hari1)"}
+            </label>
+            <input
+              type="date"
+              value={syncHari1}
+              onChange={(e) => setSyncHari1(e.target.value)}
+              className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-canvas text-xs text-text-primary font-mono"
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <label className="text-[11px] font-semibold text-text-muted block mb-1">
+              {isEn ? "End Date (hari2)" : "Tanggal Akhir (hari2)"}
+            </label>
+            <input
+              type="date"
+              value={syncHari2}
+              onChange={(e) => setSyncHari2(e.target.value)}
+              className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-canvas text-xs text-text-primary font-mono"
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <label className="text-[11px] font-semibold text-text-muted block mb-1">
+              {isEn ? "Customer ID (Optional)" : "Cust ID HNI (Opsional)"}
+            </label>
+            <input
+              type="text"
+              value={syncCustId}
+              onChange={(e) => setSyncCustId(e.target.value)}
+              placeholder={isEn ? "Empty = all" : "Kosong = semua"}
+              className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-canvas text-xs text-text-primary font-mono"
+            />
+          </div>
+          <div className="sm:col-span-3 flex items-center justify-between gap-2">
+            <span className="text-[10px] text-text-muted leading-tight">
+              {isEn ? "Max 1 month period" : "Wajib 1 periode / 1 bulan"}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSyncHari1(defaultMonthRange.hari1);
+                setSyncHari2(defaultMonthRange.hari2);
+                setSyncCustId("");
+              }}
+              className="text-[11px] font-semibold text-primary-sage hover:underline shrink-0 cursor-pointer"
+            >
+              {isEn ? "This Month" : "Bulan Ini"}
+            </button>
           </div>
         </div>
       </TijarahCard>

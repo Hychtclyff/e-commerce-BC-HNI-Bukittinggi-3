@@ -85,6 +85,15 @@ export function ProfileSidebarNav({
             <button
               key={tab.id}
               type="button"
+              data-tour={
+                tab.id === "hni"
+                  ? "profile-tab-hni"
+                  : tab.id === "addresses"
+                    ? "profile-tab-address"
+                    : tab.id === "orders"
+                      ? "profile-tab-orders"
+                      : undefined
+              }
               onClick={() => onSelectTab(tab.id)}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all duration-200 cursor-pointer ${isActive
                 ? "bg-primary-sage text-white shadow-md font-bold"

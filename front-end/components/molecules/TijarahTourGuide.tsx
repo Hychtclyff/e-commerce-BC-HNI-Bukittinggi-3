@@ -15,6 +15,14 @@ export interface UseTijarahTourOptions {
   steps?: DriveStep[];
 }
 
+const isElementVisible = (el: Element | null): boolean => {
+  if (!el) return false;
+  const htmlEl = el as HTMLElement;
+  const style = window.getComputedStyle(htmlEl);
+  if (style.display === "none" || style.visibility === "hidden") return false;
+  return htmlEl.getClientRects().length > 0;
+};
+
 export function useTijarahTour({
   tourKey,
   autoStartOnFirstVisit = false,
@@ -28,11 +36,11 @@ export function useTijarahTour({
     if (typeof window === "undefined") return;
     const rawSteps = customSteps || getCustomerTourSteps(tourKey, isEn);
 
-    // Hanya tampilkan langkah yang elemen targetnya sedang ter-render di DOM
+    // Hanya tampilkan langkah yang elemen targetnya sedang terlihat di viewport/DOM
     const activeSteps = rawSteps.filter((step) => {
       if (!step.element) return true;
       if (typeof step.element === "string") {
-        return Boolean(document.querySelector(step.element));
+        return isElementVisible(document.querySelector(step.element));
       }
       return true;
     });
@@ -161,7 +169,7 @@ export const FloatingTourTrigger: React.FC = () => {
     if (!key) return;
     const steps = getCustomerTourSteps(key, isEn).filter((step) => {
       if (!step.element || typeof step.element !== "string") return true;
-      return Boolean(document.querySelector(step.element));
+      return isElementVisible(document.querySelector(step.element));
     });
     if (steps.length === 0) {
       startTour();

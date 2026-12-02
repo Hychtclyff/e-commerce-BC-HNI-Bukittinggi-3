@@ -83,7 +83,7 @@ export const NotificationBell: React.FC = () => {
 
       {/* Popover Dropdown */}
       {isOpen && (
-        <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-2xl border border-border-subtle bg-surface shadow-2xl p-4 z-50 animate-in fade-in-50 slide-in-from-top-2">
+        <div className="fixed inset-x-3 top-16 mx-auto max-w-md sm:mx-0 sm:max-w-none sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 rounded-2xl border border-border-subtle bg-surface shadow-2xl p-4 z-50 animate-in fade-in-50 slide-in-from-top-2">
           {/* Header */}
           <div className="flex items-center justify-between pb-3 border-b border-border-subtle mb-3">
             <div className="flex items-center gap-2">

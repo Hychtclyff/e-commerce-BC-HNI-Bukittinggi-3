@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { pool } from '@/prisma/db';
+import { adminService } from '@/modules/admin/admin.service';
 
 export interface AuditLogInput {
   actorId?: string | null;
@@ -14,10 +15,15 @@ export interface AuditLogInput {
 
 /**
  * Records an ERP or security-sensitive action into store.audit_logs.
- * Never throws so business transactions are not aborted by logging failures.
+ * Respects AUDIT_LOG_ENABLED system config and never throws.
  */
 export async function logStoreActivity(input: AuditLogInput): Promise<void> {
   try {
+    const enabled = await adminService.getConfigValue('AUDIT_LOG_ENABLED', 'true');
+    if (enabled.toLowerCase() === 'false') {
+      return;
+    }
+
     const id = `AUD-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
     await pool.query(
       `INSERT INTO store.audit_logs
