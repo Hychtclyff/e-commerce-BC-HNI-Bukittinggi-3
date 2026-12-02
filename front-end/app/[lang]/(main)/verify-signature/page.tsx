@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams, useParams } from "next/navigation";
 import { Link } from "@/lib/i18n/navigation";
 import apiClient from "@/lib/axios/client";
@@ -66,7 +66,7 @@ interface VerifyResponse {
   }>;
 }
 
-export default function VerifySignaturePage() {
+function VerifySignatureContent() {
   const searchParams = useSearchParams();
   const params = useParams();
   const lang = String(params?.lang || "id");
@@ -353,5 +353,20 @@ export default function VerifySignaturePage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function VerifySignaturePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-2xl mx-auto py-16 px-4 text-center text-sm text-text-muted">
+          <Loader2 className="w-6 h-6 animate-spin mx-auto text-primary-sage mb-2" />
+          Memuat verifikasi...
+        </div>
+      }
+    >
+      <VerifySignatureContent />
+    </Suspense>
   );
 }
