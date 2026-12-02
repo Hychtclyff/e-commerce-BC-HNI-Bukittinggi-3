@@ -74,12 +74,18 @@ export const OrderActionButtons: React.FC<IOrderActionButtonsProps> = ({
       });
     }
     if (isShipped) {
-      menuItems.push({
-        key: "confirm-received",
-        label: t("actionDelivered"),
-        icon: <CheckCircle2 className="w-3.5 h-3.5 text-status-success" />,
-        onSelect: () => onConfirmReceived?.(order.id),
-      });
+      const isBiteship =
+        Boolean(order.biteshipOrderId) ||
+        String(order.shippingMethod || order.courierName || "").startsWith("BITESHIP_");
+      const bsDelivered = String(order.biteshipStatus || "").toLowerCase() === "delivered";
+      if (!isBiteship || bsDelivered) {
+        menuItems.push({
+          key: "confirm-received",
+          label: t("actionDelivered"),
+          icon: <CheckCircle2 className="w-3.5 h-3.5 text-status-success" />,
+          onSelect: () => onConfirmReceived?.(order.id),
+        });
+      }
     }
     if (isDelivered) {
       menuItems.push({

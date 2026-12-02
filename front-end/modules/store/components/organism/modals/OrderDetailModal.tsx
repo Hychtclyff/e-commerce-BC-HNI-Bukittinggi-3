@@ -1,15 +1,19 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { useLocale } from "next-intl";
 import { TijarahSheet } from "@/components/atom/tijarahSheet";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { OrderStatusBadge } from "../../molecules/OrderStatusBadge";
+import { BiteshipTrackingCard } from "@/components/molecules/BiteshipTrackingCard";
 import { ReceiptTemplate } from "../templates/ReceiptTemplate";
 import type { StoreOrder } from "../../../types/store.types";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 import { downloadReceiptElementPdf } from "../../../utils/receiptPdfPrint";
 import { storeApi } from "../../../api/store.api";
 import { showToast } from "@/utils/toast";
+import apiClient from "@/lib/axios/client";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ShoppingBag,
   User,
@@ -49,10 +53,37 @@ export const OrderDetailModal: React.FC<IOrderDetailModalProps> = ({
   onReadyForPickup,
   isActionLoading = false,
 }) => {
+  const locale = useLocale();
+  const isEn = locale === "en";
   const hiddenReceiptRef = useRef<HTMLDivElement | null>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [isSimulatingBiteship, setIsSimulatingBiteship] = useState(false);
+  const queryClient = useQueryClient();
 
   if (!order) return null;
+
+  const isBiteshipOrder =
+    Boolean(order.biteshipOrderId) ||
+    String(order.shippingMethod || order.courierName || "").startsWith("BITESHIP_");
+  const isBiteshipDelivered =
+    String(order.biteshipStatus || "").toLowerCase() === "delivered";
+  const canOwnerConfirmReceived = !isBiteshipOrder || isBiteshipDelivered;
+
+  const handleSimulateBiteship = async () => {
+    setIsSimulatingBiteship(true);
+    try {
+      const res = await apiClient.post(`/shipping/orders/${order.id}/mock-status`, {});
+      showToast.success(
+        "Simulasi Biteship",
+        res.data?.message || "Status pengiriman Biteship berhasil dimajukan."
+      );
+      await queryClient.invalidateQueries({ queryKey: ["store-orders"] });
+    } catch (err: any) {
+      showToast.error("Simulasi Gagal", err?.response?.data?.message || err?.message || "Gagal simulasi.");
+    } finally {
+      setIsSimulatingBiteship(false);
+    }
+  };
 
   const isPickupOrder = order.fulfillmentType === "PICKUP";
   const isUnpaid = order.paymentStatus === "UNPAID";
@@ -156,17 +187,42 @@ export const OrderDetailModal: React.FC<IOrderDetailModalProps> = ({
             )}
 
             {order.status === "SHIPPED" && onConfirmReceived && !isPickupOrder && (
-              <TijarahButton
-                type="button"
-                tijarahVariant="success"
-                size="sm"
-                isLoading={isActionLoading}
-                onClick={() => onConfirmReceived(order.id)}
-                className="text-xs px-3 h-8 font-bold flex items-center gap-1"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Konfirmasi Diterima</span>
-              </TijarahButton>
+              <>
+                <TijarahButton
+                  type="button"
+                  tijarahVariant="success"
+                  size="sm"
+                  isDisabled={!canOwnerConfirmReceived}
+                  isLoading={isActionLoading}
+                  onClick={() => canOwnerConfirmReceived && onConfirmReceived(order.id)}
+                  className="text-xs px-3 h-8 font-bold flex items-center gap-1"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>
+                    {canOwnerConfirmReceived
+                      ? isEn
+                        ? "Confirm Received"
+                        : "Konfirmasi Diterima"
+                      : isEn
+                        ? "Awaiting Courier Delivered"
+                        : "Menunggu Kurir Delivered"}
+                  </span>
+                </TijarahButton>
+
+                {process.env.NODE_ENV !== "production" && isBiteshipOrder && (
+                  <TijarahButton
+                    type="button"
+                    tijarahVariant="secondary"
+                    size="sm"
+                    isLoading={isSimulatingBiteship}
+                    onClick={handleSimulateBiteship}
+                    className="text-xs px-3 h-8 font-bold flex items-center gap-1"
+                  >
+                    <Truck className="w-3.5 h-3.5 text-primary-sage" />
+                    <span>{isEn ? "Simulate Biteship Update" : "Simulasi Update Biteship"}</span>
+                  </TijarahButton>
+                )}
+              </>
             )}
 
             {(order.status === "READY_FOR_PICKUP" || order.status === "DELIVERED") && onComplete && (
@@ -249,6 +305,21 @@ export const OrderDetailModal: React.FC<IOrderDetailModalProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Pelacakan Biteship Real-time */}
+        {!isPickupOrder &&
+          (order.biteshipOrderId || order.biteshipStatus || order.trackingNumber) && (
+            <BiteshipTrackingCard
+              courierName={order.courierName || order.shippingMethod}
+              trackingNumber={order.trackingNumber}
+              biteshipOrderId={order.biteshipOrderId}
+              biteshipStatus={order.biteshipStatus}
+              biteshipTrackingUrl={order.biteshipTrackingUrl}
+              biteshipPrice={order.biteshipPrice}
+              estimatedShippingCost={order.shippingFee}
+              biteshipHistory={order.biteshipHistory}
+            />
+          )}
 
         {/* Rincian Produk Pesanan (Tabel) */}
         <div className="border border-border-subtle rounded-xl overflow-hidden bg-surface">

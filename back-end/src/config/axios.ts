@@ -1,5 +1,6 @@
 import axios, { AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { env } from './env';
+import { adminService } from '@/modules/admin/admin.service';
 
 /**
  * Konfigurasi Axios Client Instance terpusat untuk HTTP Request eksternal (misalnya HSIS HNI API)
@@ -37,7 +38,15 @@ export function getRuntimeHsisAuth() {
 
 // Interceptor Request: Logging & Otorisasi Header
 axiosClient.interceptors.request.use(
-    (config: InternalAxiosRequestConfig) => {
+    async (config: InternalAxiosRequestConfig) => {
+        try {
+            const dynamicUrl = await adminService.getConfigValue('URL_HSIS_API', '');
+            if (dynamicUrl) {
+                config.baseURL = dynamicUrl.trim().replace(/\/+$/, '');
+            }
+        } catch {
+            // Fallback ke default rawBaseUrl
+        }
         const { token: cleanToken, cookie } = getRuntimeHsisAuth();
         if (cleanToken) {
             config.headers.Authorization = cleanToken.startsWith('Bearer ') ? cleanToken : `Bearer ${cleanToken}`;

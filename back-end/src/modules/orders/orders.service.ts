@@ -4,6 +4,7 @@ import { SupportedLanguage, t } from "@/i18n";
 import { GetUserOrdersQuery, CancelOrderBody } from "./orders.schema";
 import { notificationsService } from "../notifications/notifications.service";
 import { paymentEvents } from "../payments/paymentEvents";
+import { ensureBiteshipOrderColumns } from "../shipping/biteship.service";
 
 
 export const ordersService = {
@@ -14,9 +15,20 @@ export const ordersService = {
             const skip = (page - 1) * limit;
 
             // Fetch all orders for this user
+            await ensureBiteshipOrderColumns();
             let userOrders = await db.orm.orders.Order
                 .where({ userId })
                 .all();
+
+            const bsRes = await pool.query(
+                `SELECT id, biteship_order_id, biteship_status, biteship_tracking_url, biteship_price, biteship_history
+                 FROM orders.orders WHERE "userId" = $1`,
+                [userId]
+            );
+            const biteshipMap = new Map<string, any>();
+            for (const row of bsRes.rows) {
+                biteshipMap.set(row.id, row);
+            }
 
             // Filter by status if not ALL
             if (query.status && query.status !== "ALL") {
@@ -65,6 +77,7 @@ export const ordersService = {
                     totalPrice: item.totalPrice,
                 }));
 
+                const bs = biteshipMap.get(order.id);
                 orderList.push({
                     id: order.id,
                     slug: order.slug || order.orderNumber.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""),
@@ -79,6 +92,11 @@ export const ordersService = {
                     shippingType: order.shippingType,
                     shippingCourier: order.shippingCourier || (order.shippingType === 'PICKUP' ? 'Ambil Mandiri di Outlet BC3' : 'Pengiriman Lokal'),
                     trackingNumber: order.trackingNumber || null,
+                    biteshipOrderId: bs?.biteship_order_id || null,
+                    biteshipStatus: bs?.biteship_status || null,
+                    biteshipTrackingUrl: bs?.biteship_tracking_url || null,
+                    biteshipPrice: bs?.biteship_price != null ? Number(bs.biteship_price) : null,
+                    biteshipHistory: Array.isArray(bs?.biteship_history) ? bs.biteship_history : [],
                     totalAmount: order.totalAmount,
                     totalPoints: order.totalTpPoints,
                     itemsCount: items.length,

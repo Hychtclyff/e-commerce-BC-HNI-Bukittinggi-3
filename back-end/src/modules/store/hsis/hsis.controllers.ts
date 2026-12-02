@@ -180,14 +180,6 @@ export class HsisSalesController {
       );
       totalOmzet = Number(res.rows[0]?.omzet || 0);
       ordersCount = Number(res.rows[0]?.count || 0);
-
-      // Update status posting HSIS pada pesanan tersebut di database
-      await pool.query(
-        `UPDATE orders.orders 
-         SET "hsisPostingStatus" = 'POSTED', "hsisPostedAt" = NOW() 
-         WHERE id = ANY($1)`,
-        [orderIds]
-      );
     } else {
       const res = await pool.query(
         `SELECT COALESCE(SUM("totalAmount"), 0) as omzet, COUNT(*) as count 

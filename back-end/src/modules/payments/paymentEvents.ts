@@ -6,6 +6,8 @@ export interface OrderRealtimeEvent {
   orderNumber: string;
   paymentStatus: string;
   orderStatus: string;
+  biteshipStatus?: string | null;
+  trackingNumber?: string | null;
   updatedAt: string;
 }
 

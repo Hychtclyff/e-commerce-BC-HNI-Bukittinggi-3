@@ -1,5 +1,6 @@
 import { env } from './env';
 import axios from 'axios';
+import { adminService } from '@/modules/admin/admin.service';
 
 const XENDIT_BASE_URL = 'https://api.xendit.co';
 
@@ -13,6 +14,18 @@ export const xenditClient = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+async function getXenditClient() {
+  const secretKey = await adminService.getConfigValue(
+    'XENDIT_SECRET_KEY',
+    env.XENDIT_SECRET_KEY || 'xnd_development_placeholder'
+  );
+  return axios.create({
+    baseURL: XENDIT_BASE_URL,
+    auth: { username: secretKey, password: '' },
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
 
 export const xenditService = {
   async createInvoice(payload: {
@@ -47,7 +60,8 @@ export const xenditService = {
         invoicePayload.payment_methods = payload.paymentMethods;
       }
 
-      const response = await xenditClient.post('/v2/invoices', invoicePayload);
+      const client = await getXenditClient();
+      const response = await client.post('/v2/invoices', invoicePayload);
 
       return {
         invoiceId: response.data.id,
@@ -63,7 +77,8 @@ export const xenditService = {
 
   async getInvoice(invoiceId: string) {
     try {
-      const response = await xenditClient.get(`/v2/invoices/${invoiceId}`);
+      const client = await getXenditClient();
+      const response = await client.get(`/v2/invoices/${invoiceId}`);
       return {
         invoiceId: response.data.id,
         externalId: response.data.external_id,
@@ -86,7 +101,8 @@ export const xenditService = {
       const isLocal = env.BACKEND_URL.includes('localhost') || env.BACKEND_URL.includes('127.0.0.1');
       const callbackUrl = isLocal ? 'https://api.tijarah.co/api/v1/payments/webhook' : `${env.BACKEND_URL}/api/v1/payments/webhook`;
 
-      const response = await xenditClient.post('/qr_codes', {
+      const client = await getXenditClient();
+      const response = await client.post('/qr_codes', {
         external_id: payload.externalId,
         type: 'DYNAMIC',
         amount: payload.amount,
@@ -113,7 +129,8 @@ export const xenditService = {
     expirationDate?: string;
   }) {
     try {
-      const response = await xenditClient.post('/callback_virtual_accounts', {
+      const client = await getXenditClient();
+      const response = await client.post('/callback_virtual_accounts', {
         external_id: payload.externalId,
         bank_code: payload.bankCode,
         name: payload.name.slice(0, 30),

@@ -57,8 +57,9 @@ export const checkoutApi = {
    * GET /api/v1/checkout/orders/:id/receipt
    * Mengambil faktur struk pembelian resmi.
    */
-  async getOrderReceipt(orderId: string): Promise<CheckoutProcessResponse> {
-    const res = await apiClient.get(`/checkout/orders/${orderId}/receipt`);
+  async getOrderReceipt(orderId: string, confirmReceived = false): Promise<CheckoutProcessResponse> {
+    const query = confirmReceived ? "?confirmReceived=1" : "";
+    const res = await apiClient.get(`/checkout/orders/${orderId}/receipt${query}`);
     return res.data?.data ?? res.data;
   },
 

@@ -18,6 +18,8 @@ import { khasitRoutes } from "../modules/khasit/khasit.routes";
 import { reportRoutes } from "../modules/report/report.routes";
 import { mediaRoutes } from "../modules/media/media.routes";
 import { devQaRoutes } from "../modules/dev-qa/devQa.routes";
+import { shippingRoutes, webhookRoutes, orderShipRoutes } from "../modules/shipping/biteship.routes";
+import { adminRoutes } from "../modules/admin/admin.routes";
 
 export async function apiRoutes(app: FastifyInstance) {
     // Daftarkan semua modul route di sini
@@ -31,6 +33,9 @@ export async function apiRoutes(app: FastifyInstance) {
     app.register(checkoutRoutes, { prefix: '/checkout' });
     app.register(ordersRoutes, { prefix: '/user/orders' });
     app.register(ordersRoutes, { prefix: '/orders' });
+    app.register(orderShipRoutes, { prefix: '/orders' });
+    app.register(shippingRoutes, { prefix: '/shipping' });
+    app.register(webhookRoutes, { prefix: '/webhooks' });
     app.register(notificationRoutes, { prefix: '/notifications' });
     app.register(notificationRoutes, { prefix: '/user/notifications' });
     app.register(paymentRoutes, { prefix: '/payments' });
@@ -44,6 +49,7 @@ export async function apiRoutes(app: FastifyInstance) {
     app.register(reportRoutes, { prefix: '/reports' });
     app.register(mediaRoutes, { prefix: '/media' });
     app.register(devQaRoutes, { prefix: '/dev-qa' });
+    app.register(adminRoutes, { prefix: '/admin' });
 }
 
 

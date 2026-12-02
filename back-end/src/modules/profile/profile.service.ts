@@ -33,13 +33,53 @@ export const profileService = {
             const { passwordHash, ...userWithoutPassword } = user;
             const rbac = await getUserRbacAccess(userId);
 
+            // Hitung sinkronisasi total TP poin dari pesanan aktif/selesai + jaringan agen HSIS
+            let syncedTpPoints = Number(user.hniProfile?.totalPointsTP || 0);
+            try {
+                const orderTpRes = await pool.query(
+                    `SELECT COALESCE(SUM("totalTpPoints"), 0)::int AS "orderTp"
+                     FROM orders.orders
+                     WHERE "userId" = $1
+                       AND "orderStatus" NOT IN ('CANCELLED', 'REJECTED')
+                       AND ("paymentStatus" = 'PAID' OR "orderStatus" IN ('PROCESSING', 'SHIPPED', 'DELIVERED', 'READY_FOR_PICKUP', 'COMPLETED'))`,
+                    [userId]
+                );
+                const orderTp = Number(orderTpRes.rows[0]?.orderTp || 0);
+
+                let agentTp = 0;
+                const hniId = user.hniProfile?.hniMemberId || null;
+                const agentRes = await pool.query(
+                    `SELECT COALESCE(MAX(total_tp_points), 0)::int AS "agentTp"
+                     FROM store.agents
+                     WHERE linked_user_id = $1 OR ($2::text IS NOT NULL AND hni_id = $2)`,
+                    [userId, hniId]
+                );
+                agentTp = Number(agentRes.rows[0]?.agentTp || 0);
+
+                syncedTpPoints = Math.max(orderTp, agentTp, syncedTpPoints);
+
+                if (user.hniProfile && syncedTpPoints !== Number(user.hniProfile.totalPointsTP || 0)) {
+                    await pool.query(
+                        `UPDATE core_auth.hni_profiles SET "totalPointsTP" = $1 WHERE id = $2`,
+                        [syncedTpPoints, user.hniProfile.id]
+                    ).catch(() => {});
+                }
+            } catch {
+                // fallback to existing value
+            }
+
+            const syncedHniProfile = user.hniProfile
+                ? { ...user.hniProfile, totalPointsTP: syncedTpPoints }
+                : null;
+
             return {
                 user: {
                     ...userWithoutPassword,
+                    totalPointsTP: syncedTpPoints,
                     roles: rbac.roles,
                     permissions: rbac.permissions,
                 },
-                hniProfile: user.hniProfile || null,
+                hniProfile: syncedHniProfile,
                 addresses: user.addresses || [],
                 creditProfile: creditProfile || null,
             };

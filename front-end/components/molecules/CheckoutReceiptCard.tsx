@@ -339,8 +339,13 @@ export const CheckoutReceiptCard: React.FC<CheckoutReceiptCardProps> = ({
     }
   };
 
-  // Mini QR stamp for receipt verification
-  const verificationQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=110x110&margin=2&data=TIJARAH-VERIFIED-${encodeURIComponent(receipt.orderNumber)}`;
+  // QR code resi: untuk pengiriman, arahkan langsung ke konfirmasi penerimaan paket via QR
+  const qrOrigin = typeof window !== "undefined" ? window.location.origin : "https://tijarah.co";
+  const qrTargetUrl =
+    receipt.shippingType === "DELIVERY"
+      ? `${qrOrigin}/${locale}/orders/${encodeURIComponent(receipt.slug || receipt.orderNumber)}?confirmReceived=1`
+      : `TIJARAH-VERIFIED-${receipt.orderNumber}`;
+  const verificationQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=110x110&margin=2&data=${encodeURIComponent(qrTargetUrl)}`;
 
   return (
     <div
@@ -630,9 +635,23 @@ export const CheckoutReceiptCard: React.FC<CheckoutReceiptCardProps> = ({
             />
             <div className="text-[11px] text-text-muted space-y-0.5">
               <div className="font-black text-text-primary uppercase tracking-wide">
-                {isEn ? "Digital Receipt Verification" : "Verifikasi Struk Digital"}
+                {receipt.shippingType === "DELIVERY"
+                  ? isEn
+                    ? "Scan QR on Arrival"
+                    : "Scan QR Konfirmasi Terima"
+                  : isEn
+                    ? "Digital Receipt Verification"
+                    : "Verifikasi Struk Digital"}
               </div>
-              <p>{isEn ? "Official encrypted receipt by Tijarah BC3." : "Struk resmi terenkripsi sistem Tijarah BC3."}</p>
+              <p>
+                {receipt.shippingType === "DELIVERY"
+                  ? isEn
+                    ? "Scan this QR code when the package arrives to mark the order as received."
+                    : "Scan QR ini saat paket tiba untuk konfirmasi penerimaan barang secara langsung."
+                  : isEn
+                    ? "Official encrypted receipt by Tijarah BC3."
+                    : "Struk resmi terenkripsi sistem Tijarah BC3."}
+              </p>
               <p className="font-mono text-[10px] text-text-muted">ID: {receipt.orderNumber}</p>
             </div>
           </div>

@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { getBackendApiBaseUrl } from "@/lib/api/baseUrl";
 import { profileApi } from "../api/profile.api";
 import {
   UserOrderSummary,
@@ -36,6 +38,25 @@ export function useOrders(options: UseOrdersOptions = {}) {
   const hasHydrated = useAuthStore((state) => state._hasHydrated);
   const userId = authUser?.id;
   const authReady = hasHydrated && Boolean(userId && accessToken);
+
+  // Real-time order & Biteship status updates via SSE
+  useEffect(() => {
+    if (!authReady) return;
+    let sse: EventSource | null = null;
+    try {
+      const apiBase = getBackendApiBaseUrl();
+      sse = new EventSource(`${apiBase}/payments/stream`);
+      sse.addEventListener("order-updated", () => {
+        queryClient.invalidateQueries({ queryKey: ["user-orders"] });
+        queryClient.invalidateQueries({ queryKey: ["user-orders-status-counts"] });
+      });
+    } catch {
+      // Ignore if EventSource unavailable
+    }
+    return () => {
+      if (sse) sse.close();
+    };
+  }, [authReady, queryClient]);
 
   const queryParams: GetOrdersQueryParams = {
     userId,

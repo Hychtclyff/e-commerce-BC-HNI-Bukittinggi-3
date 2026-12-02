@@ -14,6 +14,7 @@ export const calculateCheckoutBodySchema = z.object({
     shippingType: z.enum(["DELIVERY", "PICKUP"]).default("DELIVERY"),
     addressId: z.string().optional(),
     shippingCourier: z.string().optional(),
+    selectedPoolStop: z.string().optional(),
     shippingCost: z.number().min(0).optional().default(0),
     paymentMethod: z.string().optional(),
     voucherCode: z.string().optional(),
@@ -25,6 +26,7 @@ export const processCheckoutBodySchema = z.object({
     shippingType: z.enum(["DELIVERY", "PICKUP"]).default("DELIVERY"),
     addressId: z.string().optional(),
     shippingCourier: z.string().optional(),
+    selectedPoolStop: z.string().optional(),
     shippingCost: z.number().min(0).optional().default(0),
     voucherCode: z.string().optional(),
     paymentMethod: z.enum([

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, RefreshCw, XCircle, CreditCard, CheckCircle2, Truck, PackageCheck, RotateCcw, Clock } from "lucide-react";
 import { useRouter } from "@/lib/i18n/navigation";
 import { TijarahButton } from "@/components/atom/tijarahButton";
@@ -8,6 +9,7 @@ import { TijarahSelect } from "@/components/atom/tijarahSelect";
 import { TijarahInput } from "@/components/atom/tijarahInput";
 import { MediaUploader } from "@/modules/media/components/MediaUploader";
 import { CheckoutReceiptCard } from "@/components/molecules/CheckoutReceiptCard";
+import { BiteshipTrackingCard } from "@/components/molecules/BiteshipTrackingCard";
 import { PaymentDetailCard } from "@/modules/checkout/components/molecules/PaymentDetailCard";
 import { OrderReceiptResponse } from "@/types/checkout.types";
 import { checkoutApi } from "@/modules/checkout/api/checkout.api";
@@ -20,6 +22,10 @@ const API_BASE_URL = getBackendApiBaseUrl();
 
 export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const confirmReceivedFromQr =
+    searchParams?.get("confirmReceived") === "1" ||
+    searchParams?.get("action") === "confirm_received";
   const isEn = lang === "en";
   const [receipt, setReceipt] = useState<OrderReceiptResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,10 +45,18 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
 
   const { cancelOrder, isCancelling, confirmDelivered, isConfirming } = useOrders({});
 
-  const loadReceipt = useCallback(async () => {
+  const loadReceipt = useCallback(async (withQrConfirm = false) => {
     try {
-      const res = await checkoutApi.getOrderReceipt(slug);
-      setReceipt(res as OrderReceiptResponse);
+      const res = (await checkoutApi.getOrderReceipt(slug, withQrConfirm)) as OrderReceiptResponse;
+      setReceipt(res);
+      if (withQrConfirm && res.autoConfirmedByQr) {
+        showToast.success(
+          isEn ? "Package Confirmed Received!" : "Paket Dikonfirmasi Diterima!",
+          isEn
+            ? "Order status updated to COMPLETED via Receipt QR."
+            : "Status pesanan otomatis diperbarui menjadi SELESAI melalui QR Resi."
+        );
+      }
     } catch (error: any) {
       showToast.error(
         isEn ? "Failed to Load Order" : "Gagal Memuat Pesanan",
@@ -56,9 +70,9 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
 
   useEffect(() => {
     if (slug) {
-      loadReceipt();
+      loadReceipt(confirmReceivedFromQr);
     }
-  }, [slug, loadReceipt]);
+  }, [slug, confirmReceivedFromQr, loadReceipt]);
 
   // Real-time payment & order status sync via Fastify SSE
   useEffect(() => {
@@ -77,9 +91,17 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
                   ...prev,
                   paymentStatus: payload.paymentStatus || prev.paymentStatus,
                   orderStatus: payload.orderStatus || prev.orderStatus,
+                  biteshipStatus: payload.biteshipStatus || prev.biteshipStatus,
+                  trackingNumber: payload.trackingNumber || prev.trackingNumber,
                 }
               : prev
           );
+          if (payload.biteshipStatus) {
+            showToast.info(
+              isEn ? "Shipment Status Updated" : "Status Pengiriman Diperbarui",
+              `#${payload.orderNumber || receipt?.orderNumber || ""}: ${String(payload.biteshipStatus).toUpperCase()}`
+            );
+          }
           if (payload.paymentStatus === "PAID") {
             showToast.success(
               isEn ? "Payment Confirmed!" : "Pembayaran Diterima!",
@@ -389,10 +411,17 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
   const isPendingPayment = orderStatusStr === "PENDING_PAYMENT";
   const isPaid = receipt.paymentStatus === "PAID";
   const isExpired = receipt.paymentStatus === "EXPIRED";
-  const canConfirmCompleted =
-    orderStatusStr === "SHIPPED" ||
-    orderStatusStr === "DELIVERED" ||
-    orderStatusStr === "READY_FOR_PICKUP";
+  const isBiteshipDelivery =
+    Boolean(receipt.biteshipOrderId) ||
+    String(receipt.shippingCourier || "").startsWith("BITESHIP_");
+  const isBiteshipDelivered =
+    String(receipt.biteshipStatus || "").toLowerCase() === "delivered" ||
+    orderStatusStr === "DELIVERED";
+  const canConfirmCompleted = isBiteshipDelivery
+    ? orderStatusStr !== "COMPLETED" && isBiteshipDelivered
+    : orderStatusStr === "SHIPPED" ||
+      orderStatusStr === "DELIVERED" ||
+      orderStatusStr === "READY_FOR_PICKUP";
   const HOLD_CANCEL_RETURN = true;
   const createdAtMs = receipt.createdAt ? new Date(receipt.createdAt).getTime() : 0;
   const withinOneHour = createdAtMs > 0 ? Date.now() - createdAtMs <= 60 * 60 * 1000 : false;
@@ -563,6 +592,22 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
           />
         </div>
       )}
+
+      {receipt.shippingType === "DELIVERY" &&
+        (receipt.biteshipOrderId || receipt.biteshipStatus || receipt.trackingNumber) && (
+          <div className="print:hidden">
+            <BiteshipTrackingCard
+              courierName={receipt.shippingCourier}
+              trackingNumber={receipt.trackingNumber}
+              biteshipOrderId={receipt.biteshipOrderId}
+              biteshipStatus={receipt.biteshipStatus}
+              biteshipTrackingUrl={receipt.biteshipTrackingUrl}
+              biteshipPrice={receipt.biteshipPrice}
+              estimatedShippingCost={receipt.shippingCost}
+              biteshipHistory={receipt.biteshipHistory}
+            />
+          </div>
+        )}
 
       <div className="w-full">
         <CheckoutReceiptCard receipt={receipt} onPrint={handlePrint} />

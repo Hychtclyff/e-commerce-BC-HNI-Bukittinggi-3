@@ -10,6 +10,8 @@ import { useAuthStore } from "@/modules/auth/services/auth.store";
 import { useLocale, useTranslations } from "next-intl";
 import { OrderStatusBadge } from "../../molecules/OrderStatusBadge";
 import { OrderActionButtons } from "../../molecules/OrderActionButtons";
+import { CourierLogo } from "@/components/atom/CourierLogo";
+import { formatBiteshipStatus } from "@/components/molecules/BiteshipTrackingCard";
 import { OrderDetailModal } from "../modals/OrderDetailModal";
 import { TijarahCard } from "@/components/atom/tijarahCard";
 import { TijarahButton } from "@/components/atom/tijarahButton";
@@ -176,15 +178,6 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
       count: erpDeliveryOrders.filter((o) => o.status === "COMPLETED").length,
     },
     {
-      id: "PRINT_QUEUE",
-      label: "Antrian Print",
-      count: erpDeliveryOrders.filter(
-        (o) =>
-          (o.status === "PAID" || o.status === "PROCESSING" || o.status === "READY_FOR_PICKUP") &&
-          o.printStatus !== "PRINTED"
-      ).length,
-    },
-    {
       id: "REJECTED",
       label: t("tabCancelledOrRejected"),
       count: erpDeliveryOrders.filter(
@@ -217,12 +210,6 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
             order.status !== "PAID" &&
             order.status !== "PROCESSING" &&
             order.status !== "READY_FOR_PICKUP"
-          )
-            return false;
-        } else if (statusFilter === "PRINT_QUEUE") {
-          if (
-            (order.status !== "PAID" && order.status !== "PROCESSING" && order.status !== "READY_FOR_PICKUP") ||
-            order.printStatus === "PRINTED"
           )
             return false;
         } else if (statusFilter === "REJECTED") {
@@ -669,10 +656,28 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
                       <span className="block font-sans text-[10px] text-text-muted font-normal mt-0.5">
                         {formatDate(order.createdAt)}
                       </span>
-                      {order.trackingNumber && (
-                        <span className="inline-block mt-1 font-mono text-[10px] text-primary-sage font-bold bg-primary-sage/10 px-1.5 py-0.5 rounded border border-primary-sage/20">
-                          {order.courierName || "Kurir"}: {order.trackingNumber}
-                        </span>
+                      {(order.trackingNumber || order.biteshipStatus || order.courierName) && (
+                        <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                          <CourierLogo
+                            courierCode={order.courierName || order.shippingMethod || undefined}
+                            name={order.courierName || order.shippingMethod || undefined}
+                            size="sm"
+                          />
+                          {order.trackingNumber && (
+                            <span className="font-mono text-[10px] text-primary-sage font-bold bg-primary-sage/10 px-1.5 py-0.5 rounded border border-primary-sage/20">
+                              {order.trackingNumber}
+                            </span>
+                          )}
+                          {order.biteshipStatus && (
+                            <span
+                              className={`font-sans text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${
+                                formatBiteshipStatus(order.biteshipStatus).tone
+                              }`}
+                            >
+                              {formatBiteshipStatus(order.biteshipStatus).label}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </td>
 

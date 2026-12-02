@@ -44,6 +44,8 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((val) => val.toLowerCase() === 'true'),
+  BITESHIP_API_KEY: z.string().optional(),
+  STORE_ORIGIN_POSTAL_CODE: z.string().optional().default('26111'),
 });
 
 const _env = envSchema.safeParse(process.env);

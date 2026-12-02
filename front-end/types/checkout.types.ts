@@ -69,6 +69,19 @@ export interface OrderReceiptResponse {
   hniMemberId?: string;
   isAgentPriceApplied: boolean;
   shippingType: ShippingType;
+  shippingCourier?: string;
+  trackingNumber?: string;
+  biteshipOrderId?: string;
+  biteshipStatus?: string;
+  biteshipTrackingUrl?: string;
+  biteshipPrice?: number;
+  biteshipHistory?: Array<{
+    status: string;
+    note?: string;
+    updatedAt?: string;
+    waybillId?: string;
+  }>;
+  autoConfirmedByQr?: boolean;
   shippingAddressText?: string;
   subtotal: number;
   shippingCost: number;

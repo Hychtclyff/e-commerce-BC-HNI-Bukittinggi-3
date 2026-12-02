@@ -71,11 +71,22 @@ export const checkoutController = {
         }
     },
 
-    getOrderReceipt: async (req: FastifyRequest<{ Params: { id: string } }>, res: FastifyReply) => {
+    getOrderReceipt: async (
+        req: FastifyRequest<{ Params: { id: string }; Querystring: { confirmReceived?: string; action?: string } }>,
+        res: FastifyReply
+    ) => {
         const lang = getLanguageFromRequest(req);
+        const confirmReceived =
+            req.query?.confirmReceived === "1" ||
+            req.query?.confirmReceived === "true" ||
+            req.query?.action === "confirm_received";
+        const viewerUserId = (req as any).user?.id;
 
         try {
-            const data = await checkoutService.getOrderReceipt(req.params.id, lang);
+            const data = await checkoutService.getOrderReceipt(req.params.id, lang, {
+                confirmReceived,
+                viewerUserId,
+            });
 
             return responseUtil.success({
                 reply: res,

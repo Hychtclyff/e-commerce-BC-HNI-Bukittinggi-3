@@ -39,8 +39,10 @@ export function LandingAssetPicture({
     };
   }, [pageKey]);
 
-  const desktopSrc = asset?.desktopUrl || fallbackSrc;
-  const mobileSrc = asset?.mobileUrl || desktopSrc;
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const desktopSrc = !imgFailed && asset?.desktopUrl ? asset.desktopUrl : fallbackSrc;
+  const mobileSrc = !imgFailed && asset?.mobileUrl ? asset.mobileUrl : desktopSrc;
 
   return (
     <picture>
@@ -51,6 +53,7 @@ export function LandingAssetPicture({
         alt={asset?.altText || alt}
         style={style}
         className={className}
+        onError={() => setImgFailed(true)}
       />
     </picture>
   );
@@ -58,6 +61,7 @@ export function LandingAssetPicture({
 
 export function PageHeroBackground({ pageKey }: { pageKey: string }) {
   const [asset, setAsset] = useState<{ desktopUrl: string; mobileUrl?: string | null; altText?: string } | null>(null);
+  const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -74,17 +78,19 @@ export function PageHeroBackground({ pageKey }: { pageKey: string }) {
     };
   }, [pageKey]);
 
-  if (!asset) return null;
+  const desktopSrc = !imgFailed && asset?.desktopUrl ? asset.desktopUrl : "/images/bc3-storefront.jpg";
+  const mobileSrc = !imgFailed && asset?.mobileUrl ? asset.mobileUrl : desktopSrc;
 
   return (
     <div className="relative w-full max-w-4xl mx-auto h-44 sm:h-56 rounded-2xl overflow-hidden border border-border-subtle shadow-sm mb-2">
       <picture>
-        {asset.mobileUrl && <source media="(max-width: 767px)" srcSet={asset.mobileUrl} />}
+        {mobileSrc && <source media="(max-width: 767px)" srcSet={mobileSrc} />}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={asset.desktopUrl}
-          alt={asset.altText || pageKey}
+          src={desktopSrc}
+          alt={asset?.altText || pageKey}
           className="w-full h-full object-cover object-center"
+          onError={() => setImgFailed(true)}
         />
       </picture>
     </div>

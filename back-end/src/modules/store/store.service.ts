@@ -15,6 +15,7 @@ import { xenditService } from '../../config/xendit';
 import { SupportedLanguage, t } from '@/i18n';
 import { axiosClient, setRuntimeHsisAuth, getRuntimeHsisAuth } from '@/config/axios';
 import { captureHsisTokenInteractive } from './hsis/hsisBrowserAuth';
+import { ensureBiteshipOrderColumns } from '../shipping/biteship.service';
 
 const execAsync = promisify(exec);
 
@@ -64,6 +65,7 @@ export const storeService = {
   // 2. PESANAN (ORDERS & STORE APPROVAL)
   // ==========================================
   async getOrders() {
+    await ensureBiteshipOrderColumns();
     const res = await pool.query(`
       SELECT 
         o.id,
@@ -83,6 +85,11 @@ export const storeService = {
         o."shippingAddressText",
         o."shippingCourier",
         o."trackingNumber",
+        o.biteship_order_id AS "biteshipOrderId",
+        o.biteship_status AS "biteshipStatus",
+        o.biteship_tracking_url AS "biteshipTrackingUrl",
+        o.biteship_price AS "biteshipPrice",
+        o.biteship_history AS "biteshipHistory",
         o.notes,
         o."rejectionReason",
         o."cancellationReason",
@@ -155,6 +162,11 @@ export const storeService = {
         totalPoints: Number(row.totalTpPoints || 0),
         courier: row.shippingCourier,
         trackingNumber: row.trackingNumber,
+        biteshipOrderId: row.biteshipOrderId || null,
+        biteshipStatus: row.biteshipStatus || null,
+        biteshipTrackingUrl: row.biteshipTrackingUrl || null,
+        biteshipPrice: row.biteshipPrice != null ? Number(row.biteshipPrice) : null,
+        biteshipHistory: Array.isArray(row.biteshipHistory) ? row.biteshipHistory : [],
         notes: cleanNotes,
         rejectionReason: row.rejectionReason,
         cancellationReason: row.cancellationReason || null,
@@ -1464,6 +1476,11 @@ export const storeService = {
     // Pastikan kolom destination_area ada (idempotent migration)
     try {
       await pool.query('ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS destination_area VARCHAR(100)');
+      await pool.query("ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS delivery_category VARCHAR(40) NOT NULL DEFAULT 'SHIPPING_AGGREGATOR'");
+      await pool.query('ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS origin_pool_name VARCHAR(120)');
+      await pool.query('ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS origin_pool_address TEXT');
+      await pool.query("ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS pool_stops JSONB NOT NULL DEFAULT '[]'::jsonb");
+      await pool.query("ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS travel_fee_mode VARCHAR(40) NOT NULL DEFAULT 'PREPAID'");
     } catch (e) {
       // Abaikan jika sudah ada atau izin terbatas
     }
@@ -1473,12 +1490,13 @@ export const storeService = {
       const countRes = await pool.query('SELECT COUNT(*) FROM store.delivery_methods');
       if (parseInt(countRes.rows[0].count, 10) === 0) {
         await pool.query(`
-          INSERT INTO store.delivery_methods (id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area)
+          INSERT INTO store.delivery_methods (id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, delivery_category, origin_pool_name, origin_pool_address, pool_stops, travel_fee_mode)
           VALUES
-            ('DM-PICKUP', 'Ambil di Toko (Pickup)', 'STORE_PICKUP', 'STORE_PICKUP', 'CASHIER_HANDOVER', 'Pesanan diambil langsung di outlet toko dan diverifikasi oleh kasir.', true, 'Instan', 0, 'Outlet Toko'),
-            ('DM-PASAMAN', 'Travel Bintang Terang (Pasaman)', 'TRV_PASAMAN', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Pengiriman travel rute Pasaman via Bintang Terang.', true, '1-2 Hari', 30000, 'Pasaman'),
-            ('DM-LUBUKBASUNG', 'Travel BSW (Lubuk Basung)', 'TRV_LUBUK_BASUNG', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Pengiriman travel rute Lubuk Basung via BSW.', true, '1-2 Hari', 30000, 'Lubuk Basung'),
-            ('DM-GENERAL', 'Pengiriman Ekspedisi General', 'EXP_GENERAL', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Pengiriman reguler ke seluruh wilayah tujuan umum.', true, '2-4 Hari', 20000, 'General')
+            ('DM-PICKUP', 'Ambil di Toko (Pickup)', 'STORE_PICKUP', 'STORE_PICKUP', 'CASHIER_HANDOVER', 'Pesanan diambil langsung di outlet toko dan diverifikasi oleh kasir.', true, 'Instan', 0, 'Outlet Toko', 'STORE_PICKUP', NULL, NULL, '[]'::jsonb, 'PREPAID'),
+            ('DM-PASAMAN', 'Travel Bintang Terang / Binter (Pasaman)', 'TRV_PASAMAN', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Tim BC mengantarkan paket ke Pool Binter Bukittinggi untuk diteruskan ke Pasaman.', true, 'Hari Ini / Besok', 30000, 'Pasaman', 'TRAVEL_POOL_DROPOFF', 'Pool Travel Binter (Bintang Terang) Bukittinggi', 'Jl. Raya Aur Kuning / Terminal Aur Kuning, Bukittinggi', '["Pool Simpang Empat Pasaman Barat", "Pool Lubuk Sikaping Pasaman", "Pool Kinali / Titik Perhentian Rute"]'::jsonb, 'PREPAID'),
+            ('DM-LUBUKBASUNG', 'Travel BSW (Lubuk Basung)', 'TRV_LUBUK_BASUNG', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Tim BC mengantarkan paket ke Pool BSW Bukittinggi untuk rute Lubuk Basung.', true, 'Hari Ini / Besok', 30000, 'Lubuk Basung', 'TRAVEL_POOL_DROPOFF', 'Pool Travel BSW Bukittinggi', 'Terminal Aur Kuning / Loket BSW, Bukittinggi', '["Pool BSW Pasar Lubuk Basung", "Pool Simpang Gudang", "Titik Perhentian Rute Maninjau - Lubuk Basung"]'::jsonb, 'PREPAID'),
+            ('DM-PAYAKUMBUH', 'Minibus Sinarmas (Payakumbuh)', 'TRV_SINARMAS_PYK', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Tim BC mengantarkan paket ke Pool/Loket Minibus Sinarmas untuk rute Payakumbuh.', true, 'Hari Ini (2-4 Jam)', 20000, 'Payakumbuh', 'TRAVEL_POOL_DROPOFF', 'Pool Minibus Sinarmas Bukittinggi', 'Terminal Aur Kuning / Loket Sinarmas Bukittinggi', '["Pool Minibus Sinarmas Payakumbuh", "Pasar Ibuh Payakumbuh", "Titik Perhentian Baso - Tanjung Pati"]'::jsonb, 'PREPAID'),
+            ('DM-GENERAL', 'Ekspedisi Reguler (Shipping Aggregator)', 'EXP_GENERAL', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Pengiriman langsung ke alamat tujuan via Shipping Aggregator (JNE, J&T, SiCepat, POS).', true, '2-4 Hari', 20000, 'General', 'SHIPPING_AGGREGATOR', NULL, NULL, '[]'::jsonb, 'PREPAID')
         `);
       }
     } catch (e) {
@@ -1486,7 +1504,11 @@ export const storeService = {
     }
 
     const res = await pool.query(
-      'SELECT id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, pricing_mode, zone_rates, provider_code, created_at, updated_at FROM store.delivery_methods ORDER BY created_at ASC'
+      `SELECT id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, pricing_mode, zone_rates, provider_code,
+              COALESCE(delivery_category, CASE WHEN type = 'STORE_PICKUP' THEN 'STORE_PICKUP' WHEN code LIKE 'TRV_%' THEN 'TRAVEL_POOL_DROPOFF' ELSE 'SHIPPING_AGGREGATOR' END) AS delivery_category,
+              origin_pool_name, origin_pool_address, COALESCE(pool_stops, '[]'::jsonb) AS pool_stops, COALESCE(travel_fee_mode, 'PREPAID') AS travel_fee_mode,
+              created_at, updated_at
+       FROM store.delivery_methods ORDER BY created_at ASC`
     );
     return res.rows.map((r) => ({
       id: r.id,
@@ -1502,6 +1524,11 @@ export const storeService = {
       pricingMode: r.pricing_mode || 'FLAT',
       zoneRates: Array.isArray(r.zone_rates) ? r.zone_rates : [],
       providerCode: r.provider_code || '',
+      deliveryCategory: r.delivery_category || 'SHIPPING_AGGREGATOR',
+      originPoolName: r.origin_pool_name || '',
+      originPoolAddress: r.origin_pool_address || '',
+      poolStops: Array.isArray(r.pool_stops) ? r.pool_stops : [],
+      travelFeeMode: r.travel_fee_mode || 'PREPAID',
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     }));
@@ -1509,7 +1536,11 @@ export const storeService = {
 
   async getDeliveryMethodById(id: string) {
     const res = await pool.query(
-      'SELECT id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, pricing_mode, zone_rates, provider_code, created_at, updated_at FROM store.delivery_methods WHERE id = $1',
+      `SELECT id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, pricing_mode, zone_rates, provider_code,
+              COALESCE(delivery_category, CASE WHEN type = 'STORE_PICKUP' THEN 'STORE_PICKUP' WHEN code LIKE 'TRV_%' THEN 'TRAVEL_POOL_DROPOFF' ELSE 'SHIPPING_AGGREGATOR' END) AS delivery_category,
+              origin_pool_name, origin_pool_address, COALESCE(pool_stops, '[]'::jsonb) AS pool_stops, COALESCE(travel_fee_mode, 'PREPAID') AS travel_fee_mode,
+              created_at, updated_at
+       FROM store.delivery_methods WHERE id = $1`,
       [id]
     );
     if (res.rows.length === 0) throw new AppError('Metode pengiriman tidak ditemukan', 404);
@@ -1528,6 +1559,11 @@ export const storeService = {
       pricingMode: r.pricing_mode || 'FLAT',
       zoneRates: Array.isArray(r.zone_rates) ? r.zone_rates : [],
       providerCode: r.provider_code || '',
+      deliveryCategory: r.delivery_category || 'SHIPPING_AGGREGATOR',
+      originPoolName: r.origin_pool_name || '',
+      originPoolAddress: r.origin_pool_address || '',
+      poolStops: Array.isArray(r.pool_stops) ? r.pool_stops : [],
+      travelFeeMode: r.travel_fee_mode || 'PREPAID',
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     };
@@ -1536,10 +1572,14 @@ export const storeService = {
   async createDeliveryMethod(payload: any) {
     const id = `DM-${Date.now().toString().slice(-6)}`;
     const zoneRatesJson = JSON.stringify(Array.isArray(payload.zoneRates) ? payload.zoneRates : []);
+    const poolStopsJson = JSON.stringify(Array.isArray(payload.poolStops) ? payload.poolStops : []);
+    const deliveryCategory =
+      payload.deliveryCategory ||
+      (payload.type === 'STORE_PICKUP' ? 'STORE_PICKUP' : 'SHIPPING_AGGREGATOR');
     const res = await pool.query(
       `INSERT INTO store.delivery_methods
-       (id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, pricing_mode, zone_rates, provider_code)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)
+       (id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, pricing_mode, zone_rates, provider_code, delivery_category, origin_pool_name, origin_pool_address, pool_stops, travel_fee_mode)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17::jsonb, $18)
        RETURNING *`,
       [
         id,
@@ -1555,6 +1595,11 @@ export const storeService = {
         payload.pricingMode || 'FLAT',
         zoneRatesJson,
         payload.providerCode || null,
+        deliveryCategory,
+        payload.originPoolName || null,
+        payload.originPoolAddress || null,
+        poolStopsJson,
+        payload.travelFeeMode || 'PREPAID',
       ]
     );
     return res.rows[0];
@@ -1564,6 +1609,10 @@ export const storeService = {
     const zoneRatesJson =
       payload.zoneRates !== undefined
         ? JSON.stringify(Array.isArray(payload.zoneRates) ? payload.zoneRates : [])
+        : null;
+    const poolStopsJson =
+      payload.poolStops !== undefined
+        ? JSON.stringify(Array.isArray(payload.poolStops) ? payload.poolStops : [])
         : null;
     const res = await pool.query(
       `UPDATE store.delivery_methods
@@ -1579,8 +1628,13 @@ export const storeService = {
            pricing_mode = COALESCE($10, pricing_mode),
            zone_rates = COALESCE($11::jsonb, zone_rates),
            provider_code = COALESCE($12, provider_code),
+           delivery_category = COALESCE($13, delivery_category),
+           origin_pool_name = COALESCE($14, origin_pool_name),
+           origin_pool_address = COALESCE($15, origin_pool_address),
+           pool_stops = COALESCE($16::jsonb, pool_stops),
+           travel_fee_mode = COALESCE($17, travel_fee_mode),
            updated_at = NOW()
-       WHERE id = $13
+       WHERE id = $18
        RETURNING *`,
       [
         payload.name,
@@ -1595,6 +1649,11 @@ export const storeService = {
         payload.pricingMode || null,
         zoneRatesJson,
         payload.providerCode || null,
+        payload.deliveryCategory || null,
+        payload.originPoolName ?? null,
+        payload.originPoolAddress ?? null,
+        poolStopsJson,
+        payload.travelFeeMode || null,
         id,
       ]
     );

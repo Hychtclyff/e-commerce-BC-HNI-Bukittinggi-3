@@ -1,0 +1,430 @@
+import { pool } from "@/prisma/db";
+import { env } from "@/config/env";
+import { AppError } from "@/utils/AppError";
+
+let adminTablesEnsured = false;
+const configCache = new Map<string, { value: string; expiresAt: number }>();
+
+const DEFAULT_SYSTEM_CONFIGS: Array<{
+  key: string;
+  category: string;
+  label: string;
+  value: string;
+  isSecret: boolean;
+  description: string;
+}> = [
+  {
+    key: "BITESHIP_API_KEY",
+    category: "SHIPPING",
+    label: "Biteship API Key",
+    value: env.BITESHIP_API_KEY || "",
+    isSecret: true,
+    description: "API key Biteship untuk cek ongkir, buat resi, dan tracking kurir.",
+  },
+  {
+    key: "STORE_ORIGIN_POSTAL_CODE",
+    category: "SHIPPING",
+    label: "Kode Pos Asal Toko (Origin)",
+    value: env.STORE_ORIGIN_POSTAL_CODE || "26111",
+    isSecret: false,
+    description: "Kode pos gudang BC HNI 3 Bukittinggi untuk kalkulasi tarif Biteship.",
+  },
+  {
+    key: "XENDIT_SECRET_KEY",
+    category: "PAYMENT",
+    label: "Xendit Secret Key",
+    value: env.XENDIT_SECRET_KEY || "",
+    isSecret: true,
+    description: "Kunci rahasia API Xendit untuk pembuatan VA, QRIS, dan Invoice.",
+  },
+  {
+    key: "XENDIT_WEBHOOK_TOKEN",
+    category: "PAYMENT",
+    label: "Xendit Webhook Callback Token",
+    value: env.XENDIT_WEBHOOK_TOKEN || "",
+    isSecret: true,
+    description: "Token verifikasi webhook callback Xendit.",
+  },
+  {
+    key: "URL_HSIS_API",
+    category: "HSIS",
+    label: "HSIS API Base URL",
+    value: env.URL_HSIS_API || "https://hsis.hni.net/api/v1/",
+    isSecret: false,
+    description: "Endpoint utama integrasi HSIS HNI.",
+  },
+  {
+    key: "SMTP_HOST",
+    category: "NOTIFICATION",
+    label: "SMTP Host",
+    value: env.SMTP_HOST || "smtp.gmail.com",
+    isSecret: false,
+    description: "Host server email SMTP untuk notifikasi dan verifikasi.",
+  },
+  {
+    key: "SMTP_PORT",
+    category: "NOTIFICATION",
+    label: "SMTP Port",
+    value: String(env.SMTP_PORT || 587),
+    isSecret: false,
+    description: "Port koneksi server SMTP.",
+  },
+  {
+    key: "SMTP_USER",
+    category: "NOTIFICATION",
+    label: "SMTP Username",
+    value: env.SMTP_USER || "",
+    isSecret: false,
+    description: "Email pengirim SMTP.",
+  },
+];
+
+const DEFAULT_SYSTEM_ASSETS: Array<{
+  assetKey: string;
+  category: "BRAND" | "COURIER" | "BANK" | "LANDING";
+  label: string;
+  imageUrl: string;
+  altText: string;
+}> = [
+  {
+    assetKey: "TIJARAH_LOGO",
+    category: "BRAND",
+    label: "Logo Utama Tijarah",
+    imageUrl: "/og-default.png",
+    altText: "Logo Tijarah BC HNI 3",
+  },
+  {
+    assetKey: "COURIER_JNE",
+    category: "COURIER",
+    label: "Logo Kurir JNE",
+    imageUrl: "",
+    altText: "JNE Express",
+  },
+  {
+    assetKey: "COURIER_JNT",
+    category: "COURIER",
+    label: "Logo Kurir J&T Express",
+    imageUrl: "",
+    altText: "J&T Express",
+  },
+  {
+    assetKey: "COURIER_SICEPAT",
+    category: "COURIER",
+    label: "Logo Kurir SiCepat",
+    imageUrl: "",
+    altText: "SiCepat Ekspres",
+  },
+  {
+    assetKey: "COURIER_POS",
+    category: "COURIER",
+    label: "Logo Kurir POS Indonesia",
+    imageUrl: "",
+    altText: "POS Indonesia",
+  },
+  {
+    assetKey: "BANK_BCA",
+    category: "BANK",
+    label: "Logo Bank BCA",
+    imageUrl: "",
+    altText: "BCA",
+  },
+  {
+    assetKey: "BANK_BSI",
+    category: "BANK",
+    label: "Logo Bank BSI",
+    imageUrl: "",
+    altText: "Bank Syariah Indonesia",
+  },
+  {
+    assetKey: "BANK_BRI",
+    category: "BANK",
+    label: "Logo Bank BRI",
+    imageUrl: "",
+    altText: "BRI",
+  },
+  {
+    assetKey: "BANK_MANDIRI",
+    category: "BANK",
+    label: "Logo Bank Mandiri",
+    imageUrl: "",
+    altText: "Bank Mandiri",
+  },
+  {
+    assetKey: "BANK_QRIS",
+    category: "BANK",
+    label: "Logo QRIS",
+    imageUrl: "",
+    altText: "QRIS",
+  },
+];
+
+export async function ensureAdminTables() {
+  if (adminTablesEnsured) return;
+
+  await pool.query(`CREATE SCHEMA IF NOT EXISTS store`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS store.system_configs (
+      key VARCHAR(120) PRIMARY KEY,
+      category VARCHAR(60) NOT NULL DEFAULT 'GENERAL',
+      label VARCHAR(150) NOT NULL,
+      value TEXT NOT NULL DEFAULT '',
+      is_secret BOOLEAN NOT NULL DEFAULT false,
+      description TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS store.system_assets (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      asset_key VARCHAR(120) UNIQUE NOT NULL,
+      category VARCHAR(40) NOT NULL DEFAULT 'BRAND',
+      label VARCHAR(150) NOT NULL,
+      image_url TEXT NOT NULL DEFAULT '',
+      alt_text VARCHAR(200),
+      is_active BOOLEAN NOT NULL DEFAULT true,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    ALTER TABLE core_auth.users
+      ADD COLUMN IF NOT EXISTS position VARCHAR(100)
+  `).catch(() => {});
+
+  for (const cfg of DEFAULT_SYSTEM_CONFIGS) {
+    await pool.query(
+      `INSERT INTO store.system_configs (key, category, label, value, is_secret, description)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (key) DO NOTHING`,
+      [cfg.key, cfg.category, cfg.label, cfg.value, cfg.isSecret, cfg.description]
+    );
+  }
+
+  for (const asset of DEFAULT_SYSTEM_ASSETS) {
+    await pool.query(
+      `INSERT INTO store.system_assets (asset_key, category, label, image_url, alt_text)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (asset_key) DO NOTHING`,
+      [asset.assetKey, asset.category, asset.label, asset.imageUrl, asset.altText]
+    );
+  }
+
+  adminTablesEnsured = true;
+}
+
+function maskSecret(val: string): string {
+  if (!val) return "";
+  if (val.length <= 8) return "••••••••";
+  return `${val.slice(0, 4)}••••${val.slice(-4)}`;
+}
+
+export const adminService = {
+  async getConfigValue(key: string, fallback = ""): Promise<string> {
+    const cached = configCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value || fallback;
+    }
+    try {
+      await ensureAdminTables();
+      const res = await pool.query(
+        `SELECT value FROM store.system_configs WHERE key = $1 LIMIT 1`,
+        [key]
+      );
+      const val = String(res.rows[0]?.value || "").trim();
+      configCache.set(key, { value: val, expiresAt: Date.now() + 30_000 });
+      return val || fallback;
+    } catch {
+      return fallback;
+    }
+  },
+
+  async listConfigs() {
+    await ensureAdminTables();
+    const res = await pool.query(
+      `SELECT key, category, label, value, is_secret AS "isSecret", description, updated_at AS "updatedAt"
+       FROM store.system_configs
+       ORDER BY category ASC, key ASC`
+    );
+    return res.rows.map((r) => ({
+      key: r.key,
+      category: r.category,
+      label: r.label,
+      value: r.isSecret ? maskSecret(String(r.value || "")) : String(r.value || ""),
+      hasValue: Boolean(String(r.value || "").trim()),
+      isSecret: Boolean(r.isSecret),
+      description: r.description || "",
+      updatedAt: r.updatedAt,
+    }));
+  },
+
+  async upsertConfigs(items: Array<{ key: string; value: string; category?: string; label?: string; isSecret?: boolean; description?: string }>) {
+    await ensureAdminTables();
+    for (const item of items) {
+      const key = String(item.key || "").trim();
+      if (!key) continue;
+      // Do not overwrite secret with masked placeholder
+      if (item.value && item.value.includes("••••")) {
+        continue;
+      }
+      await pool.query(
+        `INSERT INTO store.system_configs (key, category, label, value, is_secret, description, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, NOW())
+         ON CONFLICT (key) DO UPDATE SET
+           value = EXCLUDED.value,
+           updated_at = NOW()`,
+        [
+          key,
+          item.category || "GENERAL",
+          item.label || key,
+          String(item.value ?? ""),
+          Boolean(item.isSecret),
+          item.description || null,
+        ]
+      );
+      configCache.delete(key);
+    }
+    return this.listConfigs();
+  },
+
+  async getPublicAssets() {
+    await ensureAdminTables();
+    const res = await pool.query(
+      `SELECT id, asset_key AS "assetKey", category, label, image_url AS "imageUrl", alt_text AS "altText", is_active AS "isActive", updated_at AS "updatedAt"
+       FROM store.system_assets
+       WHERE is_active = true
+       ORDER BY category ASC, asset_key ASC`
+    );
+    return res.rows;
+  },
+
+  async listAssets() {
+    await ensureAdminTables();
+    const res = await pool.query(
+      `SELECT id, asset_key AS "assetKey", category, label, image_url AS "imageUrl", alt_text AS "altText", is_active AS "isActive", updated_at AS "updatedAt"
+       FROM store.system_assets
+       ORDER BY category ASC, asset_key ASC`
+    );
+    return res.rows;
+  },
+
+  async upsertAsset(payload: {
+    assetKey: string;
+    category: string;
+    label: string;
+    imageUrl: string;
+    altText?: string;
+    isActive?: boolean;
+  }) {
+    await ensureAdminTables();
+    const assetKey = String(payload.assetKey || "").trim().toUpperCase().replace(/\s+/g, "_");
+    if (!assetKey) {
+      throw new AppError("Asset key wajib diisi.", 400);
+    }
+    const res = await pool.query(
+      `INSERT INTO store.system_assets (asset_key, category, label, image_url, alt_text, is_active, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+       ON CONFLICT (asset_key) DO UPDATE SET
+         category = EXCLUDED.category,
+         label = EXCLUDED.label,
+         image_url = EXCLUDED.image_url,
+         alt_text = EXCLUDED.alt_text,
+         is_active = EXCLUDED.is_active,
+         updated_at = NOW()
+       RETURNING id, asset_key AS "assetKey", category, label, image_url AS "imageUrl", alt_text AS "altText", is_active AS "isActive", updated_at AS "updatedAt"`,
+      [
+        assetKey,
+        payload.category || "BRAND",
+        payload.label || assetKey,
+        payload.imageUrl || "",
+        payload.altText || payload.label || assetKey,
+        payload.isActive ?? true,
+      ]
+    );
+    return res.rows[0];
+  },
+
+  async deleteAsset(id: string) {
+    await ensureAdminTables();
+    await pool.query(`DELETE FROM store.system_assets WHERE id = $1`, [id]);
+    return { deleted: true };
+  },
+
+  async getServerHealth() {
+    await ensureAdminTables();
+    const dbStart = Date.now();
+    let dbOk = false;
+    let dbLatencyMs = 0;
+    try {
+      await pool.query("SELECT 1");
+      dbOk = true;
+      dbLatencyMs = Date.now() - dbStart;
+    } catch {
+      dbOk = false;
+    }
+
+    const biteshipKey = await this.getConfigValue("BITESHIP_API_KEY", env.BITESHIP_API_KEY || "");
+    const xenditKey = await this.getConfigValue("XENDIT_SECRET_KEY", env.XENDIT_SECRET_KEY || "");
+    const hsisUrl = await this.getConfigValue("URL_HSIS_API", env.URL_HSIS_API || "");
+
+    const mem = process.memoryUsage();
+    return {
+      status: dbOk ? "HEALTHY" : "DEGRADED",
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.floor(process.uptime()),
+      nodeEnv: env.NODE_ENV,
+      database: {
+        connected: dbOk,
+        latencyMs: dbLatencyMs,
+      },
+      memory: {
+        rssMb: Math.round(mem.rss / 1024 / 1024),
+        heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
+        heapTotalMb: Math.round(mem.heapTotal / 1024 / 1024),
+      },
+      integrations: {
+        biteshipConfigured: Boolean(biteshipKey),
+        xenditConfigured: Boolean(xenditKey),
+        hsisConfigured: Boolean(hsisUrl),
+        originPostalCode: await this.getConfigValue("STORE_ORIGIN_POSTAL_CODE", env.STORE_ORIGIN_POSTAL_CODE || "26111"),
+      },
+    };
+  },
+
+  async listUsers() {
+    await ensureAdminTables();
+    const res = await pool.query(
+      `SELECT u.id, u."fullName", u.email, u."phoneNumber", u."userType",
+              u.position, u."isActive", u."createdAt"
+       FROM core_auth.users u
+       ORDER BY u."createdAt" DESC
+       LIMIT 200`
+    );
+    return res.rows;
+  },
+
+  async updateUserAccess(
+    userId: string,
+    payload: { userType?: string; position?: string; isActive?: boolean }
+  ) {
+    await ensureAdminTables();
+    const existing = await pool.query(
+      `SELECT id, "userType", position, "isActive" FROM core_auth.users WHERE id = $1 LIMIT 1`,
+      [userId]
+    );
+    if (existing.rows.length === 0) {
+      throw new AppError("Pengguna tidak ditemukan.", 404);
+    }
+    const cur = existing.rows[0];
+    const nextType = payload.userType !== undefined ? payload.userType : cur.userType;
+    const nextPos = payload.position !== undefined ? payload.position : cur.position;
+    const nextActive = payload.isActive !== undefined ? payload.isActive : cur.isActive;
+
+    const updated = await pool.query(
+      `UPDATE core_auth.users
+       SET "userType" = $2, position = $3, "isActive" = $4, "updatedAt" = NOW()
+       WHERE id = $1
+       RETURNING id, "fullName", email, "phoneNumber", "userType", position, "isActive", "createdAt"`,
+      [userId, nextType, nextPos, nextActive]
+    );
+    return updated.rows[0];
+  },
+};

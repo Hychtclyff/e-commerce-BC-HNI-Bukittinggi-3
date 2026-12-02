@@ -96,7 +96,18 @@ export function useStoreErp() {
     let sse: EventSource | null = null;
     try {
       sse = new EventSource(`${apiBase}/payments/stream`);
-      sse.addEventListener("order-updated", () => {
+      sse.addEventListener("order-updated", (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data);
+          if (payload?.biteshipStatus && payload?.orderNumber) {
+            showToast.info(
+              "Update Kurir Biteship",
+              `Pesanan #${payload.orderNumber}: ${String(payload.biteshipStatus).toUpperCase()}`
+            );
+          }
+        } catch {
+          // Ignore non-JSON SSE payload
+        }
         queryClient.invalidateQueries({ queryKey: [...KEYS.orders] });
         queryClient.invalidateQueries({ queryKey: [...KEYS.credit] });
       });

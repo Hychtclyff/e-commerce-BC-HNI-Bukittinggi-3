@@ -119,6 +119,16 @@ export interface StoreOrder {
   shippingAddress?: string;
   trackingNumber?: string | null;
   courierName?: string | null;
+  biteshipOrderId?: string | null;
+  biteshipStatus?: string | null;
+  biteshipTrackingUrl?: string | null;
+  biteshipPrice?: number | null;
+  biteshipHistory?: Array<{
+    status: string;
+    note?: string;
+    updatedAt?: string;
+    waybillId?: string;
+  }>;
   notes?: string | null;
   rejectionReason?: string | null;
   cancellationReason?: string | null;
@@ -462,6 +472,11 @@ export interface StoreDeliveryMethod {
   pricingMode?: "FLAT" | "ZONE_TABLE" | "PROVIDER_API";
   zoneRates?: Array<{ city: string; district?: string; cost: number; estimatedTime?: string }>;
   providerCode?: string;
+  deliveryCategory?: "STORE_PICKUP" | "TRAVEL_POOL_DROPOFF" | "SHIPPING_AGGREGATOR";
+  originPoolName?: string;
+  originPoolAddress?: string;
+  poolStops?: string[];
+  travelFeeMode?: "PREPAID" | "PAY_AT_POOL";
   createdAt: string;
   updatedAt: string;
 }

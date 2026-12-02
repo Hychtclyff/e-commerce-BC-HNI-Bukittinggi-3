@@ -5,7 +5,7 @@ import { Settings, Save, ShieldCheck, Image as ImageIcon, Trash2, Plus } from "l
 import { storeApi } from "../../../api/store.api";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
-import { TijarahSelect } from "@/components/atom/tijarahSelect";
+import { TijarahAsyncSelect } from "@/components/atom/TijarahAsyncSelect";
 import { MediaUploader } from "@/modules/media/components/MediaUploader";
 import { showToast } from "@/utils/toast";
 
@@ -423,20 +423,22 @@ export function StoreSettingsPanel() {
         <form onSubmit={handleSaveLandingAsset} className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-canvas border border-border-subtle">
           <div>
             <label className="text-xs font-semibold text-text-primary block mb-1">Halaman Target</label>
-            <TijarahSelect
+            <TijarahAsyncSelect
               aria-label="Halaman Target"
-              selectedKey={assetPageKey}
-              onSelectionChange={(key) => setAssetPageKey(String(key || "home_hero"))}
+              value={assetPageKey}
+              onChange={(key) => setAssetPageKey(key || "home_hero")}
               placeholder="Pilih halaman target..."
-            >
-              <TijarahSelect.Item key="home_hero" id="home_hero">Hero Beranda (home_hero)</TijarahSelect.Item>
-              <TijarahSelect.Item key="landing_faq" id="landing_faq">Gambar FAQ Beranda (landing_faq)</TijarahSelect.Item>
-              <TijarahSelect.Item key="about_hero" id="about_hero">Hero Tentang Kami (about_hero)</TijarahSelect.Item>
-              <TijarahSelect.Item key="about_outlet" id="about_outlet">Foto Outlet Tentang Kami (about_outlet)</TijarahSelect.Item>
-              <TijarahSelect.Item key="products_hero" id="products_hero">Banner Halaman Produk (products_hero)</TijarahSelect.Item>
-              <TijarahSelect.Item key="news_hero" id="news_hero">Hero Berita &amp; Edukasi (news_hero)</TijarahSelect.Item>
-              <TijarahSelect.Item key="contact_hero" id="contact_hero">Hero Halaman Kontak (contact_hero)</TijarahSelect.Item>
-            </TijarahSelect>
+              searchPlaceholder="Cari halaman target (mis. hero, faq, about)..."
+              options={[
+                { id: "home_hero", label: "Hero Beranda (home_hero)", keywords: "beranda home hero banner utama" },
+                { id: "landing_faq", label: "Gambar FAQ Beranda (landing_faq)", keywords: "faq beranda tanya jawab" },
+                { id: "about_hero", label: "Hero Tentang Kami (about_hero)", keywords: "tentang about hero" },
+                { id: "about_outlet", label: "Foto Outlet Tentang Kami (about_outlet)", keywords: "outlet foto gerai" },
+                { id: "products_hero", label: "Banner Halaman Produk (products_hero)", keywords: "produk katalog banner" },
+                { id: "news_hero", label: "Hero Berita & Edukasi (news_hero)", keywords: "berita artikel edukasi" },
+                { id: "contact_hero", label: "Hero Halaman Kontak (contact_hero)", keywords: "kontak hubungi kami" },
+              ]}
+            />
           </div>
           <div>
             <label className="text-xs font-semibold text-text-primary">Judul / Label Asset</label>

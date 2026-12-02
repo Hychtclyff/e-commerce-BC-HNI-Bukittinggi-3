@@ -11,6 +11,8 @@ import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahModal } from "@/components/atom/tijarahModal";
 import { TijarahTextArea } from "@/components/atom/tijarahTextArea";
 import { OrderReceiptModal } from "../../molecules/OrderReceiptModal";
+import { CourierLogo } from "@/components/atom/CourierLogo";
+import { formatBiteshipStatus } from "@/components/molecules/BiteshipTrackingCard";
 import { ReturnsProfilePanel } from "./ReturnsProfilePanel";
 import { useProfileTranslation } from "../../../hooks/useProfileTranslation";
 import { useOrders } from "../../../hooks/useOrders";
@@ -275,10 +277,15 @@ export function OrdersPanel({
                 ? ord.items
                 : ord.previewItems || [];
             const canCancel = ord.status === "PENDING_PAYMENT";
-            const canConfirmDelivered =
-              ord.status === "SHIPPED" ||
-              ord.status === "DELIVERED" ||
-              ord.status === "READY_FOR_PICKUP";
+            const isBiteshipOrd =
+              Boolean(ord.biteshipOrderId) ||
+              String(ord.shippingCourier || "").startsWith("BITESHIP_");
+            const canConfirmDelivered = isBiteshipOrd
+              ? String(ord.biteshipStatus || "").toLowerCase() === "delivered" ||
+                ord.status === "DELIVERED"
+              : ord.status === "SHIPPED" ||
+                ord.status === "DELIVERED" ||
+                ord.status === "READY_FOR_PICKUP";
 
             return (
               <TijarahCard
@@ -458,11 +465,27 @@ export function OrdersPanel({
                       <Truck className="w-3.5 h-3.5 text-accent-gold" /> Kurir /
                       Resi
                     </span>
-                    <span className="font-semibold text-text-primary font-mono mt-0.5 block truncate">
-                      {ord.trackingNumber ||
-                        ord.shippingCourier ||
-                        "Armada BC3"}
-                    </span>
+                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                      <CourierLogo
+                        courierCode={ord.shippingCourier || undefined}
+                        name={ord.shippingCourier || undefined}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <span className="font-semibold text-text-primary font-mono block truncate text-[11px]">
+                          {ord.trackingNumber || ord.shippingCourier || "Armada BC3"}
+                        </span>
+                        {ord.biteshipStatus && (
+                          <span
+                            className={`inline-block text-[9px] font-bold px-1.5 py-0.5 rounded-full border mt-0.5 ${
+                              formatBiteshipStatus(ord.biteshipStatus).tone
+                            }`}
+                          >
+                            {formatBiteshipStatus(ord.biteshipStatus).label}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
 

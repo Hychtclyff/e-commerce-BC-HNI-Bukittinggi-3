@@ -1,17 +1,24 @@
 "use client";
 
 import React from "react";
-import { Truck, Clock, ShieldCheck } from "lucide-react";
+import { Clock } from "lucide-react";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
+import { CourierLogo } from "@/components/atom/CourierLogo";
 import { formatCurrency } from "@/utils/formatters";
 
 export interface CourierOption {
   id: string;
+  courierCode?: string;
   name: string;
   cost: number;
   etd: string;
   desc: string;
   badge?: string;
+  deliveryCategory?: "STORE_PICKUP" | "TRAVEL_POOL_DROPOFF" | "SHIPPING_AGGREGATOR";
+  originPoolName?: string;
+  originPoolAddress?: string;
+  poolStops?: string[];
+  travelFeeMode?: "PREPAID" | "PAY_AT_POOL";
 }
 
 interface CourierOptionCardProps {
@@ -35,15 +42,11 @@ export const CourierOptionCard: React.FC<CourierOptionCardProps> = ({
       }`}
     >
       <div className="flex items-center gap-3">
-        <div
-          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-            isSelected
-              ? "bg-primary-sage text-white shadow-xs"
-              : "bg-canvas text-primary-sage border border-border-subtle"
-          }`}
-        >
-          <Truck className="w-4 h-4" />
-        </div>
+        <CourierLogo
+          courierCode={courier.courierCode || courier.id}
+          name={courier.name}
+          size="md"
+        />
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-bold text-xs text-text-primary">

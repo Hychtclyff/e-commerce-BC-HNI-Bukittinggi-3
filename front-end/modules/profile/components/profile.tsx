@@ -171,6 +171,7 @@ export function Profile() {
 
       {/* 2. Key Metrics & Stats */}
       <ProfileStatsCards
+        user={user as any}
         hniProfile={hniProfile}
         creditAccount={creditAccount}
       />

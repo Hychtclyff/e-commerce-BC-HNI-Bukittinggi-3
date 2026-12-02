@@ -1,4 +1,4 @@
-import { spawn } from 'child_process';
+import { spawn, execSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -6,14 +6,14 @@ import { AppError } from '@/utils/AppError';
 
 const BROWSER_CANDIDATES = [
   process.env.BROWSER_EXECUTABLE_PATH || '',
-  'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
-  'C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+  path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
+  path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
   path.join(process.env.LOCALAPPDATA || '', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
-  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google\\Chrome\\Application\\chrome.exe'),
+  path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google\\Chrome\\Application\\chrome.exe'),
   path.join(process.env.LOCALAPPDATA || '', 'Google\\Chrome\\Application\\chrome.exe'),
-  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft\\Edge\\Application\\msedge.exe'),
+  path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Microsoft\\Edge\\Application\\msedge.exe'),
   '/usr/bin/brave-browser',
   '/usr/bin/google-chrome',
   '/usr/bin/chromium-browser',
@@ -29,6 +29,33 @@ function findBrowserExecutable(): string | null {
       return candidate;
     }
   }
+
+  // Fallback on Windows: query PATH via where.exe and App Paths Registry
+  if (process.platform === 'win32') {
+    for (const exe of ['brave.exe', 'chrome.exe', 'msedge.exe']) {
+      try {
+        const out = execSync(`where.exe ${exe}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        const firstLine = out.split(/\r?\n/)[0]?.trim();
+        if (firstLine && fs.existsSync(firstLine)) return firstLine;
+      } catch {
+        // not in PATH
+      }
+      for (const hive of ['HKLM', 'HKCU']) {
+        try {
+          const regOut = execSync(
+            `reg query "${hive}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${exe}" /ve`,
+            { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+          );
+          const match = regOut.match(/REG_SZ\s+(.+)/i);
+          const regPath = match?.[1]?.trim().replace(/^"|"$/g, '');
+          if (regPath && fs.existsSync(regPath)) return regPath;
+        } catch {
+          // not in registry
+        }
+      }
+    }
+  }
+
   return null;
 }
 

@@ -5,12 +5,32 @@ import { productsService } from "../products/products.service";
 import { generateOrderSlug } from "../checkout/checkout.service";
 
 const ACTIVE_PENDING_STATUSES = new Set([
+  "PENDING_PAYMENT",
+  "WAITING_APPROVAL",
+  "PAID",
   "PROCESSING",
   "SHIPPED",
   "DELIVERED",
   "READY_FOR_PICKUP",
   "COMPLETED",
 ]);
+
+let hsisSyncInFlight: Promise<any> | null = null;
+async function withHsisSyncLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (hsisSyncInFlight) {
+    throw new AppError(
+      "Proses sinkronisasi HSIS sedang berjalan. Tunggu beberapa saat hingga selesai.",
+      409
+    );
+  }
+  const run = fn();
+  hsisSyncInFlight = run;
+  try {
+    return await run;
+  } finally {
+    hsisSyncInFlight = null;
+  }
+}
 
 export function parseHsisDate(sd?: string): string {
   if (!sd) return new Date().toISOString();
@@ -141,6 +161,7 @@ export const hsisSyncService = {
   },
 
   async syncHsisSales() {
+    return withHsisSyncLock(async () => {
     let saldoSynced = false;
     let saldoError: string | null = null;
     try {
@@ -267,6 +288,7 @@ export const hsisSyncService = {
 
       for (const line of lines) {
         const sku = String(line.pc || "").trim();
+        const itemQty = Number(line.qty) || 1;
         const product = sku
           ? await db.orm.products.Product.where({ sku }).first()
           : null;
@@ -275,11 +297,21 @@ export const hsisSyncService = {
           productId: product?.id || sku || "HSIS_ITEM",
           sku: sku || undefined,
           productName: String(line.pn || sku || "Produk HSIS"),
-          qty: Number(line.qty) || 1,
+          qty: itemQty,
           unitPrice: Number(line.up) || 0,
           tpPoints: Math.round(Number(line.vp) || 0),
           totalPrice: Number(line.tt) || 0,
         });
+
+        // Sinkronkan stok fisik Tijarah untuk penjualan offline HSIS yang baru diimpor
+        if (product) {
+          const nextStock = Math.max(0, Number(product.stock ?? 0) - itemQty);
+          const nextPhysical = Math.max(0, Number((product as any).physicalStock ?? product.stock ?? 0) - itemQty);
+          await db.orm.products.Product.where({ id: product.id }).update({
+            stock: nextStock,
+            physicalStock: nextPhysical,
+          });
+        }
       }
 
       // Auto-upsert pembeli HSIS ke Agent Network (termasuk yang belum registrasi akun Tijarah)
@@ -305,6 +337,7 @@ export const hsisSyncService = {
 
     return {
       saldoSynced,
+      saldoStale: !saldoSynced,
       saldoError,
       totalRowsFetched: rawRows.length,
       validMlmRows: validRows.length,
@@ -315,6 +348,7 @@ export const hsisSyncService = {
       lineErrors,
       report,
     };
+    });
   },
 
   async upsertAgentNetworkFromHsis(input: {
@@ -387,12 +421,14 @@ export const hsisSyncService = {
   },
 
   async syncHsisSaldoOnly() {
-    const saldoResult = await productsService.syncHsisProduct();
-    const report = await this.runStockSaldoReconciliation();
-    return {
-      ...saldoResult,
-      report,
-    };
+    return withHsisSyncLock(async () => {
+      const saldoResult = await productsService.syncHsisProduct();
+      const report = await this.runStockSaldoReconciliation();
+      return {
+        ...saldoResult,
+        report,
+      };
+    });
   },
 
   async linkOrderToHsisInvoice(orderId: string, invoiceId: string) {

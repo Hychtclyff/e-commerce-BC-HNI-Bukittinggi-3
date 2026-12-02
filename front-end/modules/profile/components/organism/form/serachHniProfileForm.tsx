@@ -26,6 +26,7 @@ import { TijarahSelect } from "@/components/atom/tijarahSelect";
 
 export interface SearchHniProfileSearchProps {
   onSelectMember?: (member: SearchedHniMember | null) => void;
+  onSearchFailed?: (info: { query: string; message: string }) => void;
   selectedMemberId?: string;
   placeholder?: string;
   label?: string;
@@ -140,6 +141,7 @@ function extractMemberList(resData: any): SearchedHniMember[] {
 
 export const SearchHniProfileSearch: React.FC<SearchHniProfileSearchProps> = ({
   onSelectMember,
+  onSearchFailed,
   selectedMemberId,
   placeholder,
   label,
@@ -232,8 +234,10 @@ export const SearchHniProfileSearch: React.FC<SearchHniProfileSearchProps> = ({
             const normalized = normalizeMember(memberItem);
             setResults([normalized]);
           } else {
+            const notFoundMsg = `Member HNI dengan ID '${trimmed}' tidak ditemukan di DB lokal maupun HSIS.`;
             setResults([]);
-            setErrorMsg(`Member HNI dengan ID '${trimmed}' tidak ditemukan di sistem HSIS.`);
+            setErrorMsg(notFoundMsg);
+            onSearchFailed?.({ query: trimmed, message: notFoundMsg });
           }
         } else {
           // Panggil endpoint GET /api/v1/profile/searchHniProfile dengan searchType name, nik, atau phone
@@ -248,7 +252,9 @@ export const SearchHniProfileSearch: React.FC<SearchHniProfileSearchProps> = ({
           const list = extractMemberList(res);
           setResults(list);
           if (list.length === 0) {
-            setErrorMsg(t("noAgentFoundDesc"));
+            const noResMsg = t("noAgentFoundDesc");
+            setErrorMsg(noResMsg);
+            onSearchFailed?.({ query: trimmed, message: noResMsg });
           }
         }
         setIsOpen(true);
@@ -260,6 +266,7 @@ export const SearchHniProfileSearch: React.FC<SearchHniProfileSearchProps> = ({
         setErrorMsg(message);
         setResults([]);
         setIsOpen(true);
+        onSearchFailed?.({ query: trimmed, message });
       } finally {
         setIsLoading(false);
       }

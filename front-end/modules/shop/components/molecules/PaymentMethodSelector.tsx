@@ -14,6 +14,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
+import { BankLogo } from "@/components/atom/BankLogo";
 import { PaymentMethodType } from "../../types/shop.types";
 
 export interface PaymentMethodSelectorProps {
@@ -283,15 +284,10 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-black text-text-primary">
+              <BankLogo code="QRIS" label="QRIS" />
+              <span className="text-xs font-bold text-text-primary">
                 QRIS Dinamis Resmi
               </span>
-              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-red-600 text-white">
-                QRIS
-              </span>
-              <TijarahBadge tijarahVariant="primary" className="text-[9px] px-1.5 py-0">
-                Paling Praktis
-              </TijarahBadge>
             </div>
             <p className="text-[11px] text-text-muted mt-1 leading-relaxed">
               Bisa di-scan dari aplikasi apa saja: GoPay, OVO, DANA, ShopeePay, LinkAja, BCA Mobile, Livin Mandiri, BRImo, BSI Mobile, dll.
@@ -345,15 +341,13 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`text-[9px] font-black px-1.5 py-0.5 rounded shadow-2xs ${va.tagColor}`}>
-                        {va.tag}
-                      </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <BankLogo code={va.id} label={va.tag} />
                       <span className="text-xs font-bold text-text-primary truncate">
                         {va.name}
                       </span>
                     </div>
-                    <p className="text-[10px] text-text-muted mt-0.5 line-clamp-1">
+                    <p className="text-[10px] text-text-muted mt-1 line-clamp-1">
                       {va.desc}
                     </p>
                   </div>
@@ -409,15 +403,13 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`text-[9px] font-black px-1.5 py-0.5 rounded shadow-2xs ${ew.tagColor}`}>
-                        {ew.tag}
-                      </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <BankLogo code={ew.id} label={ew.tag} />
                       <span className="text-xs font-bold text-text-primary">
                         {ew.name}
                       </span>
                     </div>
-                    <p className="text-[10px] text-text-muted mt-0.5 line-clamp-1">
+                    <p className="text-[10px] text-text-muted mt-1 line-clamp-1">
                       {ew.desc}
                     </p>
                   </div>

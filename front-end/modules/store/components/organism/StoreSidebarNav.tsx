@@ -193,11 +193,6 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
       icon: <RotateCcw className="w-4 h-4 shrink-0" />,
     },
     {
-      id: "auditLogs" as StoreTabType,
-      label: useLocale() === "en" ? "Audit Trail" : "Audit Aktivitas",
-      icon: <ShieldAlert className="w-4 h-4 shrink-0" />,
-    },
-    {
       id: "settings" as StoreTabType,
       label: useLocale() === "en" ? "Store Settings" : "Pengaturan Toko",
       icon: <Settings className="w-4 h-4 shrink-0" />,
@@ -405,6 +400,17 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
 
       {/* 5. Sidebar Footer */}
       <div className="p-3 border-t border-border-subtle space-y-2 shrink-0 bg-canvas">
+        <Link
+          href={`/${locale}/admin`}
+          className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-xs font-medium text-text-muted hover:text-text-primary bg-surface/60 hover:bg-surface border border-border-subtle transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2 truncate">
+            <ShieldCheck className="w-3.5 h-3.5 text-primary-sage shrink-0" />
+            <span className="truncate">Admin Panel</span>
+          </div>
+          <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+        </Link>
+
         <Link
           href={`/${locale}/shop`}
           className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-xs font-medium text-text-muted hover:text-text-primary bg-surface/60 hover:bg-surface border border-border-subtle transition-colors cursor-pointer"

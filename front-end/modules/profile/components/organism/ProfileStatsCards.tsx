@@ -8,6 +8,7 @@ import { motion } from "framer-motion";
 import { Star, CreditCard, Package, Ticket } from "lucide-react";
 
 interface ProfileStatsCardsProps {
+  user?: { totalPointsTP?: number } | null;
   hniProfile?: HniProfileData | null;
   creditAccount?: B2BCreditProfileData | null;
   activeOrdersCount?: number;
@@ -15,6 +16,7 @@ interface ProfileStatsCardsProps {
 }
 
 export function ProfileStatsCards({
+  user,
   hniProfile,
   creditAccount,
   activeOrdersCount = 2,
@@ -23,7 +25,7 @@ export function ProfileStatsCards({
   const t = useTranslations();
   const locale = useLocale();
   const numLocale = locale === "en" ? "en-US" : "id-ID";
-  const points = hniProfile?.totalPointsTP || 0;
+  const points = hniProfile?.totalPointsTP ?? user?.totalPointsTP ?? 0;
   const availableCredit = creditAccount?.currentBalance ?? 0;
   const creditLimit = creditAccount?.creditLimit ?? 0;
 

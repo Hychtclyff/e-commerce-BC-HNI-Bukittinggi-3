@@ -22,6 +22,8 @@ export const StepShippingSection: React.FC = () => {
     setCustomAddressText,
     courier,
     setCourier,
+    selectedPoolStop,
+    setSelectedPoolStop,
     notes,
     setNotes,
     nextStep,
@@ -29,18 +31,60 @@ export const StepShippingSection: React.FC = () => {
     subtotal,
     setIsItemsSheetOpen,
     deliveryMethods,
+    biteshipRates,
     isShippingValid,
     isCustomAddressRequired,
     shippingValidationError,
   } = useCheckoutContext();
 
-  const courierOptions = deliveryMethods.map((m) => ({
-    id: m.code,
-    name: m.name,
-    desc: m.description,
-    cost: m.baseCost,
-    etd: m.estimatedTime,
+  const selectedAddr = addresses.find((a) => a.id === selectedAddressId);
+  const destCityLower = String(selectedAddr?.city || "").toLowerCase();
+
+  // Hanya tampilkan metode Travel Langganan BC (ekspedisi general manual dihentikan, diganti Biteship)
+  const staticCourierOptions = deliveryMethods
+    .filter((m) => m.deliveryCategory === "TRAVEL_POOL_DROPOFF" || m.code.startsWith("TRV_"))
+    .filter((m) => {
+      if (!destCityLower) return true;
+      const zoneCities = Array.isArray((m as any).zoneRates)
+        ? (m as any).zoneRates.map((z: any) => String(z.city || "").toLowerCase()).filter(Boolean)
+        : [];
+      const stops = Array.isArray(m.poolStops)
+        ? m.poolStops.map((s: any) => String(s).toLowerCase())
+        : [];
+      if (zoneCities.length === 0 && stops.length === 0) return true;
+      return (
+        zoneCities.some((c: string) => destCityLower.includes(c) || c.includes(destCityLower)) ||
+        stops.some((s: string) => s.includes(destCityLower) || destCityLower.includes(s.split(/[\s(]/)[0]))
+      );
+    })
+    .map((m) => ({
+      id: m.code,
+      courierCode: m.code,
+      name: m.name,
+      desc: m.description,
+      cost: m.baseCost,
+      etd: m.estimatedTime,
+      deliveryCategory: m.deliveryCategory,
+      originPoolName: m.originPoolName,
+      originPoolAddress: m.originPoolAddress,
+      poolStops: Array.isArray(m.poolStops) ? m.poolStops : [],
+      travelFeeMode: m.travelFeeMode,
+    }));
+
+  const liveBiteshipOptions = biteshipRates.map((r) => ({
+    id: r.id,
+    courierCode: r.courierCode,
+    name: `${r.courierName} - ${r.serviceName}`,
+    desc: r.description || "Layanan pengiriman Biteship",
+    cost: r.price,
+    etd: r.duration,
+    deliveryCategory: "SHIPPING_AGGREGATOR" as const,
   }));
+
+  const courierOptions = [
+    ...staticCourierOptions,
+    ...liveBiteshipOptions,
+  ];
 
   const canProceed = totalCount > 0 && isShippingValid;
 
@@ -93,6 +137,8 @@ export const StepShippingSection: React.FC = () => {
           onChangeCustomAddress={setCustomAddressText}
           courier={courier}
           onSelectCourier={setCourier}
+          selectedPoolStop={selectedPoolStop}
+          onSelectPoolStop={setSelectedPoolStop}
           notes={notes}
           onChangeNotes={setNotes}
           courierOptions={courierOptions}

@@ -36,6 +36,7 @@ export interface CalculateCheckoutResult {
 
 export interface ProcessCheckoutPayload extends CalculateCheckoutPayload {
   paymentMethod: PaymentMethodType;
+  selectedPoolStop?: string;
   notes?: string;
 }
 
@@ -58,6 +59,18 @@ export interface CheckoutProcessResponse {
   hniMemberId?: string;
   isAgentPriceApplied: boolean;
   shippingType: ShippingType;
+  shippingCourier?: string;
+  trackingNumber?: string;
+  biteshipOrderId?: string;
+  biteshipStatus?: string;
+  biteshipTrackingUrl?: string;
+  biteshipPrice?: number;
+  biteshipHistory?: Array<{
+    status: string;
+    note?: string;
+    updatedAt?: string;
+    waybillId?: string;
+  }>;
   shippingAddressText: string;
   subtotal: number;
   shippingCost: number;

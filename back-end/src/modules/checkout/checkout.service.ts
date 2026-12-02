@@ -17,6 +17,7 @@ import { xenditService } from "@/config/xendit";
 import { paymentService } from "../payments/payment.service";
 import { storeService } from "../store/store.service";
 import { paymentEvents } from "../payments/paymentEvents";
+import { biteshipService } from "../shipping/biteship.service";
 
 export function generateOrderSlug(orderNumber: string): string {
   return orderNumber
@@ -36,26 +37,61 @@ async function findOrderByIdOrSlug(orderKey: string) {
   return order;
 }
 
-async function resolveServerShippingCost(
-  shippingType: "DELIVERY" | "PICKUP",
-  shippingCourier?: string,
-  fallbackCost: number = 0,
-): Promise<number> {
-  if (shippingType === "PICKUP") return 0;
-  if (shippingCourier) {
-    try {
-      const methods = await storeService.getDeliveryMethods();
-      const matched = methods.find(
-        (m: any) => m.isActive && (m.code === shippingCourier || m.id === shippingCourier),
-      );
-      if (matched) {
-        return Number(matched.baseCost) || 0;
+async function resolveServerShippingCost(params: {
+  shippingType: "DELIVERY" | "PICKUP";
+  shippingCourier?: string;
+  fallbackCost?: number;
+  addressId?: string;
+  items?: Array<{
+    productId: string;
+    productName?: string;
+    unitPrice?: number;
+    qty: number;
+  }>;
+}): Promise<number> {
+  if (params.shippingType === "PICKUP") return 0;
+  const fallback = Math.max(0, Number(params.fallbackCost) || 0);
+  const courier = params.shippingCourier;
+  if (!courier) return fallback;
+
+  if (courier.startsWith("BITESHIP_")) {
+    let destinationPostalCode: string | number | undefined;
+    if (params.addressId) {
+      try {
+        const addr = await db.orm.core_auth.Address.where({
+          id: params.addressId,
+        }).first();
+        destinationPostalCode = addr?.postalCode || undefined;
+      } catch {
+        // Ignore address lookup failure
       }
-    } catch {
-      // Fallback to client-supplied cost if delivery_methods table is unavailable
     }
+    const rateItems = (params.items || []).map((i) => ({
+      name: i.productName || "Produk Tijarah",
+      value: Math.max(1000, Number(i.unitPrice) || 10000),
+      quantity: Math.max(1, Number(i.qty) || 1),
+      weightGrams: 500,
+    }));
+    return biteshipService.resolveLiveRatePrice({
+      shippingCourier: courier,
+      destinationPostalCode,
+      items: rateItems,
+      fallbackCost: fallback,
+    });
   }
-  return Math.max(0, Number(fallbackCost) || 0);
+
+  try {
+    const methods = await storeService.getDeliveryMethods();
+    const matched = methods.find(
+      (m: any) => m.isActive && (m.code === courier || m.id === courier),
+    );
+    if (matched) {
+      return Number(matched.baseCost) || 0;
+    }
+  } catch {
+    // Fallback to client-supplied cost if delivery_methods table is unavailable
+  }
+  return fallback;
 }
 
 const LEGACY_MOCK_ID_TO_SKU: Record<string, string> = {
@@ -233,6 +269,8 @@ export const checkoutService = {
 
         voucherContextItems.push({
           productId: product.id,
+          productName: product.name,
+          unitPrice,
           sku: product.sku,
           category: product.category,
           qty: item.qty,
@@ -240,11 +278,13 @@ export const checkoutService = {
         });
       }
 
-      const shippingCost = await resolveServerShippingCost(
-        payload.shippingType,
-        payload.shippingCourier,
-        payload.shippingCost || 0,
-      );
+      const shippingCost = await resolveServerShippingCost({
+        shippingType: payload.shippingType,
+        shippingCourier: payload.shippingCourier,
+        fallbackCost: payload.shippingCost || 0,
+        addressId: payload.addressId,
+        items: voucherContextItems,
+      });
 
       let discountAmount = 0;
       if (payload.voucherCode) {
@@ -370,11 +410,13 @@ export const checkoutService = {
         });
       }
 
-      const shippingCost = await resolveServerShippingCost(
-        payload.shippingType,
-        payload.shippingCourier,
-        payload.shippingCost || 0,
-      );
+      const shippingCost = await resolveServerShippingCost({
+        shippingType: payload.shippingType,
+        shippingCourier: payload.shippingCourier,
+        fallbackCost: payload.shippingCost || 0,
+        addressId: payload.addressId,
+        items: processedItems,
+      });
 
       let discountAmount = 0;
       let appliedVoucherId: string | undefined = undefined;
@@ -649,6 +691,13 @@ export const checkoutService = {
             .filter(Boolean)
             .join(", ");
         }
+      }
+
+      if (payload.shippingType === "DELIVERY" && payload.selectedPoolStop) {
+        const poolLabel = `[Pool Tujuan: ${payload.selectedPoolStop}]`;
+        shippingAddressText = shippingAddressText
+          ? `${poolLabel} — ${shippingAddressText}`
+          : poolLabel;
       }
 
       const finalNotes =
@@ -1079,11 +1128,30 @@ export const checkoutService = {
     }
   },
 
-  async getOrderReceipt(orderId: string, lang: SupportedLanguage = "id") {
+  async getOrderReceipt(
+    orderId: string,
+    lang: SupportedLanguage = "id",
+    options?: { confirmReceived?: boolean; viewerUserId?: string },
+  ) {
     try {
-      const order = await findOrderByIdOrSlug(orderId);
+      let order = await findOrderByIdOrSlug(orderId);
       if (!order) {
         throw new AppError(t("checkout.order_not_found", {}, lang), 404);
+      }
+
+      // Auto-sync status terbaru dari Biteship saat reload halaman order (#BUG-9E3C60AA)
+      try {
+        const bsCheck = await pool.query(
+          `SELECT biteship_order_id FROM orders.orders WHERE id = $1 LIMIT 1`,
+          [order.id],
+        );
+        if (bsCheck.rows[0]?.biteship_order_id) {
+          await biteshipService.getOrderTracking(order.id).catch(() => null);
+          const refreshed = await findOrderByIdOrSlug(order.id);
+          if (refreshed) order = refreshed;
+        }
+      } catch {
+        // Ignore if biteship columns not ready
       }
 
       const user = await db.orm.core_auth.User.where({ id: order.userId })
@@ -1123,6 +1191,71 @@ export const checkoutService = {
         }
       }
 
+      let biteshipFields: {
+        biteshipOrderId?: string;
+        biteshipStatus?: string;
+        biteshipTrackingUrl?: string;
+        biteshipPrice?: number;
+        biteshipHistory?: any[];
+      } = {};
+      try {
+        const bsRes = await pool.query(
+          `SELECT biteship_order_id, biteship_status, biteship_tracking_url, biteship_price, biteship_history
+           FROM orders.orders WHERE id = $1 LIMIT 1`,
+          [order.id],
+        );
+        const bsRow = bsRes.rows[0];
+        if (bsRow) {
+          biteshipFields = {
+            biteshipOrderId: bsRow.biteship_order_id || undefined,
+            biteshipStatus: bsRow.biteship_status || undefined,
+            biteshipTrackingUrl: bsRow.biteship_tracking_url || undefined,
+            biteshipPrice: bsRow.biteship_price != null ? Number(bsRow.biteship_price) : undefined,
+            biteshipHistory: Array.isArray(bsRow.biteship_history) ? bsRow.biteship_history : [],
+          };
+        }
+      } catch {
+        // Columns may not exist yet before first Biteship shipment
+      }
+
+      let finalOrderStatus = order.orderStatus;
+      let autoConfirmedByQr = false;
+
+      if (
+        options?.confirmReceived &&
+        options.viewerUserId &&
+        options.viewerUserId === order.userId &&
+        finalOrderStatus !== "COMPLETED"
+      ) {
+        const isBiteshipOrder =
+          Boolean(biteshipFields.biteshipOrderId) ||
+          String(order.shippingCourier || "").startsWith("BITESHIP_");
+        const bsDelivered =
+          String(biteshipFields.biteshipStatus || "").toLowerCase() === "delivered";
+
+        const canConfirm = isBiteshipOrder
+          ? bsDelivered || finalOrderStatus === "DELIVERED"
+          : ["SHIPPED", "DELIVERED", "READY_FOR_PICKUP"].includes(finalOrderStatus);
+
+        if (canConfirm) {
+          await db.orm.orders.Order.where({ id: order.id }).update({
+            orderStatus: "COMPLETED",
+          });
+          finalOrderStatus = "COMPLETED";
+          autoConfirmedByQr = true;
+          paymentEvents.emitOrderUpdated({
+            orderId: order.id,
+            slug: order.slug || generateOrderSlug(order.orderNumber),
+            orderNumber: order.orderNumber,
+            paymentStatus: order.paymentStatus,
+            orderStatus: "COMPLETED",
+            biteshipStatus: biteshipFields.biteshipStatus || null,
+            trackingNumber: order.trackingNumber || null,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+
       return {
         id: order.id,
         slug: order.slug || generateOrderSlug(order.orderNumber),
@@ -1131,6 +1264,10 @@ export const checkoutService = {
         hniMemberId: user?.hniProfile?.hniMemberId || undefined,
         isAgentPriceApplied: order.isAgentPriceApplied,
         shippingType: order.shippingType,
+        shippingCourier: order.shippingCourier || undefined,
+        trackingNumber: order.trackingNumber || undefined,
+        ...biteshipFields,
+        autoConfirmedByQr,
         shippingAddressText: order.shippingAddressText || undefined,
         subtotal: order.subtotal,
         shippingCost: order.shippingCost,
@@ -1139,7 +1276,7 @@ export const checkoutService = {
         totalTpPoints: order.totalTpPoints,
         paymentMethod: order.paymentMethod,
         paymentStatus: order.paymentStatus,
-        orderStatus: order.orderStatus,
+        orderStatus: finalOrderStatus,
         rejectionReason: order.rejectionReason || undefined,
         dueDate: order.dueDate || undefined,
         notes: displayNotes,

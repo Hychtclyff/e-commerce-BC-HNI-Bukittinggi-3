@@ -87,6 +87,11 @@ interface PanelForm {
   pricingMode: "FLAT" | "ZONE_TABLE" | "PROVIDER_API";
   providerCode: string;
   zoneRates: ZoneRateRow[];
+  deliveryCategory: "STORE_PICKUP" | "TRAVEL_POOL_DROPOFF" | "SHIPPING_AGGREGATOR";
+  originPoolName: string;
+  originPoolAddress: string;
+  poolStopsText: string;
+  travelFeeMode: "PREPAID" | "PAY_AT_POOL";
 }
 
 export function DeliveryMethodPanel() {
@@ -113,6 +118,11 @@ export function DeliveryMethodPanel() {
     pricingMode: "FLAT",
     providerCode: "",
     zoneRates: [],
+    deliveryCategory: "TRAVEL_POOL_DROPOFF",
+    originPoolName: "",
+    originPoolAddress: "",
+    poolStopsText: "",
+    travelFeeMode: "PREPAID",
   });
 
   const loadMethods = async () => {
@@ -145,6 +155,11 @@ export function DeliveryMethodPanel() {
       pricingMode: "FLAT",
       providerCode: "",
       zoneRates: [],
+      deliveryCategory: "TRAVEL_POOL_DROPOFF",
+      originPoolName: "",
+      originPoolAddress: "",
+      poolStopsText: "",
+      travelFeeMode: "PREPAID",
     });
     setEditingId(null);
   };
@@ -155,6 +170,13 @@ export function DeliveryMethodPanel() {
   };
 
   const openEditModal = (method: StoreDeliveryMethod) => {
+    const inferredCategory =
+      method.deliveryCategory ||
+      (method.type === "STORE_PICKUP"
+        ? "STORE_PICKUP"
+        : String(method.code || "").startsWith("TRV_")
+        ? "TRAVEL_POOL_DROPOFF"
+        : "SHIPPING_AGGREGATOR");
     setForm({
       name: method.name,
       code: method.code,
@@ -168,6 +190,11 @@ export function DeliveryMethodPanel() {
       pricingMode: method.pricingMode || "FLAT",
       providerCode: method.providerCode || "",
       zoneRates: Array.isArray(method.zoneRates) ? method.zoneRates : [],
+      deliveryCategory: inferredCategory,
+      originPoolName: method.originPoolName || "",
+      originPoolAddress: method.originPoolAddress || "",
+      poolStopsText: Array.isArray(method.poolStops) ? method.poolStops.join("\n") : "",
+      travelFeeMode: method.travelFeeMode || "PREPAID",
     });
     setEditingId(method.id);
     setModalOpen(true);
@@ -181,7 +208,7 @@ export function DeliveryMethodPanel() {
   const toPayload = (f: PanelForm): DeliveryMethodPayload => ({
     name: f.name,
     code: f.code,
-    type: f.type,
+    type: f.deliveryCategory === "STORE_PICKUP" ? "STORE_PICKUP" : "TRAVEL_EXPEDITION",
     verificationFlow: f.verificationFlow,
     destinationArea: f.destinationArea,
     description: f.description,
@@ -191,6 +218,14 @@ export function DeliveryMethodPanel() {
     pricingMode: f.pricingMode,
     providerCode: f.providerCode,
     zoneRates: f.zoneRates,
+    deliveryCategory: f.deliveryCategory,
+    originPoolName: f.originPoolName,
+    originPoolAddress: f.originPoolAddress,
+    poolStops: f.poolStopsText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+    travelFeeMode: f.travelFeeMode,
   });
 
   const handleSave = async () => {
@@ -290,6 +325,17 @@ export function DeliveryMethodPanel() {
           pricingMode: method.pricingMode || "FLAT",
           providerCode: method.providerCode || "",
           zoneRates: Array.isArray(method.zoneRates) ? method.zoneRates : [],
+          deliveryCategory:
+            method.deliveryCategory ||
+            (method.type === "STORE_PICKUP"
+              ? "STORE_PICKUP"
+              : String(method.code || "").startsWith("TRV_")
+              ? "TRAVEL_POOL_DROPOFF"
+              : "SHIPPING_AGGREGATOR"),
+          originPoolName: method.originPoolName || "",
+          originPoolAddress: method.originPoolAddress || "",
+          poolStopsText: Array.isArray(method.poolStops) ? method.poolStops.join("\n") : "",
+          travelFeeMode: method.travelFeeMode || "PREPAID",
         }),
       });
       if (res.success) {
@@ -562,6 +608,91 @@ export function DeliveryMethodPanel() {
                     onChange={(e) => setForm({ ...form, baseCost: parseInt(e.target.value, 10) || 0 })}
                   />
                 </div>
+
+                <div className="sm:col-span-2">
+                  <label className="text-xs font-bold text-text-primary block mb-1">Model Layanan Pengiriman</label>
+                  <TijarahSelect
+                    aria-label="Pilih Model Layanan Pengiriman"
+                    selectedKey={form.deliveryCategory}
+                    onSelectionChange={(key) => {
+                      if (!key) return;
+                      const cat = String(key) as PanelForm["deliveryCategory"];
+                      setForm({
+                        ...form,
+                        deliveryCategory: cat,
+                        type: cat === "STORE_PICKUP" ? "STORE_PICKUP" : "TRAVEL_EXPEDITION",
+                      });
+                    }}
+                    className="w-full text-xs"
+                  >
+                    <TijarahSelect.Item id="TRAVEL_POOL_DROPOFF" textValue="Travel / Minibus Langganan BC (Antar ke Pool)">
+                      Travel / Minibus Langganan BC (Binter, BSW, Sinarmas — Antar ke Pool)
+                    </TijarahSelect.Item>
+                    <TijarahSelect.Item id="SHIPPING_AGGREGATOR" textValue="Shipping Aggregator / Ekspedisi Reguler">
+                      Shipping Aggregator / Ekspedisi Reguler (Antar ke Alamat Pelanggan)
+                    </TijarahSelect.Item>
+                    <TijarahSelect.Item id="STORE_PICKUP" textValue="Ambil Sendiri di Toko (Pickup)">
+                      Ambil Sendiri di Toko (Pickup Kasir)
+                    </TijarahSelect.Item>
+                  </TijarahSelect>
+                </div>
+
+                {form.deliveryCategory === "TRAVEL_POOL_DROPOFF" && (
+                  <div className="sm:col-span-2 p-3.5 rounded-xl bg-primary-sage/5 border border-primary-sage/25 space-y-3">
+                    <div className="text-xs font-bold text-primary-sage">
+                      Konfigurasi Pool Drop-Off Travel / Minibus (BC Antar ke Pool)
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-xs font-semibold text-text-primary block mb-1">
+                          Nama Pool Asal (Lokasi Kurir BC Antar)
+                        </label>
+                        <TijarahInput
+                          placeholder="Contoh: Pool Binter Aur Kuning Bukittinggi"
+                          value={form.originPoolName}
+                          onChange={(e) => setForm({ ...form, originPoolName: e.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-text-primary block mb-1">
+                          Skema Ongkos Travel
+                        </label>
+                        <TijarahSelect
+                          selectedKey={form.travelFeeMode}
+                          onSelectionChange={(k) =>
+                            setForm({ ...form, travelFeeMode: (String(k) || "PREPAID") as any })
+                          }
+                          className="text-xs"
+                        >
+                          <TijarahSelect.Item id="PREPAID">Ditambahkan ke Checkout (Lunas)</TijarahSelect.Item>
+                          <TijarahSelect.Item id="PAY_AT_POOL">Bayar di Pool Tujuan</TijarahSelect.Item>
+                        </TijarahSelect>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-text-primary block mb-1">
+                        Alamat / Patokan Pool Asal
+                      </label>
+                      <TijarahInput
+                        placeholder="Contoh: Terminal Aur Kuning / Loket Binter, Bukittinggi"
+                        value={form.originPoolAddress}
+                        onChange={(e) => setForm({ ...form, originPoolAddress: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-text-primary block mb-1">
+                        Daftar Pool Tujuan / Titik Perhentian (1 per baris)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={form.poolStopsText}
+                        onChange={(e) => setForm({ ...form, poolStopsText: e.target.value })}
+                        placeholder={"Pool Simpang Empat Pasaman Barat\nPool Lubuk Sikaping Pasaman\nTitik Perhentian Rute"}
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-border-subtle bg-surface text-text-primary focus:outline-none focus:ring-1 focus:ring-primary-sage"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="text-xs font-bold text-text-primary block mb-1">Tipe Pengiriman</label>

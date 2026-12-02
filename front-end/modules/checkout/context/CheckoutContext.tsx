@@ -21,6 +21,7 @@ import { shopApi } from "@/modules/shop/api/shop.api";
 import { toast } from "@/utils/toast";
 import { useAuthStore } from "@/modules/auth/services/auth.store";
 import { storeApi } from "@/modules/store/api/store.api";
+import apiClient from "@/lib/axios/client";
 
 export type CheckoutStep = 1 | 2 | 3;
 
@@ -52,8 +53,21 @@ interface CheckoutContextValue {
   setCustomAddressText: (text: string) => void;
   courier: string;
   setCourier: (c: string) => void;
+  selectedPoolStop: string;
+  setSelectedPoolStop: (stop: string) => void;
   shippingCost: number;
   deliveryMethods: any[];
+  biteshipRates: Array<{
+    id: string;
+    courierCode: string;
+    courierName: string;
+    serviceCode: string;
+    serviceName: string;
+    description: string;
+    price: number;
+    duration: string;
+  }>;
+  isLoadingRates: boolean;
   notes: string;
   setNotes: (n: string) => void;
   isShippingValid: boolean;
@@ -132,7 +146,57 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const [selectedAddressId, setSelectedAddressId] = useState<string>("");
   const [customAddressText, setCustomAddressText] = useState<string>("");
   const [courier, setCourier] = useState<string>("L300-REGIONAL");
+  const [selectedPoolStop, setSelectedPoolStop] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
+  const [biteshipRates, setBiteshipRates] = useState<CheckoutContextValue["biteshipRates"]>([]);
+  const [isLoadingRates, setIsLoadingRates] = useState(false);
+
+  // Fetch live Biteship rates when selected address has postalCode
+  useEffect(() => {
+    if (shippingType !== "DELIVERY") {
+      setBiteshipRates([]);
+      return;
+    }
+    const addr = addresses.find((a) => a.id === selectedAddressId);
+    const postal = addr?.postalCode ? String(addr.postalCode).replace(/\D/g, "") : "";
+    if (!postal || postal.length < 5 || cartItems.length === 0) {
+      setBiteshipRates([]);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingRates(true);
+    apiClient
+      .post(
+        "/shipping/rates",
+        {
+          destinationPostalCode: postal,
+          items: cartItems.map((ci) => ({
+            productId: ci.product.id,
+            sku: ci.product.sku,
+            name: ci.product.name,
+            qty: ci.qty,
+          })),
+        },
+        { skipAuthRedirect: true, skipGlobalToast: true } as any
+      )
+      .then((res) => {
+        if (!cancelled) {
+          const rates = res.data?.data?.rates;
+          setBiteshipRates(Array.isArray(rates) ? rates : []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setBiteshipRates([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingRates(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shippingType, selectedAddressId, addresses, cartItems]);
 
   // Delivery methods (loaded from backend)
   const [deliveryMethods, setDeliveryMethods] = useState<any[]>([]);
@@ -240,13 +304,15 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
     kasbonAvailableBalance?: number;
   }>({});
 
-  // Local fallback shipping cost calculation
+  // Local fallback shipping cost calculation (including live Biteship rates)
   const fallbackShippingCost = useMemo(() => {
     if (shippingType === "PICKUP") return 0;
+    const biteshipMatch = biteshipRates.find((r) => r.id === courier);
+    if (biteshipMatch) return Number(biteshipMatch.price) || 0;
     const found = deliveryMethods.find((m) => m.code === courier || m.id === courier);
     if (found) return Number(found.baseCost) || 0;
     return 20000;
-  }, [shippingType, courier, deliveryMethods]);
+  }, [shippingType, courier, deliveryMethods, biteshipRates]);
 
   const shippingCost = serverCalculation.shippingCost ?? fallbackShippingCost;
 
@@ -381,7 +447,17 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
     calculateCheckout,
   ]);
 
-  // Shipping validation:
+  useEffect(() => {
+    const selectedMethod = deliveryMethods.find((m) => m.code === courier || m.id === courier);
+    const stops: string[] = Array.isArray(selectedMethod?.poolStops) ? selectedMethod.poolStops : [];
+    if (stops.length > 0) {
+      if (!selectedPoolStop || !stops.includes(selectedPoolStop)) {
+        setSelectedPoolStop(stops[0]);
+      }
+    } else if (selectedPoolStop) {
+      setSelectedPoolStop("");
+    }
+  }, [courier, deliveryMethods, selectedPoolStop]);
   // - Courier/method is required for DELIVERY.
   // - Address field is ONLY required if user has no saved address AND the chosen delivery method
   //   does not already target a specific destinationArea (e.g. "General").
@@ -393,10 +469,15 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
     if (hasSavedAddress) return false;
 
     const selectedMethod = deliveryMethods.find((m) => m.code === courier || m.id === courier);
+    const isTravelPool =
+      selectedMethod?.deliveryCategory === "TRAVEL_POOL_DROPOFF" ||
+      String(selectedMethod?.code || "").startsWith("TRV_");
+    if (isTravelPool && selectedPoolStop.trim().length > 0) return false;
+
     const destArea = (selectedMethod?.destinationArea || "").trim().toLowerCase();
     const hasSpecificAreaRoute = Boolean(destArea && destArea !== "general" && destArea !== "umum");
     return !hasSpecificAreaRoute;
-  }, [shippingType, addresses, selectedAddressId, deliveryMethods, courier]);
+  }, [shippingType, addresses, selectedAddressId, deliveryMethods, courier, selectedPoolStop]);
 
   const shippingValidationError = useMemo(() => {
     if (shippingType === "PICKUP") return null;
@@ -470,6 +551,7 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
       shippingType,
       addressId: shippingType === "DELIVERY" ? (selectedAddressId || undefined) : undefined,
       shippingCourier: shippingType === "DELIVERY" ? courier : "PICKUP_STORE",
+      selectedPoolStop: shippingType === "DELIVERY" && selectedPoolStop ? selectedPoolStop : undefined,
       shippingCost: shippingType === "DELIVERY" ? shippingCost : 0,
       voucherCode: selectedVoucher?.code,
       paymentMethod,
@@ -789,8 +871,12 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
       setCustomAddressText,
       courier,
       setCourier,
+      selectedPoolStop,
+      setSelectedPoolStop,
       shippingCost,
       deliveryMethods,
+      biteshipRates,
+      isLoadingRates,
       notes,
       setNotes,
       isShippingValid,
@@ -838,8 +924,11 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
       selectedAddressId,
       customAddressText,
       courier,
+      selectedPoolStop,
       shippingCost,
       deliveryMethods,
+      biteshipRates,
+      isLoadingRates,
       notes,
       isShippingValid,
       isCustomAddressRequired,

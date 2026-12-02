@@ -221,6 +221,16 @@ export interface UserOrderSummary {
   shippingType?: "DELIVERY" | "PICKUP" | string;
   shippingCourier?: string | null;
   trackingNumber?: string | null;
+  biteshipOrderId?: string | null;
+  biteshipStatus?: string | null;
+  biteshipTrackingUrl?: string | null;
+  biteshipPrice?: number | null;
+  biteshipHistory?: Array<{
+    status: string;
+    note?: string;
+    updatedAt?: string;
+    waybillId?: string;
+  }>;
   itemsCount: number;
   rejectionReason?: string | null;
   cancellationReason?: string | null;

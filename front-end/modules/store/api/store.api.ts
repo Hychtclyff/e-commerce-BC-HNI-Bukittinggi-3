@@ -330,6 +330,11 @@ export const storeApi = {
             shippingAddress: o.shippingAddress || undefined,
             trackingNumber: o.trackingNumber || null,
             courierName: o.courierName || o.courier || null,
+            biteshipOrderId: o.biteshipOrderId || null,
+            biteshipStatus: o.biteshipStatus || null,
+            biteshipTrackingUrl: o.biteshipTrackingUrl || null,
+            biteshipPrice: o.biteshipPrice != null ? Number(o.biteshipPrice) : null,
+            biteshipHistory: Array.isArray(o.biteshipHistory) ? o.biteshipHistory : [],
             notes: cleanNotes,
             rejectionReason: o.rejectionReason || null,
             cancellationReason: o.cancellationReason || null,
@@ -1643,6 +1648,11 @@ export const storeApi = {
         pricingMode: payload.pricingMode || "FLAT",
         zoneRates: payload.zoneRates || [],
         providerCode: payload.providerCode || null,
+        deliveryCategory: payload.deliveryCategory || "SHIPPING_AGGREGATOR",
+        originPoolName: payload.originPoolName || null,
+        originPoolAddress: payload.originPoolAddress || null,
+        poolStops: payload.poolStops || [],
+        travelFeeMode: payload.travelFeeMode || "PREPAID",
       });
       return { success: true, message: res.data?.message || `Metode ${payload.name} berhasil ditambahkan.` };
     } catch (err: any) {
@@ -1665,6 +1675,11 @@ export const storeApi = {
         pricingMode: payload.pricingMode,
         zoneRates: payload.zoneRates,
         providerCode: payload.providerCode,
+        deliveryCategory: payload.deliveryCategory,
+        originPoolName: payload.originPoolName,
+        originPoolAddress: payload.originPoolAddress,
+        poolStops: payload.poolStops,
+        travelFeeMode: payload.travelFeeMode,
       });
       return { success: true, message: res.data?.message || `Metode ${payload.name || id} berhasil diperbarui.` };
     } catch (err: any) {

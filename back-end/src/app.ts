@@ -16,6 +16,7 @@ import ejs from 'ejs';
 
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import { apiRoutes } from './routes';
+import { webhookRoutes } from './modules/shipping/biteship.routes';
 import { getLanguageFromRequest, t } from './i18n';
 import { recordRoute } from './routes/meta.routes';
 import { ensureSchemaColumns } from './utils/schemaGuard';
@@ -118,6 +119,7 @@ export function buildApp(): FastifyInstance {
 
   // Register Global API Routes
   app.register(apiRoutes, { prefix: '/api/v1' });
+  app.register(webhookRoutes, { prefix: '/api/webhooks' });
 
   app.addHook('onReady', async () => {
     if (process.env.SKIP_SCHEMA_GUARD_ON_BOOT !== 'true') {

@@ -104,8 +104,8 @@ const TijarahSelectRoot = <T extends object = object>({
           <Select.Indicator className="shrink-0 text-text-muted ml-2" />
         </Select.Trigger>
         <Select.Popover
-          style={triggerWidth ? { width: `${triggerWidth}px`, minWidth: `${triggerWidth}px` } : undefined}
-          className="w-[var(--trigger-width)] min-w-[var(--trigger-width)] bg-surface border border-border-subtle shadow-xl rounded-xl p-1.5 z-50 outline-none"
+          style={triggerWidth ? { width: `${triggerWidth}px`, minWidth: `${triggerWidth}px`, zIndex: 9999 } : { zIndex: 9999 }}
+          className="w-[var(--trigger-width)] min-w-[var(--trigger-width)] bg-surface border border-border-subtle shadow-2xl rounded-xl p-1.5 z-[9999] outline-none"
         >
           {searchable && childArray.length > 0 && (
             <div className="px-1 pb-1.5 mb-1 border-b border-border-subtle">
