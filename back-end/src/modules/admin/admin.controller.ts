@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from "fastify";
 import { adminService } from "./admin.service";
 import { responseUtil } from "@/utils/response";
+import { logStoreActivity } from "@/utils/auditLog";
 
 export const adminController = {
   async getPublicAssets(_req: FastifyRequest, reply: FastifyReply) {
@@ -56,6 +57,81 @@ export const adminController = {
     const { id } = req.params as { id: string };
     const body = (req.body || {}) as any;
     const data = await adminService.updateUserAccess(id, body);
+    const actor = (req as any).user;
+    void logStoreActivity({
+      actorId: actor?.id || actor?.userId,
+      actorEmail: actor?.email,
+      actorRole: actor?.userType,
+      action: "ADMIN_UPDATE_USER",
+      module: "ADMIN",
+      entityId: id,
+      summary: `Memperbarui akses user ${id}`,
+      metadata: body,
+    });
     return responseUtil.success({ reply, data, message: "Akses & jabatan pengguna berhasil diperbarui" });
+  },
+
+  async getMigrationStatus(_req: FastifyRequest, reply: FastifyReply) {
+    const data = await adminService.getMigrationStatus();
+    return responseUtil.success({ reply, data, message: "Status migrasi database berhasil dimuat" });
+  },
+
+  async runMigration(req: FastifyRequest, reply: FastifyReply) {
+    const body = (req.body || {}) as { mode?: "schema_guard" | "rbac_seed" | "db_sync" };
+    const mode = body.mode || "schema_guard";
+    const data = await adminService.runManualMigration(mode);
+    const actor = (req as any).user;
+    void logStoreActivity({
+      actorId: actor?.id || actor?.userId,
+      actorEmail: actor?.email,
+      actorRole: actor?.userType,
+      action: "ADMIN_RUN_MIGRATION",
+      module: "ADMIN",
+      entityId: mode,
+      summary: `Menjalankan migrasi manual (${mode}): ${data.success ? "SUKSES" : "GAGAL"}`,
+      metadata: { mode, durationMs: data.durationMs, success: data.success },
+    });
+    return responseUtil.success({
+      reply,
+      data,
+      message: data.success ? `Migrasi ${mode} selesai dijalankan` : `Migrasi ${mode} selesai dengan error`,
+    });
+  },
+
+  async clearCache(req: FastifyRequest, reply: FastifyReply) {
+    const data = await adminService.clearRuntimeCaches();
+    const actor = (req as any).user;
+    void logStoreActivity({
+      actorId: actor?.id || actor?.userId,
+      actorEmail: actor?.email,
+      actorRole: actor?.userType,
+      action: "ADMIN_CLEAR_CACHE",
+      module: "ADMIN",
+      summary: `Membersihkan cache konfigurasi runtime (${data.clearedConfigKeys} key)`,
+    });
+    return responseUtil.success({ reply, data, message: "Cache konfigurasi runtime berhasil dibersihkan" });
+  },
+
+  async getErrorLogs(req: FastifyRequest, reply: FastifyReply) {
+    const q = (req.query || {}) as { status?: "all" | "open" | "resolved"; search?: string; limit?: string };
+    const data = await adminService.listErrorLogs({
+      status: q.status || "all",
+      search: q.search,
+      limit: q.limit ? Number(q.limit) : 100,
+    });
+    return responseUtil.success({ reply, data, message: "Log error sistem berhasil dimuat" });
+  },
+
+  async resolveErrorLog(req: FastifyRequest, reply: FastifyReply) {
+    const { id } = req.params as { id: string };
+    const body = (req.body || {}) as { resolved?: boolean };
+    const data = await adminService.resolveErrorLog(id, body.resolved !== false);
+    return responseUtil.success({ reply, data, message: "Status error log berhasil diperbarui" });
+  },
+
+  async clearErrorLogs(req: FastifyRequest, reply: FastifyReply) {
+    const q = (req.query || {}) as { all?: string };
+    const data = await adminService.clearErrorLogs(q.all !== "true");
+    return responseUtil.success({ reply, data, message: "Log error berhasil dibersihkan" });
   },
 };

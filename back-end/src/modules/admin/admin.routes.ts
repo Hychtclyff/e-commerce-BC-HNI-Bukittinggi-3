@@ -17,5 +17,11 @@ export async function adminRoutes(route: FastifyInstance) {
     protectedRoute.delete("/assets/:id", adminController.deleteAsset);
     protectedRoute.get("/users", adminController.getUsers);
     protectedRoute.patch("/users/:id", adminController.updateUser);
+    protectedRoute.get("/migrations/status", adminController.getMigrationStatus);
+    protectedRoute.post("/migrations/run", adminController.runMigration);
+    protectedRoute.post("/cache/clear", adminController.clearCache);
+    protectedRoute.get("/error-logs", adminController.getErrorLogs);
+    protectedRoute.patch("/error-logs/:id/resolve", adminController.resolveErrorLog);
+    protectedRoute.delete("/error-logs", adminController.clearErrorLogs);
   });
 }

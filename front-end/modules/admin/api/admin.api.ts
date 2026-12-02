@@ -48,6 +48,37 @@ export interface AdminUserItem {
   createdAt: string;
 }
 
+export interface MigrationStatusData {
+  migrationFolders: string[];
+  marker: { exists: boolean; updatedAt: string | null };
+  tableStats: Array<{ table: string; count: number }>;
+}
+
+export interface MigrationRunResult {
+  mode: string;
+  success: boolean;
+  exitCode?: number;
+  durationMs: number;
+  output: string;
+}
+
+export interface SystemErrorLogItem {
+  id: string;
+  level: "ERROR" | "WARN" | "FATAL";
+  source: string;
+  method?: string | null;
+  path?: string | null;
+  statusCode?: number | null;
+  message: string;
+  stack?: string | null;
+  userId?: string | null;
+  userEmail?: string | null;
+  metadata?: Record<string, any> | null;
+  resolved: boolean;
+  resolvedAt?: string | null;
+  createdAt: string;
+}
+
 let cachedPublicAssets: SystemAssetItem[] | null = null;
 let publicAssetsPromise: Promise<SystemAssetItem[]> | null = null;
 
@@ -124,6 +155,43 @@ export const adminApi = {
     payload: { userType?: string; position?: string; isActive?: boolean }
   ): Promise<AdminUserItem> {
     const res = await apiClient.patch(`/admin/users/${id}`, payload);
+    return res.data?.data ?? res.data;
+  },
+
+  async getMigrationStatus(): Promise<MigrationStatusData> {
+    const res = await apiClient.get("/admin/migrations/status");
+    return res.data?.data ?? res.data;
+  },
+
+  async runMigration(mode: "schema_guard" | "rbac_seed" | "db_sync"): Promise<MigrationRunResult> {
+    const res = await apiClient.post("/admin/migrations/run", { mode });
+    return res.data?.data ?? res.data;
+  },
+
+  async clearCache(): Promise<{ clearedConfigKeys: number; timestamp: string }> {
+    const res = await apiClient.post("/admin/cache/clear");
+    this.invalidatePublicAssetsCache();
+    return res.data?.data ?? res.data;
+  },
+
+  async getErrorLogs(params?: {
+    status?: "all" | "open" | "resolved";
+    search?: string;
+    limit?: number;
+  }): Promise<SystemErrorLogItem[]> {
+    const res = await apiClient.get("/admin/error-logs", { params });
+    return Array.isArray(res.data?.data) ? res.data.data : [];
+  },
+
+  async resolveErrorLog(id: string, resolved: boolean) {
+    const res = await apiClient.patch(`/admin/error-logs/${id}/resolve`, { resolved });
+    return res.data?.data ?? res.data;
+  },
+
+  async clearErrorLogs(all = false) {
+    const res = await apiClient.delete("/admin/error-logs", {
+      params: { all: all ? "true" : "false" },
+    });
     return res.data?.data ?? res.data;
   },
 };

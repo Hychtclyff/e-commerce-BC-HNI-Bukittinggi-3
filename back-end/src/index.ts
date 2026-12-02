@@ -2,6 +2,7 @@ import app from './app';
 import { env } from './config/env';
 import { startExpiredOrdersCron } from './modules/orders/expireOrders';
 import { startPrintQueueCron } from './modules/orders/printQueue';
+import { logSystemError } from './utils/errorLog';
 
 async function start() {
   try {
@@ -33,5 +34,21 @@ const shutdown = async (signal: string) => {
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('unhandledRejection', (reason: any) => {
+  void logSystemError({
+    level: 'FATAL',
+    source: 'UNHANDLED_REJECTION',
+    message: reason?.message || String(reason || 'Unhandled Rejection'),
+    stack: reason?.stack || null,
+  });
+});
+process.on('uncaughtException', (err: Error) => {
+  void logSystemError({
+    level: 'FATAL',
+    source: 'UNCAUGHT_EXCEPTION',
+    message: err?.message || 'Uncaught Exception',
+    stack: err?.stack || null,
+  });
+});
 
 start();

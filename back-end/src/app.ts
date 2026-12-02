@@ -20,6 +20,7 @@ import { webhookRoutes } from './modules/shipping/biteship.routes';
 import { getLanguageFromRequest, t } from './i18n';
 import { recordRoute } from './routes/meta.routes';
 import { ensureSchemaColumns } from './utils/schemaGuard';
+import { logSystemError } from './utils/errorLog';
 
 export function buildApp(): FastifyInstance {
   const environment = process.env.NODE_ENV || 'production';
@@ -111,6 +112,22 @@ export function buildApp(): FastifyInstance {
         status: 'error',
         message: firstMsg,
         errors: formattedErrors,
+      });
+    }
+
+    const statusCode = Number(error?.statusCode || error?.status || 500);
+    if (statusCode >= 500 || error?.isOperational === false) {
+      const reqUser = (request as any).user;
+      void logSystemError({
+        level: statusCode >= 500 ? 'ERROR' : 'WARN',
+        source: 'FASTIFY_API',
+        method: request.method,
+        path: request.url,
+        statusCode,
+        message: error?.message || 'Internal Server Error',
+        stack: error?.stack || null,
+        userId: reqUser?.id || reqUser?.userId || null,
+        userEmail: reqUser?.email || null,
       });
     }
 

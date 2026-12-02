@@ -18,6 +18,14 @@ import {
   AlertTriangle,
   Database,
   Server,
+  Play,
+  Terminal,
+  Bug,
+  Check,
+  RotateCcw,
+  Eraser,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
@@ -31,9 +39,12 @@ import {
   SystemAssetItem,
   ServerHealthStatus,
   AdminUserItem,
+  MigrationStatusData,
+  MigrationRunResult,
+  SystemErrorLogItem,
 } from "../api/admin.api";
 
-type AdminTab = "assets" | "configs" | "users" | "health";
+type AdminTab = "assets" | "configs" | "users" | "migrations" | "errors" | "health" | "audit";
 
 const USER_TYPE_OPTIONS = [
   { id: "OWNER", label: "OWNER (Pemilik)", keywords: "owner pemilik" },
@@ -58,16 +69,26 @@ const POSITION_OPTIONS = [
 export function AdminPanelView() {
   const locale = useLocale();
   const isEn = locale === "en";
-  const [activeTab, setActiveTab] = useState<AdminTab | "audit">("assets");
+  const [activeTab, setActiveTab] = useState<AdminTab>("assets");
   const [loading, setLoading] = useState(true);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
 
   const [assets, setAssets] = useState<SystemAssetItem[]>([]);
   const [configs, setConfigs] = useState<SystemConfigItem[]>([]);
   const [configDraft, setConfigDraft] = useState<Record<string, string>>({});
+  const [configCategoryFilter, setConfigCategoryFilter] = useState<string>("ALL");
+  const [configSearch, setConfigSearch] = useState("");
   const [users, setUsers] = useState<AdminUserItem[]>([]);
   const [userSearch, setUserSearch] = useState("");
   const [health, setHealth] = useState<ServerHealthStatus | null>(null);
+  const [migrationStatus, setMigrationStatus] = useState<MigrationStatusData | null>(null);
+  const [runningMigration, setRunningMigration] = useState<string | null>(null);
+  const [migrationOutput, setMigrationOutput] = useState<MigrationRunResult | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
+  const [errorLogs, setErrorLogs] = useState<SystemErrorLogItem[]>([]);
+  const [errorFilter, setErrorFilter] = useState<"all" | "open" | "resolved">("open");
+  const [errorSearch, setErrorSearch] = useState("");
+  const [expandedErrorId, setExpandedErrorId] = useState<string | null>(null);
 
   // New / Edit asset form
   const [assetKey, setAssetKey] = useState("TIJARAH_LOGO");
@@ -81,12 +102,14 @@ export function AdminPanelView() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [a, c, u, h, logsRes] = await Promise.all([
+      const [a, c, u, h, logsRes, migRes, errRes] = await Promise.all([
         adminApi.getAssets().catch(() => []),
         adminApi.getConfigs().catch(() => []),
         adminApi.getUsers().catch(() => []),
         adminApi.getHealth().catch(() => null),
         apiClient.get("/store/audit-logs?limit=50").then((r) => r.data?.data || []).catch(() => []),
+        adminApi.getMigrationStatus().catch(() => null),
+        adminApi.getErrorLogs({ status: "all", limit: 100 }).catch(() => []),
       ]);
       setAssets(a);
       setConfigs(c);
@@ -98,6 +121,8 @@ export function AdminPanelView() {
       setUsers(u);
       setHealth(h);
       setAuditLogs(Array.isArray(logsRes) ? logsRes : []);
+      setMigrationStatus(migRes);
+      setErrorLogs(Array.isArray(errRes) ? errRes : []);
     } finally {
       setLoading(false);
     }
@@ -168,6 +193,79 @@ export function AdminPanelView() {
     }
   };
 
+  const handleRunMigration = async (mode: "schema_guard" | "rbac_seed" | "db_sync") => {
+    setRunningMigration(mode);
+    try {
+      const res = await adminApi.runMigration(mode);
+      setMigrationOutput(res);
+      const nextStatus = await adminApi.getMigrationStatus().catch(() => null);
+      if (nextStatus) setMigrationStatus(nextStatus);
+      if (res.success) {
+        showToast.success("Migrasi Selesai", `${mode} berhasil (${res.durationMs} ms).`);
+      } else {
+        showToast.error("Migrasi Gagal", `${mode} selesai dengan exit code ${res.exitCode ?? 1}.`);
+      }
+    } catch (err: any) {
+      showToast.error("Error Migrasi", err?.message || "Gagal menjalankan migrasi.");
+    } finally {
+      setRunningMigration(null);
+    }
+  };
+
+  const handleClearCache = async () => {
+    setClearingCache(true);
+    try {
+      const res = await adminApi.clearCache();
+      showToast.success(
+        "Cache Dibersihkan",
+        `${res.clearedConfigKeys} cache konfigurasi & asset publik telah di-reset.`
+      );
+    } catch (err: any) {
+      showToast.error("Gagal Clear Cache", err?.message || "Gagal membersihkan cache.");
+    } finally {
+      setClearingCache(false);
+    }
+  };
+
+  const handleResolveError = async (id: string, resolved: boolean) => {
+    try {
+      const updated = await adminApi.resolveErrorLog(id, resolved);
+      setErrorLogs((prev) =>
+        prev.map((e) => (e.id === id ? { ...e, resolved: updated.resolved, resolvedAt: updated.resolvedAt } : e))
+      );
+      showToast.success(resolved ? "Ditandai Selesai" : "Dibuka Kembali");
+    } catch (err: any) {
+      showToast.error("Gagal", err?.message || "Gagal memperbarui status error.");
+    }
+  };
+
+  const handleClearErrors = async (all = false) => {
+    try {
+      const res = await adminApi.clearErrorLogs(all);
+      const next = await adminApi.getErrorLogs({ status: "all", limit: 100 }).catch(() => []);
+      setErrorLogs(next);
+      showToast.success("Log Error Dibersihkan", `${res?.deletedCount ?? 0} log dihapus.`);
+    } catch (err: any) {
+      showToast.error("Gagal", err?.message || "Gagal membersihkan log error.");
+    }
+  };
+
+  const openErrorCount = errorLogs.filter((e) => !e.resolved).length;
+  const configCategories = ["ALL", ...Array.from(new Set(configs.map((c) => c.category)))];
+  const filteredConfigs = configs.filter((c) => {
+    if (configCategoryFilter !== "ALL" && c.category !== configCategoryFilter) return false;
+    const q = configSearch.trim().toLowerCase();
+    if (!q) return true;
+    return `${c.key} ${c.label} ${c.category} ${c.description || ""}`.toLowerCase().includes(q);
+  });
+  const filteredErrorLogs = errorLogs.filter((e) => {
+    if (errorFilter === "open" && e.resolved) return false;
+    if (errorFilter === "resolved" && !e.resolved) return false;
+    const q = errorSearch.trim().toLowerCase();
+    if (!q) return true;
+    return `${e.message} ${e.path || ""} ${e.source} ${e.userEmail || ""}`.toLowerCase().includes(q);
+  });
+
   const filteredUsers = users.filter((u) => {
     const q = userSearch.trim().toLowerCase();
     if (!q) return true;
@@ -228,6 +326,14 @@ export function AdminPanelView() {
             { id: "assets" as const, label: isEn ? "Assets & Logos" : "Asset & Logo", icon: <ImageIcon className="w-4 h-4" /> },
             { id: "configs" as const, label: isEn ? "Centralized API & Config" : "API & Config Terpusat", icon: <KeyRound className="w-4 h-4" /> },
             { id: "users" as const, label: isEn ? "Users, Roles & Positions" : "User, Role & Position", icon: <Users className="w-4 h-4" /> },
+            { id: "migrations" as const, label: isEn ? "Migrations & DB" : "Migrasi & Sistem", icon: <Database className="w-4 h-4" /> },
+            {
+              id: "errors" as const,
+              label: isEn
+                ? `Error Logs${openErrorCount > 0 ? ` (${openErrorCount})` : ""}`
+                : `Log Error${openErrorCount > 0 ? ` (${openErrorCount})` : ""}`,
+              icon: <Bug className="w-4 h-4" />,
+            },
             { id: "health" as const, label: isEn ? "Server Health" : "Health Server", icon: <Activity className="w-4 h-4" /> },
             { id: "audit" as const, label: isEn ? "Audit Trail" : "Audit Aktivitas", icon: <ShieldCheck className="w-4 h-4" /> },
           ].map((tab) => (
@@ -401,8 +507,34 @@ export function AdminPanelView() {
               </TijarahButton>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {configCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setConfigCategoryFilter(cat)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      configCategoryFilter === cat
+                        ? "bg-primary-sage text-white"
+                        : "bg-canvas text-text-muted border border-border-subtle hover:text-text-primary"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={configSearch}
+                onChange={(e) => setConfigSearch(e.target.value)}
+                placeholder="Cari key atau nama config..."
+                className="w-full sm:w-64 h-8 px-3 rounded-lg border border-border-subtle bg-canvas text-xs"
+              />
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {configs.map((cfg) => {
+              {filteredConfigs.map((cfg) => {
                 const isBooleanConfig = [
                   "GOOGLE_OAUTH_ENABLED",
                   "AUDIT_LOG_ENABLED",
@@ -547,7 +679,295 @@ export function AdminPanelView() {
           </div>
         )}
 
-        {/* TAB 4: HEALTH SERVER */}
+        {/* TAB 4: MIGRASI & KONTROL SISTEM */}
+        {activeTab === "migrations" && (
+          <div className="space-y-5">
+            <div className="rounded-2xl border border-border-subtle bg-surface p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-text-primary">
+                    Trigger Migrasi Manual &amp; Kontrol Di Balik Layar
+                  </h2>
+                  <p className="text-xs text-text-muted">
+                    Jalankan sinkronisasi skema database, RBAC seeder, atau bersihkan cache runtime server secara langsung.
+                  </p>
+                </div>
+                <TijarahButton
+                  type="button"
+                  size="sm"
+                  tijarahVariant="outline"
+                  isLoading={clearingCache}
+                  onClick={handleClearCache}
+                  className="text-xs font-bold px-3 flex items-center gap-1.5"
+                >
+                  <Eraser className="w-3.5 h-3.5" />
+                  <span>Bersihkan Cache Runtime</span>
+                </TijarahButton>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="p-4 rounded-xl border border-border-subtle bg-canvas flex flex-col justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-bold text-text-primary">1. Schema Guard (Idempoten)</h3>
+                    <p className="text-[11px] text-text-muted mt-1">
+                      Memastikan seluruh tabel ERP, kolom tambahan, trigger auth, dan index tersedia tanpa menghapus data.
+                    </p>
+                  </div>
+                  <TijarahButton
+                    type="button"
+                    size="sm"
+                    tijarahVariant="primary"
+                    isLoading={runningMigration === "schema_guard"}
+                    isDisabled={runningMigration !== null}
+                    onClick={() => handleRunMigration("schema_guard")}
+                    className="w-full text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>Jalankan Schema Guard</span>
+                  </TijarahButton>
+                </div>
+
+                <div className="p-4 rounded-xl border border-border-subtle bg-canvas flex flex-col justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-bold text-text-primary">2. DB Sync (Prisma Contract)</h3>
+                    <p className="text-[11px] text-text-muted mt-1">
+                      Menjalankan <code className="font-mono">src/scripts/db-sync.ts</code> untuk memeriksa marker &amp; pembaruan skema Prisma.
+                    </p>
+                  </div>
+                  <TijarahButton
+                    type="button"
+                    size="sm"
+                    tijarahVariant="secondary"
+                    isLoading={runningMigration === "db_sync"}
+                    isDisabled={runningMigration !== null}
+                    onClick={() => handleRunMigration("db_sync")}
+                    className="w-full text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <Database className="w-3.5 h-3.5" />
+                    <span>Jalankan DB Sync</span>
+                  </TijarahButton>
+                </div>
+
+                <div className="p-4 rounded-xl border border-border-subtle bg-canvas flex flex-col justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-bold text-text-primary">3. RBAC Roles &amp; Permissions</h3>
+                    <p className="text-[11px] text-text-muted mt-1">
+                      Sinkronkan ulang daftar role dan izin akses standar ke database.
+                    </p>
+                  </div>
+                  <TijarahButton
+                    type="button"
+                    size="sm"
+                    tijarahVariant="outline"
+                    isLoading={runningMigration === "rbac_seed"}
+                    isDisabled={runningMigration !== null}
+                    onClick={() => handleRunMigration("rbac_seed")}
+                    className="w-full text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Seed Ulang RBAC</span>
+                  </TijarahButton>
+                </div>
+              </div>
+
+              {migrationOutput && (
+                <div className="rounded-xl border border-border-subtle bg-slate-950 text-slate-100 p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-mono font-bold flex items-center gap-1.5">
+                      <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+                      Output: {migrationOutput.mode} ({migrationOutput.durationMs} ms)
+                    </span>
+                    <TijarahBadge tijarahVariant={migrationOutput.success ? "success" : "danger"} className="text-[10px]">
+                      {migrationOutput.success ? "SUKSES" : "GAGAL"}
+                    </TijarahBadge>
+                  </div>
+                  <pre className="text-[11px] font-mono whitespace-pre-wrap break-words max-h-56 overflow-y-auto text-slate-300">
+                    {migrationOutput.output}
+                  </pre>
+                </div>
+              )}
+            </div>
+
+            {migrationStatus && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-2xl border border-border-subtle bg-surface p-5 space-y-3">
+                  <h3 className="text-xs font-bold uppercase text-text-muted">Statistik Baris Tabel Inti</h3>
+                  <div className="space-y-1.5 text-xs">
+                    {migrationStatus.tableStats.map((st) => (
+                      <div key={st.table} className="flex items-center justify-between py-1 border-b border-border-subtle/50 last:border-0">
+                        <span className="font-mono text-text-primary">{st.table}</span>
+                        <span className="font-bold font-mono">
+                          {st.count >= 0 ? `${st.count} rows` : "Belum tersedia"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-border-subtle bg-surface p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase text-text-muted">Riwayat Folder Migrasi</h3>
+                    <TijarahBadge tijarahVariant={migrationStatus.marker.exists ? "success" : "warning"} className="text-[10px]">
+                      {migrationStatus.marker.exists ? "Contract Marker Aktif" : "Marker Belum Ada"}
+                    </TijarahBadge>
+                  </div>
+                  {migrationStatus.migrationFolders.length === 0 ? (
+                    <p className="text-xs text-text-muted">Tidak ada folder migrasi ditemukan.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto text-xs font-mono">
+                      {migrationStatus.migrationFolders.map((f) => (
+                        <div key={f} className="px-2.5 py-1.5 rounded-lg bg-canvas border border-border-subtle/70">
+                          {f}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: LOG ERROR SISTEM */}
+        {activeTab === "errors" && (
+          <div className="rounded-2xl border border-border-subtle bg-surface p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-text-primary">
+                  Log Error Sistem &amp; API Backend
+                </h2>
+                <p className="text-xs text-text-muted">
+                  Mencatat error API 5xx, kegagalan integrasi, serta exception runtime secara otomatis.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <TijarahButton
+                  type="button"
+                  size="sm"
+                  tijarahVariant="outline"
+                  onClick={() => handleClearErrors(false)}
+                  className="text-xs font-bold px-3 flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Hapus yang Selesai</span>
+                </TijarahButton>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { id: "open", label: `Belum Selesai (${openErrorCount})` },
+                    { id: "resolved", label: "Selesai" },
+                    { id: "all", label: `Semua (${errorLogs.length})` },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setErrorFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      errorFilter === f.id
+                        ? "bg-primary-sage text-white"
+                        : "bg-canvas text-text-muted border border-border-subtle hover:text-text-primary"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={errorSearch}
+                onChange={(e) => setErrorSearch(e.target.value)}
+                placeholder="Cari pesan error, endpoint, atau source..."
+                className="w-full sm:w-72 h-8 px-3 rounded-lg border border-border-subtle bg-canvas text-xs"
+              />
+            </div>
+
+            {filteredErrorLogs.length === 0 ? (
+              <p className="text-xs text-text-muted py-6 text-center">
+                Tidak ada log error pada filter ini. Sistem berjalan normal.
+              </p>
+            ) : (
+              <div className="space-y-2.5 max-h-[560px] overflow-y-auto">
+                {filteredErrorLogs.map((errItem) => {
+                  const isExpanded = expandedErrorId === errItem.id;
+                  return (
+                    <div
+                      key={errItem.id}
+                      className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                        errItem.resolved
+                          ? "border-border-subtle bg-canvas/60 opacity-75"
+                          : "border-rose-500/30 bg-rose-500/5"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <TijarahBadge
+                              tijarahVariant={errItem.level === "FATAL" ? "danger" : "warning"}
+                              className="text-[10px]"
+                            >
+                              {errItem.level} {errItem.statusCode ? `• ${errItem.statusCode}` : ""}
+                            </TijarahBadge>
+                            <span className="font-mono text-[10px] font-bold text-text-muted">
+                              {errItem.source}
+                            </span>
+                            {errItem.method && errItem.path && (
+                              <span className="font-mono text-[10px] text-primary-sage">
+                                {errItem.method} {errItem.path}
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-semibold text-text-primary break-words">{errItem.message}</p>
+                          <p className="text-[10px] font-mono text-text-muted">
+                            {errItem.userEmail ? `${errItem.userEmail} • ` : ""}
+                            {new Date(errItem.createdAt).toLocaleString(isEn ? "en-US" : "id-ID")}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {errItem.stack && (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedErrorId(isExpanded ? null : errItem.id)}
+                              className="px-2 py-1 rounded-lg border border-border-subtle bg-surface text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                            >
+                              {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                              <span>Stack</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleResolveError(errItem.id, !errItem.resolved)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                              errItem.resolved
+                                ? "bg-surface border border-border-subtle text-text-muted hover:text-text-primary"
+                                : "bg-emerald-600 text-white hover:bg-emerald-700"
+                            }`}
+                          >
+                            {errItem.resolved ? <RotateCcw className="w-3 h-3" /> : <Check className="w-3 h-3" />}
+                            <span>{errItem.resolved ? "Buka Lagi" : "Selesai"}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpanded && errItem.stack && (
+                        <pre className="p-2.5 rounded-lg bg-slate-950 text-slate-200 text-[10px] font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
+                          {errItem.stack}
+                        </pre>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 6: HEALTH SERVER */}
         {activeTab === "health" && health && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="p-5 rounded-2xl border border-border-subtle bg-surface space-y-2">

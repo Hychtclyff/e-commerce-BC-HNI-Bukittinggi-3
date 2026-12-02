@@ -1,6 +1,17 @@
 import { pool } from "@/prisma/db";
 import { env } from "@/config/env";
 import { AppError } from "@/utils/AppError";
+import fs from "fs";
+import path from "path";
+import { spawn } from "child_process";
+import { ensureSchemaColumns } from "@/utils/schemaGuard";
+import { ensureRbacSeeded } from "@/utils/rbacSeeder";
+import {
+  listSystemErrors,
+  setSystemErrorResolved,
+  clearSystemErrors,
+  logSystemError,
+} from "@/utils/errorLog";
 
 let adminTablesEnsured = false;
 const configCache = new Map<string, { value: string; expiresAt: number }>();
@@ -545,5 +556,183 @@ export const adminService = {
       [userId, nextType, nextPos, nextActive]
     );
     return updated.rows[0];
+  },
+
+  async getMigrationStatus() {
+    await ensureAdminTables();
+    const migrationsDir = path.resolve(process.cwd(), "migrations/app");
+    let migrationFolders: string[] = [];
+    try {
+      if (fs.existsSync(migrationsDir)) {
+        migrationFolders = fs
+          .readdirSync(migrationsDir, { withFileTypes: true })
+          .filter((d) => d.isDirectory())
+          .map((d) => d.name)
+          .sort()
+          .reverse();
+      }
+    } catch {
+      migrationFolders = [];
+    }
+
+    let markerInfo: { exists: boolean; updatedAt: string | null } = {
+      exists: false,
+      updatedAt: null,
+    };
+    try {
+      const mRes = await pool.query(
+        `SELECT updated_at FROM prisma_contract.marker ORDER BY updated_at DESC LIMIT 1`
+      );
+      if (mRes.rows.length > 0) {
+        markerInfo = {
+          exists: true,
+          updatedAt: mRes.rows[0].updated_at || null,
+        };
+      }
+    } catch {
+      markerInfo = { exists: false, updatedAt: null };
+    }
+
+    const tableStats: Array<{ table: string; count: number }> = [];
+    const tablesToCheck = [
+      "core_auth.users",
+      "products.products",
+      "orders.orders",
+      "store.agents",
+      "store.system_configs",
+      "store.audit_logs",
+      "store.error_logs",
+    ];
+    for (const tbl of tablesToCheck) {
+      try {
+        const cRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM ${tbl}`);
+        tableStats.push({ table: tbl, count: Number(cRes.rows[0]?.cnt ?? 0) });
+      } catch {
+        tableStats.push({ table: tbl, count: -1 });
+      }
+    }
+
+    return {
+      migrationFolders,
+      marker: markerInfo,
+      tableStats,
+    };
+  },
+
+  async runManualMigration(mode: "schema_guard" | "rbac_seed" | "db_sync" = "schema_guard") {
+    const startedAt = Date.now();
+    try {
+      if (mode === "schema_guard") {
+        await ensureSchemaColumns();
+        return {
+          mode,
+          success: true,
+          durationMs: Date.now() - startedAt,
+          output: "Schema Guard selesai dijalankan (tabel, kolom, trigger, dan index ERP terverifikasi idempoten).",
+        };
+      }
+
+      if (mode === "rbac_seed") {
+        await ensureRbacSeeded();
+        return {
+          mode,
+          success: true,
+          durationMs: Date.now() - startedAt,
+          output: "RBAC Roles & Permissions seed berhasil disinkronkan.",
+        };
+      }
+
+      if (mode === "db_sync") {
+        const result = await new Promise<{ exitCode: number; stdout: string; stderr: string }>(
+          (resolve) => {
+            const child = spawn("bun", ["src/scripts/db-sync.ts"], {
+              cwd: process.cwd(),
+              env: { ...process.env },
+              shell: process.platform === "win32",
+            });
+            let stdout = "";
+            let stderr = "";
+            const timer = setTimeout(() => {
+              try {
+                child.kill();
+              } catch {}
+              resolve({
+                exitCode: 124,
+                stdout,
+                stderr: `${stderr}\nTimeout setelah 60 detik.`,
+              });
+            }, 60_000);
+
+            child.stdout?.on("data", (d) => {
+              stdout += d.toString();
+            });
+            child.stderr?.on("data", (d) => {
+              stderr += d.toString();
+            });
+            child.on("close", (code) => {
+              clearTimeout(timer);
+              resolve({ exitCode: code ?? 1, stdout, stderr });
+            });
+            child.on("error", (err) => {
+              clearTimeout(timer);
+              resolve({ exitCode: 1, stdout, stderr: err.message });
+            });
+          }
+        );
+
+        const combined = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join("\n");
+        if (result.exitCode !== 0) {
+          void logSystemError({
+            level: "ERROR",
+            source: "ADMIN_MIGRATION",
+            message: `Manual db_sync gagal (exitCode=${result.exitCode})`,
+            metadata: { output: combined.slice(0, 2000) },
+          });
+        }
+        return {
+          mode,
+          success: result.exitCode === 0,
+          exitCode: result.exitCode,
+          durationMs: Date.now() - startedAt,
+          output: combined || "db-sync selesai tanpa output tambahan.",
+        };
+      }
+
+      throw new AppError("Mode migrasi tidak dikenali.", 400);
+    } catch (err: any) {
+      void logSystemError({
+        level: "ERROR",
+        source: "ADMIN_MIGRATION",
+        message: err?.message || `Migrasi ${mode} gagal`,
+        stack: err?.stack || null,
+      });
+      throw err;
+    }
+  },
+
+  async clearRuntimeCaches() {
+    const clearedKeys = configCache.size;
+    configCache.clear();
+    adminTablesEnsured = false;
+    return {
+      clearedConfigKeys: clearedKeys,
+      timestamp: new Date().toISOString(),
+    };
+  },
+
+  async listErrorLogs(opts?: { status?: "all" | "open" | "resolved"; search?: string; limit?: number }) {
+    return listSystemErrors(opts);
+  },
+
+  async resolveErrorLog(id: string, resolved: boolean) {
+    const updated = await setSystemErrorResolved(id, resolved);
+    if (!updated) {
+      throw new AppError("Log error tidak ditemukan.", 404);
+    }
+    return updated;
+  },
+
+  async clearErrorLogs(onlyResolved = true) {
+    return clearSystemErrors(onlyResolved);
   },
 };
