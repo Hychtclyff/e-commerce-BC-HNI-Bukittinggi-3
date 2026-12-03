@@ -27,5 +27,9 @@ export async function adminRoutes(route: FastifyInstance) {
     protectedRoute.delete("/wa-logs", adminController.clearWaLogs);
     protectedRoute.post("/marketing/restock-run", adminController.runRestockReminders);
     protectedRoute.post("/marketing/broadcast", adminController.sendSeasonalBroadcast);
+    protectedRoute.get("/subscriptions", adminController.getSubscriptions);
+    protectedRoute.post("/subscriptions", adminController.upsertSubscription);
+    protectedRoute.put("/subscriptions/:id", adminController.upsertSubscription);
+    protectedRoute.delete("/subscriptions/:id", adminController.deleteSubscription);
   });
 }

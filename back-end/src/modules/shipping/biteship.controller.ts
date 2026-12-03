@@ -57,6 +57,12 @@ export const biteshipController = {
 
   async webhook(req: FastifyRequest, reply: FastifyReply) {
     try {
+      const body = (req.body || {}) as Record<string, any>;
+      // Ping registrasi webhook dari Biteship sering mengirim body kosong ({})
+      if (Object.keys(body).length === 0) {
+        return reply.code(200).send({ status: "ok", message: "Biteship webhook ready" });
+      }
+
       const secret = await adminService.getConfigValue("BITESHIP_WEBHOOK_SECRET", "");
       if (secret) {
         const headerSig =
@@ -67,7 +73,7 @@ export const biteshipController = {
           return responseUtil.unauthorized(reply, "Unauthorized: Invalid Biteship webhook signature");
         }
       }
-      const data = await biteshipService.handleWebhook(req.body || {});
+      const data = await biteshipService.handleWebhook(body);
       return reply.code(200).send(data);
     } catch (error: any) {
       if (error instanceof AppError) return responseUtil.appError(reply, error);

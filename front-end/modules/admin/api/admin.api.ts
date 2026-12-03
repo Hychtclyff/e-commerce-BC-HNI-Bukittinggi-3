@@ -79,6 +79,22 @@ export interface SystemErrorLogItem {
   createdAt: string;
 }
 
+export interface AdminSubscriptionItem {
+  id: string;
+  name: string;
+  category: "HOSTING" | "DATABASE" | "PAYMENT_GATEWAY" | "SHIPPING" | "MESSAGING" | "LIBRARY_OTHER" | string;
+  planName: string;
+  billingCycle: "MONTHLY" | "YEARLY" | "PAY_PER_USE" | "FREE" | string;
+  currency: "IDR" | "USD" | string;
+  costAmount: number;
+  status: "ACTIVE" | "FREE_TIER" | "TRIAL" | "EXPIRING_SOON" | "INACTIVE" | string;
+  nextBillingDate?: string | null;
+  billingUrl?: string | null;
+  notes?: string | null;
+}
+
+export type AdminSubscriptionPayload = Omit<AdminSubscriptionItem, "id"> & { id?: string };
+
 let cachedPublicAssets: SystemAssetItem[] | null = null;
 let publicAssetsPromise: Promise<SystemAssetItem[]> | null = null;
 
@@ -193,5 +209,21 @@ export const adminApi = {
       params: { all: all ? "true" : "false" },
     });
     return res.data?.data ?? res.data;
+  },
+
+  async getSubscriptions(): Promise<AdminSubscriptionItem[]> {
+    const res = await apiClient.get("/admin/subscriptions");
+    return Array.isArray(res.data?.data) ? res.data.data : [];
+  },
+
+  async saveSubscription(payload: AdminSubscriptionPayload): Promise<AdminSubscriptionItem> {
+    const res = payload.id
+      ? await apiClient.put(`/admin/subscriptions/${payload.id}`, payload)
+      : await apiClient.post("/admin/subscriptions", payload);
+    return res.data?.data ?? res.data;
+  },
+
+  async deleteSubscription(id: string): Promise<void> {
+    await apiClient.delete(`/admin/subscriptions/${id}`);
   },
 };

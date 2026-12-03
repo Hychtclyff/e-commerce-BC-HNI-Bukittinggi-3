@@ -848,4 +848,217 @@ export const adminService = {
   async clearErrorLogs(onlyResolved = true) {
     return clearSystemErrors(onlyResolved);
   },
+
+  async ensureSubscriptionsTable() {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS store.admin_service_subscriptions (
+        id VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        category VARCHAR(64) NOT NULL DEFAULT 'LIBRARY_OTHER',
+        plan_name VARCHAR(120) NOT NULL DEFAULT 'Free Tier',
+        billing_cycle VARCHAR(32) NOT NULL DEFAULT 'MONTHLY',
+        currency VARCHAR(10) NOT NULL DEFAULT 'IDR',
+        cost_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE',
+        next_billing_date DATE,
+        billing_url TEXT,
+        notes TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+
+    const countRes = await pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM store.admin_service_subscriptions`
+    );
+    if (Number(countRes.rows[0]?.cnt || 0) === 0) {
+      const defaults = [
+        {
+          id: "sub-vercel",
+          name: "Vercel",
+          category: "HOSTING",
+          planName: "Hobby (Free) / Pro ($20/bln)",
+          billingCycle: "MONTHLY",
+          currency: "USD",
+          costAmount: 0,
+          status: "FREE_TIER",
+          billingUrl: "https://vercel.com/dashboard",
+          notes: "Hosting Frontend Next.js & Edge CDN. Upgrade ke Pro jika bandwidth/team bertambah.",
+        },
+        {
+          id: "sub-render",
+          name: "Render",
+          category: "HOSTING",
+          planName: "Free / Starter ($7/bln)",
+          billingCycle: "MONTHLY",
+          currency: "USD",
+          costAmount: 0,
+          status: "FREE_TIER",
+          billingUrl: "https://dashboard.render.com",
+          notes: "Hosting Backend Fastify API. Upgrade ke Starter untuk menghindari cold start.",
+        },
+        {
+          id: "sub-supabase",
+          name: "Supabase",
+          category: "DATABASE",
+          planName: "Free Tier / Pro ($25/bln)",
+          billingCycle: "MONTHLY",
+          currency: "USD",
+          costAmount: 0,
+          status: "FREE_TIER",
+          billingUrl: "https://supabase.com/dashboard",
+          notes: "Database PostgreSQL & Storage media produk.",
+        },
+        {
+          id: "sub-xendit",
+          name: "Xendit",
+          category: "PAYMENT_GATEWAY",
+          planName: "Pay-as-you-go (Biaya per transaksi)",
+          billingCycle: "PAY_PER_USE",
+          currency: "IDR",
+          costAmount: 0,
+          status: "ACTIVE",
+          billingUrl: "https://dashboard.xendit.co",
+          notes: "Payment gateway QRIS, Virtual Account, & E-Wallet.",
+        },
+        {
+          id: "sub-biteship",
+          name: "Biteship",
+          category: "SHIPPING",
+          planName: "Pay-as-you-go (Saldo Ongkir & API)",
+          billingCycle: "PAY_PER_USE",
+          currency: "IDR",
+          costAmount: 0,
+          status: "ACTIVE",
+          billingUrl: "https://dashboard.biteship.com",
+          notes: "Integrasi cek ongkir, order kurir, dan pelacakan resi otomatis.",
+        },
+        {
+          id: "sub-whatsapp",
+          name: "WhatsApp Gateway (Fonnte)",
+          category: "MESSAGING",
+          planName: "Starter / Reguler",
+          billingCycle: "MONTHLY",
+          currency: "IDR",
+          costAmount: 0,
+          status: "ACTIVE",
+          billingUrl: "https://md.fonnte.com",
+          notes: "Notifikasi order status PAID, resi pengiriman, dan pengingat restock.",
+        },
+      ];
+      for (const item of defaults) {
+        await pool.query(
+          `INSERT INTO store.admin_service_subscriptions
+             (id, name, category, plan_name, billing_cycle, currency, cost_amount, status, billing_url, notes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            item.id,
+            item.name,
+            item.category,
+            item.planName,
+            item.billingCycle,
+            item.currency,
+            item.costAmount,
+            item.status,
+            item.billingUrl,
+            item.notes,
+          ]
+        );
+      }
+    }
+  },
+
+  async listSubscriptions() {
+    await this.ensureSubscriptionsTable();
+    const res = await pool.query(`
+      SELECT id, name, category,
+             plan_name AS "planName",
+             billing_cycle AS "billingCycle",
+             currency,
+             cost_amount::float AS "costAmount",
+             status,
+             TO_CHAR(next_billing_date, 'YYYY-MM-DD') AS "nextBillingDate",
+             billing_url AS "billingUrl",
+             notes,
+             created_at AS "createdAt",
+             updated_at AS "updatedAt"
+      FROM store.admin_service_subscriptions
+      ORDER BY created_at ASC
+    `);
+    return res.rows || [];
+  },
+
+  async upsertSubscription(payload: {
+    id?: string;
+    name: string;
+    category?: string;
+    planName?: string;
+    billingCycle?: string;
+    currency?: string;
+    costAmount?: number;
+    status?: string;
+    nextBillingDate?: string | null;
+    billingUrl?: string | null;
+    notes?: string | null;
+  }) {
+    await this.ensureSubscriptionsTable();
+    const name = String(payload.name || "").trim();
+    if (!name) {
+      throw new AppError("Nama layanan / library wajib diisi.", 400);
+    }
+    const id = payload.id?.trim() || `sub-${Date.now()}`;
+    const res = await pool.query(
+      `INSERT INTO store.admin_service_subscriptions
+         (id, name, category, plan_name, billing_cycle, currency, cost_amount, status, next_billing_date, billing_url, notes, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11, NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         name = EXCLUDED.name,
+         category = EXCLUDED.category,
+         plan_name = EXCLUDED.plan_name,
+         billing_cycle = EXCLUDED.billing_cycle,
+         currency = EXCLUDED.currency,
+         cost_amount = EXCLUDED.cost_amount,
+         status = EXCLUDED.status,
+         next_billing_date = EXCLUDED.next_billing_date,
+         billing_url = EXCLUDED.billing_url,
+         notes = EXCLUDED.notes,
+         updated_at = NOW()
+       RETURNING id, name, category,
+                 plan_name AS "planName",
+                 billing_cycle AS "billingCycle",
+                 currency,
+                 cost_amount::float AS "costAmount",
+                 status,
+                 TO_CHAR(next_billing_date, 'YYYY-MM-DD') AS "nextBillingDate",
+                 billing_url AS "billingUrl",
+                 notes`,
+      [
+        id,
+        name,
+        String(payload.category || "LIBRARY_OTHER").toUpperCase(),
+        String(payload.planName || "Free Tier").trim(),
+        String(payload.billingCycle || "MONTHLY").toUpperCase(),
+        String(payload.currency || "IDR").toUpperCase(),
+        Math.max(0, Number(payload.costAmount || 0)),
+        String(payload.status || "ACTIVE").toUpperCase(),
+        payload.nextBillingDate ? payload.nextBillingDate : null,
+        payload.billingUrl || null,
+        payload.notes || null,
+      ]
+    );
+    return res.rows[0];
+  },
+
+  async deleteSubscription(id: string) {
+    await this.ensureSubscriptionsTable();
+    const res = await pool.query(
+      `DELETE FROM store.admin_service_subscriptions WHERE id = $1`,
+      [id]
+    );
+    if ((res.rowCount ?? 0) === 0) {
+      throw new AppError("Data langganan tidak ditemukan.", 404);
+    }
+    return true;
+  },
 };

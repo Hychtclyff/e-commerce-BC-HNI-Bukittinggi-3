@@ -176,4 +176,36 @@ export const adminController = {
       message: "Broadcast promo musiman selesai diproses.",
     });
   },
+
+  async getSubscriptions(_req: FastifyRequest, reply: FastifyReply) {
+    const data = await adminService.listSubscriptions();
+    return responseUtil.success({
+      reply,
+      data,
+      message: "Daftar layanan & langganan berbayar berhasil dimuat.",
+    });
+  },
+
+  async upsertSubscription(req: FastifyRequest<{ Params: { id?: string } }>, reply: FastifyReply) {
+    const body = (req.body || {}) as Record<string, any>;
+    const data = await adminService.upsertSubscription({
+      ...body,
+      name: String(body.name || ""),
+      id: req.params?.id || body.id,
+    });
+    return responseUtil.success({
+      reply,
+      data,
+      message: `Layanan ${data.name} berhasil disimpan.`,
+    });
+  },
+
+  async deleteSubscription(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    await adminService.deleteSubscription(req.params.id);
+    return responseUtil.success({
+      reply,
+      data: null,
+      message: "Data layanan/langganan berhasil dihapus.",
+    });
+  },
 };

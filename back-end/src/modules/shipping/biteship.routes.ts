@@ -20,6 +20,24 @@ export async function shippingRoutes(route: FastifyInstance) {
 }
 
 export async function webhookRoutes(route: FastifyInstance) {
+  // Izinkan POST dengan Content-Type: application/json dan body kosong (ping registrasi Biteship)
+  route.addContentTypeParser(
+    "application/json",
+    { parseAs: "string" },
+    (_req, body, done) => {
+      const raw = typeof body === "string" ? body.trim() : "";
+      if (!raw) {
+        done(null, {});
+        return;
+      }
+      try {
+        done(null, JSON.parse(raw));
+      } catch (err: any) {
+        done(err, undefined);
+      }
+    }
+  );
+
   // POST /api/v1/webhooks/biteship (Open endpoint for Biteship status updates)
   route.post("/biteship", biteshipController.webhook);
 }

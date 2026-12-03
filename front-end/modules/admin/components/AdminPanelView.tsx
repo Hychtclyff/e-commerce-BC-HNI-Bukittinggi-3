@@ -27,7 +27,9 @@ import {
   ChevronDown,
   ChevronUp,
   MessageCircle,
+  CreditCard,
 } from "lucide-react";
+import { AdminSubscriptionsTab } from "./AdminSubscriptionsTab";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
 import { TijarahAsyncSelect } from "@/components/atom/TijarahAsyncSelect";
@@ -45,7 +47,7 @@ import {
   SystemErrorLogItem,
 } from "../api/admin.api";
 
-type AdminTab = "assets" | "configs" | "users" | "migrations" | "errors" | "wa_logs" | "health" | "audit";
+type AdminTab = "assets" | "configs" | "subscriptions" | "users" | "migrations" | "errors" | "wa_logs" | "health" | "audit";
 
 const USER_TYPE_OPTIONS = [
   { id: "OWNER", label: "OWNER (Pemilik)", keywords: "owner pemilik" },
@@ -346,6 +348,7 @@ export function AdminPanelView() {
           {[
             { id: "assets" as const, label: isEn ? "Assets & Logos" : "Asset & Logo", icon: <ImageIcon className="w-4 h-4" /> },
             { id: "configs" as const, label: isEn ? "Centralized API & Config" : "API & Config Terpusat", icon: <KeyRound className="w-4 h-4" /> },
+            { id: "subscriptions" as const, label: isEn ? "Paid Services & Subs" : "Langganan & Layanan", icon: <CreditCard className="w-4 h-4" /> },
             { id: "users" as const, label: isEn ? "Users, Roles & Positions" : "User, Role & Position", icon: <Users className="w-4 h-4" /> },
             { id: "migrations" as const, label: isEn ? "Migrations & DB" : "Migrasi & Sistem", icon: <Database className="w-4 h-4" /> },
             {
@@ -633,6 +636,9 @@ export function AdminPanelView() {
             </div>
           </div>
         )}
+
+        {/* TAB 2b: LANGGANAN & LAYANAN BERBAYAR */}
+        {activeTab === "subscriptions" && <AdminSubscriptionsTab isEn={isEn} />}
 
         {/* TAB 3: USER, ROLE & POSITION */}
         {activeTab === "users" && (
