@@ -154,4 +154,38 @@ describe("Dynamic Multi-Condition Voucher Engine", () => {
       })
     ).rejects.toThrow("usage limit");
   });
+
+  it("enforces requireAllAllowedSkus bundle rule: fails when partial SKUs and passes when all SKUs are in cart", async () => {
+    state.vouchers.push({
+      id: "v-bundle-1",
+      code: "KAMARMANDI",
+      title: "Paket Kamar Mandi",
+      discountType: "FIXED",
+      discountValue: 15000,
+      minPurchase: 0,
+      maxDiscount: null,
+      quota: 50,
+      usedCount: 0,
+      isActive: true,
+      validUntil: new Date(Date.now() + 86400_000),
+      conditions: {
+        allowedProductSkus: ["SABUN-01", "PASTA-01"],
+        requireAllAllowedSkus: true,
+      },
+    });
+
+    await expect(
+      voucherService.validateVoucher("KAMARMANDI", 100000, 0, "id", "u-agent-1", {
+        items: [{ sku: "SABUN-01", qty: 1, tpPoints: 5 }],
+      })
+    ).rejects.toThrow("Semua produk dalam paket promo");
+
+    const res = await voucherService.validateVoucher("KAMARMANDI", 100000, 0, "id", "u-agent-1", {
+      items: [
+        { sku: "SABUN-01", qty: 1, tpPoints: 5 },
+        { sku: "PASTA-01", qty: 1, tpPoints: 5 },
+      ],
+    });
+    expect(res.discountAmount).toBe(15000);
+  });
 });

@@ -117,6 +117,7 @@ export const id = {
     payment_method_not_allowed: "Metode pembayaran yang dipilih tidak memenuhi syarat kupon.",
     category_not_allowed: "Produk di keranjang tidak termasuk kategori yang memenuhi syarat kupon.",
     product_not_allowed: "Produk di keranjang tidak termasuk daftar SKU promo kupon ini.",
+    bundle_products_incomplete: "Semua produk dalam paket promo harus ada di keranjang untuk menggunakan kupon ini.",
     day_of_week_not_allowed: "Kupon ini hanya berlaku pada hari tertentu sesuai jadwal promo.",
     shipping_type_not_allowed: "Metode pengambilan/pengiriman tidak memenuhi syarat kupon.",
     channel_not_allowed: "Kupon ini tidak berlaku untuk channel transaksi ini.",

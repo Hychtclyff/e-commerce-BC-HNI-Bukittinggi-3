@@ -1217,7 +1217,10 @@ export const storeApi = {
       if (res.data?.data && Array.isArray(res.data.data)) {
         const mapped: StoreProductKnowledge[] = res.data.data.map((pk) => ({
           id: String(pk.id),
-          sku: String(pk.sku || ""),
+          productId: pk.productId || pk.product_id || null,
+          linkedProductName: pk.linkedProductName || null,
+          linkedProductSku: pk.linkedProductSku || null,
+          sku: String(pk.sku || pk.hni_code || pk.linkedProductSku || ""),
           name: String(pk.name || ""),
           category: String(pk.category || "Herbal"),
           bpomNumber: String(pk.bpomNumber || pk.bpom_number || ""),
@@ -1249,15 +1252,22 @@ export const storeApi = {
 
   async createProductKnowledge(payload: ProductKnowledgePayload): Promise<IStoreMutationResult> {
     const res = await apiClient.post("/store/product-knowledge", {
+      productId: payload.productId || null,
       name: payload.name,
+      sku: payload.sku,
       hni_code: payload.sku,
       category: payload.category,
       benefits: payload.benefits,
       composition: payload.composition,
+      bpomNumber: payload.bpomNumber,
       bpom_number: payload.bpomNumber,
+      halalNumber: payload.halalNumber,
       halal_status: payload.halalNumber,
+      usageRules: payload.usageRules,
       usage_guidelines: payload.usageRules,
+      imageUrl: payload.imageUrl,
       image_url: payload.imageUrl,
+      galleryUrls: payload.galleryUrls,
       gallery_urls: payload.galleryUrls,
     });
     return {
@@ -1268,15 +1278,22 @@ export const storeApi = {
 
   async updateProductKnowledge(id: string, payload: ProductKnowledgePayload): Promise<IStoreMutationResult> {
     const res = await apiClient.put(`/store/product-knowledge/${id}`, {
+      productId: payload.productId ?? null,
       name: payload.name,
+      sku: payload.sku,
       hni_code: payload.sku,
       category: payload.category,
       benefits: payload.benefits,
       composition: payload.composition,
+      bpomNumber: payload.bpomNumber,
       bpom_number: payload.bpomNumber,
+      halalNumber: payload.halalNumber,
       halal_status: payload.halalNumber,
+      usageRules: payload.usageRules,
       usage_guidelines: payload.usageRules,
+      imageUrl: payload.imageUrl,
       image_url: payload.imageUrl,
+      galleryUrls: payload.galleryUrls,
       gallery_urls: payload.galleryUrls,
     });
     return {

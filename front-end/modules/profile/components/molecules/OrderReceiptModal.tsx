@@ -7,7 +7,6 @@ import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahModal } from "@/components/atom/tijarahModal";
 import { useProfileTranslation } from "../../hooks/useProfileTranslation";
 import { formatCurrency } from "@/utils/formatters";
-import { sanitizeClonedDocForHtml2Canvas } from "@/utils/html2canvasSafeColors";
 import {
   FileText,
   Truck,
@@ -58,7 +57,7 @@ export function OrderReceiptModal({ order, onClose }: OrderReceiptModalProps) {
     if (typeof window === "undefined") return;
     try {
       setIsGeneratingPdf(true);
-      const html2canvas = (await import("html2canvas")).default;
+      const html2canvas = (await import("html2canvas-pro")).default;
       const { jsPDF } = await import("jspdf");
 
       const element = document.getElementById(`profile-receipt-printable-${invoiceNumber}`);
@@ -71,10 +70,6 @@ export function OrderReceiptModal({ order, onClose }: OrderReceiptModalProps) {
         useCORS: true,
         logging: false,
         backgroundColor: "#ffffff",
-        onclone: (clonedDoc) => {
-          const clonedEl = clonedDoc.getElementById(`profile-receipt-printable-${invoiceNumber}`);
-          sanitizeClonedDocForHtml2Canvas(clonedDoc, clonedEl);
-        },
       });
 
       const imgData = canvas.toDataURL("image/png");

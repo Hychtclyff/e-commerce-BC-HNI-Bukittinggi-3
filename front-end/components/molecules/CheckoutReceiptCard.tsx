@@ -23,7 +23,6 @@ import {
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge, TijarahBadgeVariant } from "@/components/atom/tijarahBadge";
 import { TijarahAlert } from "@/components/atom/tijarahAlert";
-import { sanitizeClonedDocForHtml2Canvas } from "@/utils/html2canvasSafeColors";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 import { OrderReceiptResponse, OrderStatusType } from "@/types/checkout.types";
 import { ReceiptTemplate } from "@/modules/store/components/organism/templates/ReceiptTemplate";
@@ -262,7 +261,7 @@ export const CheckoutReceiptCard: React.FC<CheckoutReceiptCardProps> = ({
       setIsGeneratingPdf(true);
       toast.info("Memproses PDF", "Sedang merender nota/resi resmi...");
 
-      const html2canvas = (await import("html2canvas")).default;
+      const html2canvas = (await import("html2canvas-pro")).default;
       const { jsPDF } = await import("jspdf");
 
       const element =
@@ -277,12 +276,6 @@ export const CheckoutReceiptCard: React.FC<CheckoutReceiptCardProps> = ({
         useCORS: true,
         logging: false,
         backgroundColor: "#ffffff",
-        onclone: (clonedDoc) => {
-          const clonedEl =
-            clonedDoc.getElementById(`erp-receipt-printable-${receipt.orderNumber}`) ||
-            clonedDoc.getElementById(`receipt-printable-${receipt.orderNumber}`);
-          sanitizeClonedDocForHtml2Canvas(clonedDoc, clonedEl);
-        },
       });
 
       const imgData = canvas.toDataURL("image/png");

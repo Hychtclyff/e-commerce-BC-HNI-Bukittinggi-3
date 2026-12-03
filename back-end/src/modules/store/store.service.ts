@@ -1112,7 +1112,7 @@ export const storeService = {
        RETURNING *`,
       [
         payload.name,
-        payload.sku,
+        payload.sku || payload.hni_code || null,
         payload.category,
         payload.price,
         payload.allowAgentPrice === false ? payload.price : payload.agentPrice,
@@ -2159,7 +2159,7 @@ export const storeService = {
         id,
         payload.merchantId || null,
         payload.name,
-        payload.sku,
+        payload.sku || payload.hni_code || null,
         payload.category,
         payload.price,
         payload.stock || 0,
@@ -2283,18 +2283,21 @@ export const storeService = {
         COALESCE(
           json_agg(
             json_build_object(
-              'id', pt.id,
-              'customerName', pt.author_name,
-              'customerRole', pt.author_rank,
-              'rating', pt.rating,
-              'content', pt.comment,
-              'date', TO_CHAR(pt.created_at, 'DD Mon YYYY')
+              'id', pr.id,
+              'customerName', pr.user_name,
+              'customerRole', COALESCE(pr.author_role, CASE WHEN pr.is_verified_purchase THEN 'Pembeli Terverifikasi' ELSE 'Pelanggan' END),
+              'rating', pr.rating,
+              'content', pr.comment,
+              'date', TO_CHAR(pr.created_at, 'DD Mon YYYY')
             )
-          ) FILTER (WHERE pt.id IS NOT NULL), '[]'
+            ORDER BY pr.created_at DESC
+          ) FILTER (WHERE pr.id IS NOT NULL), '[]'
         ) as testimonials
       FROM store.product_knowledge pk
       LEFT JOIN products.products p ON p.id = pk.product_id
-      LEFT JOIN store.product_testimonials pt ON pt.product_id = pk.id
+      LEFT JOIN products.reviews pr
+        ON pr.knowledge_id = pk.id
+        OR (pk.product_id IS NOT NULL AND pr.product_id = pk.product_id)
       GROUP BY pk.id, p.name, p.sku
       ORDER BY pk.created_at ASC
     `);
@@ -2319,10 +2322,11 @@ export const storeService = {
   },
 
   async createProductKnowledge(payload: any) {
-    if (payload.productId) {
+    const productId = payload.productId ?? payload.product_id ?? null;
+    if (productId) {
       const dup = await pool.query(
         `SELECT id, name FROM store.product_knowledge WHERE product_id = $1 LIMIT 1`,
-        [payload.productId]
+        [productId]
       );
       if (dup.rows.length > 0) {
         throw new AppError(`Produk ini sudah memiliki relasi khasiat (${dup.rows[0].name}). Relasi bersifat 1-to-1.`, 400);
@@ -2336,56 +2340,67 @@ export const storeService = {
        RETURNING *`,
       [
         id,
-        payload.productId || null,
+        productId || null,
         payload.name,
-        payload.sku,
+        payload.sku || payload.hni_code || null,
         payload.category,
         payload.benefits || [],
         payload.composition || [],
-        payload.bpomNumber,
-        payload.halalNumber,
-        payload.usageRules,
-        payload.imageUrl || null,
-        payload.galleryUrls || [],
+        payload.bpomNumber ?? payload.bpom_number ?? null,
+        payload.halalNumber ?? payload.halal_status ?? null,
+        payload.usageRules ?? payload.usage_guidelines ?? null,
+        payload.imageUrl ?? payload.image_url ?? null,
+        payload.galleryUrls ?? payload.gallery_urls ?? [],
       ]
     );
     return res.rows[0];
   },
 
   async updateProductKnowledge(id: string, payload: any) {
-    if (payload.productId) {
+    const rawProductId = payload.productId !== undefined ? payload.productId : payload.product_id;
+    const hasProductId = rawProductId !== undefined;
+    const nextProductId = rawProductId ? String(rawProductId).trim() : null;
+
+    if (nextProductId) {
       const dup = await pool.query(
         `SELECT id, name FROM store.product_knowledge WHERE product_id = $1 AND id <> $2 LIMIT 1`,
-        [payload.productId, id]
+        [nextProductId, id]
       );
       if (dup.rows.length > 0) {
         throw new AppError(`Produk ini sudah tertaut ke khasiat lain (${dup.rows[0].name}). Relasi bersifat 1-to-1.`, 400);
       }
     }
+    const nextSku = payload.sku ?? payload.hni_code ?? null;
+
     const res = await pool.query(
       `UPDATE store.product_knowledge
-       SET product_id = COALESCE($1, product_id),
-           name = COALESCE($2, name),
-           category = COALESCE($3, category),
-           benefits = COALESCE($4, benefits),
-           composition = COALESCE($5, composition),
-           bpom_number = COALESCE($6, bpom_number),
-           halal_status = COALESCE($7, halal_status),
-           usage_guidelines = COALESCE($8, usage_guidelines),
-           image_url = COALESCE($9, image_url),
+       SET product_id = CASE WHEN $1::boolean THEN $2 ELSE product_id END,
+           name = COALESCE($3, name),
+           hni_code = COALESCE($4, hni_code),
+           category = COALESCE($5, category),
+           benefits = COALESCE($6, benefits),
+           composition = COALESCE($7, composition),
+           bpom_number = COALESCE($8, bpom_number),
+           halal_status = COALESCE($9, halal_status),
+           usage_guidelines = COALESCE($10, usage_guidelines),
+           image_url = COALESCE($11, image_url),
+           gallery_urls = COALESCE($12, gallery_urls),
            updated_at = NOW()
-       WHERE id = $10
+       WHERE id = $13
        RETURNING *`,
       [
-        payload.productId ?? null,
-        payload.name,
-        payload.category,
-        payload.benefits,
-        payload.composition,
-        payload.bpomNumber,
-        payload.halalNumber,
-        payload.usageRules,
-        payload.imageUrl,
+        hasProductId,
+        nextProductId,
+        payload.name ?? null,
+        nextSku,
+        payload.category ?? null,
+        payload.benefits ?? null,
+        payload.composition ?? null,
+        payload.bpomNumber ?? payload.bpom_number ?? null,
+        payload.halalNumber ?? payload.halal_status ?? null,
+        payload.usageRules ?? payload.usage_guidelines ?? null,
+        payload.imageUrl ?? payload.image_url ?? null,
+        payload.galleryUrls ?? payload.gallery_urls ?? null,
         id,
       ]
     );
@@ -2455,27 +2470,34 @@ export const storeService = {
     }
   },
 
-  async createTestimonial(productId: string, payload: any) {
+  async createTestimonial(knowledgeId: string, payload: any) {
     const id = `TST-${Date.now().toString().slice(-4)}`;
+    const pkRes = await pool.query(
+      `SELECT product_id FROM store.product_knowledge WHERE id = $1 LIMIT 1`,
+      [knowledgeId]
+    );
+    const linkedProductId = pkRes.rows[0]?.product_id || knowledgeId;
     const res = await pool.query(
-      `INSERT INTO store.product_testimonials 
-       (id, product_id, author_name, author_rank, rating, comment)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO products.reviews
+       (id, product_id, knowledge_id, user_id, user_name, author_role, source, rating, comment, is_verified_purchase)
+       VALUES ($1, $2, $3, NULL, $4, $5, 'ADMIN_CURATED', $6, $7, false)
        RETURNING *`,
       [
         id,
-        productId,
+        linkedProductId,
+        knowledgeId,
         payload.customerName,
         payload.customerRole || 'Pelanggan HNI',
-        payload.rating || 5,
-        payload.content,
+        Math.min(5, Math.max(1, Number(payload.rating || 5))),
+        payload.content || '',
       ]
     );
     return res.rows[0];
   },
 
   async deleteTestimonial(id: string) {
-    const res = await pool.query('DELETE FROM store.product_testimonials WHERE id = $1', [id]);
+    const res = await pool.query('DELETE FROM products.reviews WHERE id = $1', [id]);
+    await pool.query('DELETE FROM store.product_testimonials WHERE id = $1', [id]).catch(() => {});
     return (res.rowCount ?? 0) > 0;
   },
 

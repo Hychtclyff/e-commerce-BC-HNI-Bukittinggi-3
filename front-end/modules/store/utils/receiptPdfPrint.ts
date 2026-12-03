@@ -1,12 +1,11 @@
 import type { StoreOrder } from "../types/store.types";
-import { sanitizeClonedDocForHtml2Canvas } from "@/utils/html2canvasSafeColors";
 
 export async function downloadReceiptElementPdf(
   node: HTMLElement,
   orderNumber: string
 ): Promise<void> {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-    import("html2canvas"),
+    import("html2canvas-pro"),
     import("jspdf"),
   ]);
 
@@ -22,7 +21,9 @@ export async function downloadReceiptElementPdf(
       logging: false,
       onclone: (clonedDoc) => {
         const clonedEl = clonedDoc.getElementById(markerId);
-        sanitizeClonedDocForHtml2Canvas(clonedDoc, clonedEl);
+        if (clonedEl) {
+          clonedEl.style.opacity = "1";
+        }
       },
     });
 

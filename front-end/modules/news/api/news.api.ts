@@ -28,12 +28,21 @@ export const newsApi = {
         return res.data.data.map((item: any) => ({
           id: String(item.id),
           title: String(item.title || ""),
+          titleEn: item.titleEn || item.title_en || undefined,
           slug: String(item.slug || item.id || ""),
           content: String(item.content || ""),
+          contentEn: item.contentEn || item.content_en || undefined,
           excerpt: String(item.excerpt || item.summary || ""),
           summary: String(item.summary || item.excerpt || ""),
+          summaryEn: item.summaryEn || item.summary_en || undefined,
           category: (item.category || "EDUKASI") as any,
           tags: Array.isArray(item.tags) ? item.tags : (item.tags ? [String(item.tags)] : []),
+          taggedProductIds: Array.isArray(item.taggedProductIds)
+            ? item.taggedProductIds
+            : Array.isArray(item.tagged_product_ids)
+            ? item.tagged_product_ids
+            : [],
+          taggedProducts: Array.isArray(item.taggedProducts) ? item.taggedProducts : undefined,
           thumbnailUrl: item.thumbnail_url || item.thumbnailUrl || undefined,
           status: (item.status || "PUBLISHED") as any,
           views: Number(item.views || 0),
@@ -58,12 +67,21 @@ export const newsApi = {
         return {
           id: String(item.id),
           title: String(item.title || ""),
+          titleEn: item.titleEn || item.title_en || undefined,
           slug: String(item.slug || item.id || ""),
           content: String(item.content || ""),
+          contentEn: item.contentEn || item.content_en || undefined,
           excerpt: String(item.excerpt || item.summary || ""),
           summary: String(item.summary || item.excerpt || ""),
+          summaryEn: item.summaryEn || item.summary_en || undefined,
           category: (item.category || "EDUKASI") as any,
           tags: Array.isArray(item.tags) ? item.tags : [],
+          taggedProductIds: Array.isArray(item.taggedProductIds)
+            ? item.taggedProductIds
+            : Array.isArray(item.tagged_product_ids)
+            ? item.tagged_product_ids
+            : [],
+          taggedProducts: Array.isArray(item.taggedProducts) ? item.taggedProducts : undefined,
           thumbnailUrl: item.thumbnail_url || item.thumbnailUrl || undefined,
           status: (item.status || "PUBLISHED") as any,
           views: Number(item.views || 0),
@@ -84,13 +102,20 @@ export const newsApi = {
     try {
       const res = await apiClient.post<{ status: string; message: string; data: any }>("/news", {
         title: payload.title,
+        titleEn: payload.titleEn,
         slug: payload.slug,
         content: payload.content,
-        excerpt: payload.excerpt,
+        contentEn: payload.contentEn,
+        summary: payload.summary ?? payload.excerpt ?? "",
+        summaryEn: payload.summaryEn,
+        excerpt: payload.excerpt ?? payload.summary ?? "",
         category: payload.category,
         tags: payload.tags,
+        taggedProductIds: payload.taggedProductIds || [],
+        thumbnailUrl: payload.thumbnailUrl,
         thumbnail_url: payload.thumbnailUrl,
         status: payload.status,
+        authorName: payload.authorName,
       });
 
       return {
@@ -110,13 +135,20 @@ export const newsApi = {
     try {
       const res = await apiClient.put<{ status: string; message: string }>(`/news/${id}`, {
         title: payload.title,
+        titleEn: payload.titleEn,
         slug: payload.slug,
         content: payload.content,
-        excerpt: payload.excerpt,
+        contentEn: payload.contentEn,
+        summary: payload.summary ?? payload.excerpt,
+        summaryEn: payload.summaryEn,
+        excerpt: payload.excerpt ?? payload.summary,
         category: payload.category,
         tags: payload.tags,
+        taggedProductIds: payload.taggedProductIds,
+        thumbnailUrl: payload.thumbnailUrl,
         thumbnail_url: payload.thumbnailUrl,
         status: payload.status,
+        authorName: payload.authorName,
       });
 
       return {

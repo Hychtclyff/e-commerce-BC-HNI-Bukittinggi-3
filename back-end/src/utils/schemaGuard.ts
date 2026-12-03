@@ -195,6 +195,26 @@ export async function ensureSchemaColumns(): Promise<void> {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`,
+      `CREATE TABLE IF NOT EXISTS products.reviews (
+        id VARCHAR(64) PRIMARY KEY,
+        product_id VARCHAR(255) NOT NULL,
+        knowledge_id VARCHAR(64),
+        user_id VARCHAR(255),
+        order_id VARCHAR(255),
+        user_name VARCHAR(255) NOT NULL,
+        author_role VARCHAR(100),
+        source VARCHAR(32) NOT NULL DEFAULT 'CUSTOMER',
+        rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+        comment TEXT,
+        is_verified_purchase BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `ALTER TABLE products.reviews
+        ADD COLUMN IF NOT EXISTS knowledge_id VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS author_role VARCHAR(100),
+        ADD COLUMN IF NOT EXISTS source VARCHAR(32) NOT NULL DEFAULT 'CUSTOMER'`,
+      `ALTER TABLE products.reviews ALTER COLUMN user_id DROP NOT NULL`,
       `CREATE TABLE IF NOT EXISTS store.product_testimonials (
         id VARCHAR(64) PRIMARY KEY,
         product_id VARCHAR(64) NOT NULL,
@@ -204,6 +224,22 @@ export async function ensureSchemaColumns(): Promise<void> {
         comment TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`,
+      `INSERT INTO products.reviews (id, product_id, knowledge_id, user_id, user_name, author_role, source, rating, comment, is_verified_purchase, created_at, updated_at)
+       SELECT pt.id,
+              COALESCE(pk.product_id, pt.product_id),
+              pt.product_id,
+              NULL,
+              pt.author_name,
+              pt.author_rank,
+              'ADMIN_CURATED',
+              LEAST(5, GREATEST(1, COALESCE(pt.rating, 5))),
+              pt.comment,
+              false,
+              pt.created_at,
+              pt.created_at
+       FROM store.product_testimonials pt
+       LEFT JOIN store.product_knowledge pk ON pk.id = pt.product_id
+       ON CONFLICT (id) DO NOTHING`,
       `CREATE TABLE IF NOT EXISTS store.hsis_endpoints (
         id VARCHAR(64) PRIMARY KEY,
         name VARCHAR(150) NOT NULL,

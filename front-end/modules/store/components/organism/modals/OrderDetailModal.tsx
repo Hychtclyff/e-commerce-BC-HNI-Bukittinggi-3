@@ -457,7 +457,7 @@ export const OrderDetailModal: React.FC<IOrderDetailModalProps> = ({
       <div
         ref={hiddenReceiptRef}
         aria-hidden="true"
-        className="fixed -left-[9999px] top-0 pointer-events-none opacity-0"
+        className="fixed -left-[9999px] top-0 pointer-events-none"
       >
         <ReceiptTemplate order={order} />
       </div>

@@ -74,6 +74,11 @@ export function useTijarahTour({
     });
 
     driverRef.current = instance;
+    try {
+      window.localStorage.setItem(storageKey, "1");
+    } catch {
+      // ignore storage quota errors
+    }
     instance.drive();
   }, [tourKey, isEn, customSteps]);
 
@@ -138,7 +143,6 @@ export const TijarahTourButton: React.FC<TijarahTourButtonProps> = ({
 };
 
 export const TOUR_AUTOSTART_KEYS = new Set<CustomerTourKey>([
-  "landing",
   "shop",
   "checkout_shipping",
   "order_detail",
@@ -184,6 +188,7 @@ export const FloatingTourTrigger: React.FC = () => {
   const pathname = usePathname();
   const locale = useLocale();
   const isEn = locale === "en";
+  const floatingDriverRef = useRef<Driver | null>(null);
 
   const resolveTourKey = useCallback((): CustomerTourKey | null => {
     const hasCartSheet =
@@ -205,6 +210,10 @@ export const FloatingTourTrigger: React.FC = () => {
         if (fallbackToLanding) startTour();
         return;
       }
+      if (floatingDriverRef.current) {
+        floatingDriverRef.current.destroy();
+        floatingDriverRef.current = null;
+      }
       const instance = driver({
         showProgress: true,
         animate: true,
@@ -219,8 +228,11 @@ export const FloatingTourTrigger: React.FC = () => {
         steps,
         onDestroyed: () => {
           markTourSeen(typeof window !== "undefined" ? window.localStorage : null, key);
+          floatingDriverRef.current = null;
         },
       });
+      floatingDriverRef.current = instance;
+      markTourSeen(typeof window !== "undefined" ? window.localStorage : null, key);
       instance.drive();
     },
     [isEn, startTour]
@@ -233,6 +245,16 @@ export const FloatingTourTrigger: React.FC = () => {
   };
 
   const activeKey = resolveTourKey();
+
+  // Bersihkan overlay tour aktif jika user berpindah halaman
+  useEffect(() => {
+    return () => {
+      if (floatingDriverRef.current) {
+        floatingDriverRef.current.destroy();
+        floatingDriverRef.current = null;
+      }
+    };
+  }, [pathname]);
 
   // FR-17: Auto-start 1x pada pengguna baru di halaman utama pemesanan & pelacakan
   useEffect(() => {

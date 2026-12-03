@@ -32,12 +32,14 @@ export interface NewsPayload {
   content: string;
   contentEn?: string;
   excerpt?: string;
+  summary?: string;
   summaryEn?: string;
   category: NewsCategory;
   tags?: string[];
   taggedProductIds?: string[];
   thumbnailUrl?: string;
   status: NewsStatus;
+  authorName?: string;
   publishedAt?: string;
 }
 

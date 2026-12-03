@@ -546,8 +546,13 @@ export default function ProductDetailClient({ product }: IProductDetailClientPro
                   className="rounded-2xl border border-border-subtle bg-surface p-4 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-bold text-text-primary">{rev.userName}</span>
+                      {rev.authorRole && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-sage/10 text-primary-sage text-[10px] font-semibold">
+                          {rev.authorRole}
+                        </span>
+                      )}
                       {rev.isVerifiedPurchase && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
                           <BadgeCheck className="w-3 h-3" /> Pembeli Terverifikasi

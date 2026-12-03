@@ -119,6 +119,7 @@ export const en: Dictionary = {
     payment_method_not_allowed: "The selected payment method is not eligible for this voucher.",
     category_not_allowed: "Your cart items do not match the eligible product categories for this voucher.",
     product_not_allowed: "Your cart items do not match the eligible product SKUs for this voucher.",
+    bundle_products_incomplete: "All products in this promo bundle must be in your cart to use this voucher.",
     day_of_week_not_allowed: "This voucher is only valid on specific scheduled days.",
     shipping_type_not_allowed: "The selected pickup/delivery type is not eligible for this voucher.",
     channel_not_allowed: "This voucher is not valid for this transaction channel.",

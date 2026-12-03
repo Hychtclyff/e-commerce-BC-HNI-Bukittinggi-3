@@ -19,9 +19,12 @@ async function ensureEngagementTables() {
       CREATE TABLE IF NOT EXISTS products.reviews (
         id VARCHAR(64) PRIMARY KEY,
         product_id VARCHAR(255) NOT NULL,
-        user_id VARCHAR(255) NOT NULL,
+        knowledge_id VARCHAR(64),
+        user_id VARCHAR(255),
         order_id VARCHAR(255),
         user_name VARCHAR(255) NOT NULL,
+        author_role VARCHAR(100),
+        source VARCHAR(32) NOT NULL DEFAULT 'CUSTOMER',
         rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
         comment TEXT,
         is_verified_purchase BOOLEAN NOT NULL DEFAULT false,
@@ -29,6 +32,31 @@ async function ensureEngagementTables() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
+    await pool.query(`
+      ALTER TABLE products.reviews
+        ADD COLUMN IF NOT EXISTS knowledge_id VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS author_role VARCHAR(100),
+        ADD COLUMN IF NOT EXISTS source VARCHAR(32) NOT NULL DEFAULT 'CUSTOMER';
+      ALTER TABLE products.reviews ALTER COLUMN user_id DROP NOT NULL;
+    `).catch(() => {});
+    await pool.query(`
+      INSERT INTO products.reviews (id, product_id, knowledge_id, user_id, user_name, author_role, source, rating, comment, is_verified_purchase, created_at, updated_at)
+      SELECT pt.id,
+             COALESCE(pk.product_id, pt.product_id),
+             pt.product_id,
+             NULL,
+             pt.author_name,
+             pt.author_rank,
+             'ADMIN_CURATED',
+             LEAST(5, GREATEST(1, COALESCE(pt.rating, 5))),
+             pt.comment,
+             false,
+             pt.created_at,
+             pt.created_at
+      FROM store.product_testimonials pt
+      LEFT JOIN store.product_knowledge pk ON pk.id = pt.product_id
+      ON CONFLICT (id) DO NOTHING
+    `).catch(() => {});
     engagementTablesEnsured = true;
   } catch (err: any) {
     console.warn('[productEngagement] Table ensure warning:', err?.message);
@@ -39,16 +67,25 @@ export const productEngagementService = {
   async getReviews(productId: string) {
     await ensureEngagementTables();
     const res = await pool.query(
-      `SELECT id, product_id AS "productId", user_id AS "userId", user_name AS "userName",
-              rating, comment, is_verified_purchase AS "isVerifiedPurchase",
-              created_at AS "createdAt"
-       FROM products.reviews
-       WHERE product_id = $1
-       ORDER BY created_at DESC`,
+      `SELECT DISTINCT ON (r.id)
+              r.id, r.product_id AS "productId", r.user_id AS "userId", r.user_name AS "userName",
+              r.author_role AS "authorRole", r.source, r.rating, r.comment,
+              r.is_verified_purchase AS "isVerifiedPurchase", r.created_at AS "createdAt"
+       FROM products.reviews r
+       WHERE r.product_id = $1
+          OR r.knowledge_id IN (
+            SELECT pk.id FROM store.product_knowledge pk
+            LEFT JOIN products.products p ON p.id = $1
+            WHERE pk.product_id = $1
+               OR (p.sku IS NOT NULL AND LOWER(pk.hni_code) = LOWER(p.sku))
+          )
+       ORDER BY r.id, r.created_at DESC`,
       [productId]
     );
 
-    const reviews = res.rows;
+    const reviews = [...res.rows].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
     const total = reviews.length;
     const averageRating =
       total > 0

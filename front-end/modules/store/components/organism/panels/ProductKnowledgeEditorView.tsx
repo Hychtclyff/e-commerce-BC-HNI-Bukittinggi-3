@@ -118,7 +118,7 @@ export const ProductKnowledgeEditorView: React.FC<ProductKnowledgeEditorViewProp
 
   const handleFormSubmit = async (data: ProductKnowledgeFormData) => {
     await onSubmit({
-      ...(selectedProductId ? { productId: selectedProductId } : {}),
+      productId: selectedProductId || null,
       sku: data.sku,
       name: data.name,
       category: data.category,
@@ -314,10 +314,12 @@ export const ProductKnowledgeEditorView: React.FC<ProductKnowledgeEditorViewProp
                   }
                   setSelectedProductId(val);
                   const prod = inventoryOptions.find((p) => p.id === val);
-                  if (prod && !isEdit) {
-                    setValue("sku", prod.sku, { shouldValidate: true });
-                    setValue("name", prod.name, { shouldValidate: true });
-                    setValue("category", prod.category || "Herbal", { shouldValidate: true });
+                  if (prod) {
+                    setValue("sku", prod.sku, { shouldValidate: true, shouldDirty: true });
+                    if (!isEdit) {
+                      setValue("name", prod.name, { shouldValidate: true, shouldDirty: true });
+                      setValue("category", prod.category || "Herbal", { shouldValidate: true, shouldDirty: true });
+                    }
                   }
                 }}
               >

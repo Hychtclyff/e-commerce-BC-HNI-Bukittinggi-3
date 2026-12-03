@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useLocale } from "next-intl";
 import { Link } from "@/lib/i18n/navigation";
 import { apiClient } from "@/lib/axios/client";
@@ -8,6 +8,9 @@ import { formatDate } from "@/utils/formatters";
 import { showToast } from "@/utils/toast";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
 import { TijarahButton } from "@/components/atom/tijarahButton";
+import { useCartStore } from "@/modules/shop/store/cart.store";
+import { useAuthStore } from "@/modules/auth/services/auth.store";
+import type { ShopProduct } from "@/modules/shop/types/shop.types";
 import {
   Newspaper,
   Calendar,
@@ -20,6 +23,10 @@ import {
   ArrowLeft,
   ArrowRight,
   Sparkles,
+  ShoppingCart,
+  Plus,
+  Minus,
+  Package,
 } from "lucide-react";
 
 export interface NewsArticleDetail {
@@ -42,7 +49,12 @@ export interface NewsArticleDetail {
     category?: string;
     normalPrice?: number;
     agentPrice?: number;
+    tpPoints?: number;
+    stock?: number;
     imageUrl?: string | null;
+    isFraction?: boolean;
+    allowAgentPrice?: boolean;
+    unit?: string;
   }>;
   thumbnailUrl?: string | null;
   status?: string;
@@ -67,6 +79,18 @@ export const NewsArticleView: React.FC<NewsArticleViewProps> = ({ slug, lang }) 
   const [notFound, setNotFound] = useState(false);
   const [related, setRelated] = useState<NewsArticleDetail[]>([]);
   const [copied, setCopied] = useState(false);
+  const [selectedMap, setSelectedMap] = useState<Record<string, boolean>>({});
+  const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
+
+  const addToCart = useCartStore((s) => s.addToCart);
+  const openCartSheet = useCartStore((s) => s.openCartSheet);
+  const authUser = useAuthStore((s) => s.user);
+  const isAgent = Boolean(
+    authUser &&
+      (authUser.role === "AGENT" ||
+        authUser.userType === "AGENT" ||
+        Boolean((authUser as any).hniId))
+  );
 
   useEffect(() => {
     let active = true;
@@ -91,6 +115,8 @@ export const NewsArticleView: React.FC<NewsArticleViewProps> = ({ slug, lang }) 
             content: String((isEn && item.contentEn ? item.contentEn : item.content) || ""),
             category: String(item.category || "EDUKASI"),
             tags: Array.isArray(item.tags) ? item.tags : [],
+            taggedProductIds: Array.isArray(item.taggedProductIds) ? item.taggedProductIds : [],
+            taggedProducts: Array.isArray(item.taggedProducts) ? item.taggedProducts : [],
             thumbnailUrl: item.thumbnail_url || item.thumbnailUrl || null,
             status: item.status,
             views: Number(item.views || 0),
@@ -181,6 +207,86 @@ export const NewsArticleView: React.FC<NewsArticleViewProps> = ({ slug, lang }) 
     1,
     Math.ceil(((article?.content || "").replace(/<[^>]+>/g, "").split(/\s+/).length || 100) / 180)
   );
+
+  useEffect(() => {
+    const prods = article?.taggedProducts || [];
+    if (prods.length === 0) return;
+    const initSel: Record<string, boolean> = {};
+    const initQty: Record<string, number> = {};
+    for (const p of prods) {
+      initSel[p.id] = Number(p.stock ?? 0) > 0;
+      initQty[p.id] = 1;
+    }
+    setSelectedMap(initSel);
+    setQtyMap(initQty);
+  }, [article?.id]);
+
+  const toShopProduct = (prod: NonNullable<NewsArticleDetail["taggedProducts"]>[number]): ShopProduct => ({
+    id: prod.id,
+    name: prod.name,
+    sku: prod.sku,
+    category: prod.category || "Herbal",
+    normalPrice: Number(prod.normalPrice || 0),
+    agentPrice: Number(prod.agentPrice ?? prod.normalPrice ?? 0),
+    tpPoints: prod.isFraction ? 0 : Number(prod.tpPoints || 0),
+    stock: Number(prod.stock || 0),
+    imageUrl: prod.imageUrl || undefined,
+    isFraction: Boolean(prod.isFraction),
+    allowAgentPrice: prod.allowAgentPrice !== false,
+  });
+
+  const getEffectivePrice = (prod: NonNullable<NewsArticleDetail["taggedProducts"]>[number]) => {
+    if (prod.isFraction || prod.allowAgentPrice === false) return Number(prod.normalPrice || 0);
+    return isAgent ? Number(prod.agentPrice ?? prod.normalPrice ?? 0) : Number(prod.normalPrice || 0);
+  };
+
+  const bundleSummary = useMemo(() => {
+    const prods = article?.taggedProducts || [];
+    let count = 0;
+    let totalPrice = 0;
+    let totalTp = 0;
+    for (const p of prods) {
+      if (!selectedMap[p.id] || Number(p.stock ?? 0) <= 0) continue;
+      const qty = Math.max(1, Math.min(Number(p.stock ?? 1), qtyMap[p.id] || 1));
+      count += 1;
+      totalPrice += getEffectivePrice(p) * qty;
+      if (!p.isFraction) totalTp += Number(p.tpPoints || 0) * qty;
+    }
+    return { count, totalPrice, totalTp };
+  }, [article?.taggedProducts, selectedMap, qtyMap, isAgent]);
+
+  const handleAddSingleProduct = (prod: NonNullable<NewsArticleDetail["taggedProducts"]>[number]) => {
+    if (Number(prod.stock ?? 0) <= 0) return;
+    const qty = Math.max(1, Math.min(Number(prod.stock ?? 1), qtyMap[prod.id] || 1));
+    addToCart(toShopProduct(prod), qty);
+    showToast.success(
+      isEn ? "Added to Cart" : "Ditambahkan ke Keranjang",
+      `${qty}x ${prod.name}`
+    );
+  };
+
+  const handleAddSelectedBundle = () => {
+    const prods = article?.taggedProducts || [];
+    const chosen = prods.filter((p) => selectedMap[p.id] && Number(p.stock ?? 0) > 0);
+    if (chosen.length === 0) {
+      showToast.error(
+        isEn ? "No Product Selected" : "Belum Ada Produk Dipilih",
+        isEn ? "Select at least one in-stock product." : "Pilih minimal satu produk yang tersedia."
+      );
+      return;
+    }
+    for (const p of chosen) {
+      const qty = Math.max(1, Math.min(Number(p.stock ?? 1), qtyMap[p.id] || 1));
+      addToCart(toShopProduct(p), qty);
+    }
+    showToast.success(
+      isEn ? "Bundle Added to Cart" : "Paket Ditambahkan ke Keranjang",
+      isEn
+        ? `${chosen.length} products added (+${bundleSummary.totalTp} TP).`
+        : `${chosen.length} produk berhasil masuk keranjang (+${bundleSummary.totalTp} TP).`
+    );
+    openCartSheet();
+  };
 
   // Loading Skeleton State
   if (loading) {
@@ -380,40 +486,175 @@ export const NewsArticleView: React.FC<NewsArticleViewProps> = ({ slug, lang }) 
           </div>
         )}
 
-        {/* 6.5 Highlighted Tagged Products (#5EA17B35) */}
+        {/* 6.5 Highlighted Tagged Products / Shoppable Bundle */}
         {article.taggedProducts && article.taggedProducts.length > 0 && (
-          <section className="p-5 rounded-2xl border border-primary-sage/25 bg-primary-sage/5 space-y-3">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-primary-sage">
-              {isEn ? "Featured Products in This Article" : "Produk Terkait dalam Artikel Ini"}
-            </h3>
+          <section className="p-5 rounded-2xl border border-primary-sage/25 bg-primary-sage/5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Package className="w-4 h-4 text-primary-sage" />
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-primary-sage">
+                  {isEn ? "Featured Products & Bundle in This Article" : "Produk & Paket Terkait dalam Artikel Ini"}
+                </h3>
+              </div>
+              <span className="text-[11px] text-text-muted">
+                {isEn ? "Select items & qty to add to cart" : "Pilih produk & atur jumlah untuk masuk keranjang"}
+              </span>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {article.taggedProducts.map((prod) => (
-                <Link
-                  key={prod.id}
-                  href={`/products/${prod.id}`}
-                  className="flex items-center gap-3 p-3 rounded-xl border border-border-subtle bg-surface hover:border-primary-sage/60 transition-colors"
-                >
-                  {prod.imageUrl ? (
-                    <img
-                      src={prod.imageUrl}
-                      alt={prod.name}
-                      className="w-12 h-12 rounded-lg object-cover border border-border-subtle shrink-0"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-lg bg-canvas border border-border-subtle shrink-0" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-text-primary truncate">{prod.name}</p>
-                    <p className="text-[11px] font-mono text-text-muted">{prod.sku}</p>
-                    {prod.normalPrice && (
-                      <p className="text-xs font-extrabold text-primary-sage mt-0.5">
-                        Rp {Number(prod.normalPrice).toLocaleString("id-ID")}
-                      </p>
-                    )}
+              {article.taggedProducts.map((prod) => {
+                const stock = Number(prod.stock ?? 0);
+                const outOfStock = stock <= 0;
+                const checked = Boolean(selectedMap[prod.id]) && !outOfStock;
+                const qty = qtyMap[prod.id] || 1;
+                const price = getEffectivePrice(prod);
+                const tp = prod.isFraction ? 0 : Number(prod.tpPoints || 0);
+
+                return (
+                  <div
+                    key={prod.id}
+                    className={`flex flex-col justify-between gap-3 p-3.5 rounded-xl border transition-colors ${
+                      checked
+                        ? "border-primary-sage/60 bg-surface"
+                        : "border-border-subtle bg-surface/80 opacity-85"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={outOfStock}
+                        onChange={(e) =>
+                          setSelectedMap((prev) => ({ ...prev, [prod.id]: e.target.checked }))
+                        }
+                        aria-label={`Pilih ${prod.name}`}
+                        className="mt-1 rounded border-border-subtle text-primary-sage focus:ring-primary-sage cursor-pointer disabled:cursor-not-allowed"
+                      />
+                      {prod.imageUrl ? (
+                        <img
+                          src={prod.imageUrl}
+                          alt={prod.name}
+                          className="w-14 h-14 rounded-lg object-cover border border-border-subtle shrink-0"
+                        />
+                      ) : (
+                        <div className="w-14 h-14 rounded-lg bg-canvas border border-border-subtle shrink-0" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href={`/products/${prod.id}`}
+                          className="text-xs font-bold text-text-primary hover:text-primary-sage line-clamp-2 transition-colors"
+                        >
+                          {prod.name}
+                        </Link>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className="text-[10px] font-mono text-text-muted">{prod.sku}</span>
+                          {tp > 0 && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-sage/15 text-primary-sage">
+                              +{tp} TP
+                            </span>
+                          )}
+                          {outOfStock ? (
+                            <span className="text-[10px] font-semibold text-status-danger">
+                              {isEn ? "Out of stock" : "Stok habis"}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-text-muted">
+                              {isEn ? `Stock: ${stock}` : `Stok: ${stock}`}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs font-extrabold text-primary-sage mt-1">
+                          Rp {price.toLocaleString("id-ID")}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-subtle">
+                      <div className="inline-flex items-center rounded-lg border border-border-subtle bg-canvas">
+                        <button
+                          type="button"
+                          disabled={outOfStock || qty <= 1}
+                          onClick={() =>
+                            setQtyMap((prev) => ({
+                              ...prev,
+                              [prod.id]: Math.max(1, (prev[prod.id] || 1) - 1),
+                            }))
+                          }
+                          className="p-1.5 text-text-secondary hover:text-text-primary disabled:opacity-40"
+                          aria-label="Kurangi jumlah"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="px-2.5 text-xs font-bold text-text-primary">{qty}</span>
+                        <button
+                          type="button"
+                          disabled={outOfStock || qty >= stock}
+                          onClick={() =>
+                            setQtyMap((prev) => ({
+                              ...prev,
+                              [prod.id]: Math.min(stock, (prev[prod.id] || 1) + 1),
+                            }))
+                          }
+                          className="p-1.5 text-text-secondary hover:text-text-primary disabled:opacity-40"
+                          aria-label="Tambah jumlah"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <Link
+                          href={`/products/${prod.id}`}
+                          className="text-[11px] font-semibold text-text-muted hover:text-primary-sage px-2 py-1"
+                        >
+                          {isEn ? "Detail" : "Detail"}
+                        </Link>
+                        <TijarahButton
+                          type="button"
+                          size="sm"
+                          tijarahVariant="outline"
+                          isDisabled={outOfStock}
+                          onClick={() => handleAddSingleProduct(prod)}
+                          className="text-[11px] font-bold h-7 px-2.5 flex items-center gap-1"
+                        >
+                          <ShoppingCart className="w-3 h-3" />
+                          <span>{isEn ? "Add" : "+ Keranjang"}</span>
+                        </TijarahButton>
+                      </div>
+                    </div>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-primary-sage shrink-0" />
-                </Link>
-              ))}
+                );
+              })}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-primary-sage/20">
+              <div className="text-xs text-text-secondary space-y-0.5">
+                <p>
+                  <strong className="text-text-primary">{bundleSummary.count}</strong>{" "}
+                  {isEn ? "products selected" : "produk dipilih"} •{" "}
+                  <strong className="text-primary-sage">
+                    Rp {bundleSummary.totalPrice.toLocaleString("id-ID")}
+                  </strong>
+                </p>
+                {bundleSummary.totalTp > 0 && (
+                  <p className="text-[11px] text-primary-sage font-semibold">
+                    {isEn ? "Estimated earned points:" : "Estimasi Poin TP didapat:"} +{bundleSummary.totalTp} TP
+                  </p>
+                )}
+              </div>
+              <TijarahButton
+                type="button"
+                size="sm"
+                tijarahVariant="primary"
+                isDisabled={bundleSummary.count === 0}
+                onClick={handleAddSelectedBundle}
+                className="text-xs font-bold px-4 h-9 flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <ShoppingCart className="w-3.5 h-3.5" />
+                <span>
+                  {isEn ? "Add Bundle to Cart" : "Tambah Paket ke Keranjang"}
+                </span>
+              </TijarahButton>
             </div>
           </section>
         )}

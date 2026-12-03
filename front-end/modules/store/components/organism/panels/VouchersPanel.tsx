@@ -47,7 +47,7 @@ function summarizeConditions(cond?: VoucherConditions | null): string[] {
     tags.push(cond.allowedCategories.join(", "));
   }
   if (Array.isArray(cond.allowedProductSkus) && cond.allowedProductSkus.length > 0) {
-    tags.push(`${cond.allowedProductSkus.length} SKU`);
+    tags.push(`${cond.allowedProductSkus.length} SKU${cond.requireAllAllowedSkus ? " (Wajib Semua)" : ""}`);
   }
   if (Array.isArray(cond.allowedDaysOfWeek) && cond.allowedDaysOfWeek.length > 0) {
     tags.push(`${cond.allowedDaysOfWeek.length} hari`);

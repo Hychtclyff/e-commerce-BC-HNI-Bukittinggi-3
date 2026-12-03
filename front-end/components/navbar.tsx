@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Kbd, TextField, InputGroup } from "@heroui/react";
 import clsx from "clsx";
 import { useTranslations } from "next-intl";
 import { Link, usePathname, useRouter } from "@/lib/i18n/navigation";
 import { User, Store, LogOut, ArrowRight, ShoppingBag, Sparkles } from "lucide-react";
-import { initialShopProducts } from "@/modules/shop/api/shop.api";
+import { shopApi } from "@/modules/shop/api/shop.api";
 import { formatCurrency } from "@/utils/formatters";
 
 import { siteConfig } from "@/config/site";
@@ -73,12 +73,20 @@ export const Navbar = () => {
         TEXT_NAV_KEYS.includes(i.key)
     );
 
-    // Filter produk berdasarkan query
-    const searchResults = searchQuery.trim()
-        ? initialShopProducts.filter((p) =>
-            p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            p.category.toLowerCase().includes(searchQuery.toLowerCase())
-        ).slice(0, 5)
+    const { data: catalogProducts = [], isLoading: isSearchingCatalog } = useQuery({
+        queryKey: ["navbar-shop-products"],
+        queryFn: () => shopApi.getProducts(),
+        staleTime: 1000 * 60 * 2,
+    });
+
+    // Filter produk DB berdasarkan query (nama, kategori, atau SKU)
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    const searchResults = normalizedQuery
+        ? catalogProducts.filter((p) =>
+            p.name.toLowerCase().includes(normalizedQuery) ||
+            p.category.toLowerCase().includes(normalizedQuery) ||
+            (p.sku || "").toLowerCase().includes(normalizedQuery)
+        ).slice(0, 6)
         : [];
 
     useEffect(() => {
@@ -149,8 +157,12 @@ export const Navbar = () => {
                                     className="w-full flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-canvas text-left transition-colors cursor-pointer group"
                                 >
                                     <div className="flex items-center gap-2.5 min-w-0">
-                                        <div className="w-8 h-8 rounded-lg bg-canvas border border-border-subtle flex items-center justify-center shrink-0 text-text-muted group-hover:text-primary-sage">
-                                            <ShoppingBag className="w-4 h-4 stroke-[1.5]" />
+                                        <div className="w-8 h-8 rounded-lg bg-canvas border border-border-subtle flex items-center justify-center shrink-0 overflow-hidden text-text-muted group-hover:text-primary-sage">
+                                            {item.imageUrl ? (
+                                                <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+                                            ) : (
+                                                <ShoppingBag className="w-4 h-4 stroke-[1.5]" />
+                                            )}
                                         </div>
                                         <div className="min-w-0">
                                             <p className="text-xs font-semibold text-text-primary truncate group-hover:text-primary-sage transition-colors">
@@ -163,7 +175,13 @@ export const Navbar = () => {
                                     </div>
                                     <div className="text-right shrink-0">
                                         <p className="text-xs font-bold text-primary-sage">
-                                            {formatCurrency(isAgent ? item.agentPrice : item.normalPrice)}
+                                            {formatCurrency(
+                                                item.isFraction || item.allowAgentPrice === false
+                                                    ? item.normalPrice
+                                                    : isAgent
+                                                    ? item.agentPrice
+                                                    : item.normalPrice
+                                            )}
                                         </p>
                                     </div>
                                 </button>
@@ -171,7 +189,9 @@ export const Navbar = () => {
                         </>
                     ) : (
                         <div className="p-4 text-center text-xs text-text-muted">
-                            Tidak ada produk dengan kata kunci &quot;{searchQuery}&quot;
+                            {isSearchingCatalog
+                                ? "Memuat produk..."
+                                : <>Tidak ada produk dengan kata kunci &quot;{searchQuery}&quot;</>}
                         </div>
                     )}
                 </div>

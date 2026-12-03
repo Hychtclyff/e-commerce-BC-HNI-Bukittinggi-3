@@ -585,7 +585,7 @@ export const DevicesPanel: React.FC<IDevicesPanelProps> = ({
         <div
           ref={hiddenQueueReceiptRef}
           aria-hidden="true"
-          className="fixed -left-[9999px] top-0 pointer-events-none opacity-0"
+          className="fixed -left-[9999px] top-0 pointer-events-none"
         >
           <ReceiptTemplate order={activePrintOrder} />
         </div>

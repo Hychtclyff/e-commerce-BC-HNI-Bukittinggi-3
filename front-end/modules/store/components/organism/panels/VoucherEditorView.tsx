@@ -101,6 +101,7 @@ export const VoucherEditorView: React.FC<VoucherEditorViewProps> = ({
   const [allowedPayments, setAllowedPayments] = useState<string[]>([]);
   const [allowedCategories, setAllowedCategories] = useState<string[]>([]);
   const [allowedSkus, setAllowedSkus] = useState<string[]>([]);
+  const [requireAllSkus, setRequireAllSkus] = useState<boolean>(false);
   const [validFrom, setValidFrom] = useState<string>("");
   const [allowedDays, setAllowedDays] = useState<number[]>([]);
   const [allowedShippingTypes, setAllowedShippingTypes] = useState<string[]>([]);
@@ -162,6 +163,7 @@ export const VoucherEditorView: React.FC<VoucherEditorViewProps> = ({
       setAllowedPayments(existing.allowedPaymentMethods || []);
       setAllowedCategories(existing.allowedCategories || []);
       setAllowedSkus(existing.allowedProductSkus || []);
+      setRequireAllSkus(Boolean(existing.requireAllAllowedSkus));
       setValidFrom(existing.validFrom ? existing.validFrom.slice(0, 10) : "");
       setAllowedDays(existing.allowedDaysOfWeek || []);
       setAllowedShippingTypes(existing.allowedShippingTypes || []);
@@ -190,6 +192,7 @@ export const VoucherEditorView: React.FC<VoucherEditorViewProps> = ({
       setAllowedPayments([]);
       setAllowedCategories([]);
       setAllowedSkus([]);
+      setRequireAllSkus(false);
       setValidFrom("");
       setAllowedDays([]);
       setAllowedShippingTypes([]);
@@ -247,6 +250,7 @@ export const VoucherEditorView: React.FC<VoucherEditorViewProps> = ({
       allowedPaymentMethods: allowedPayments,
       allowedCategories,
       allowedProductSkus: allowedSkus,
+      requireAllAllowedSkus: allowedSkus.length > 0 ? requireAllSkus : false,
       validFrom: validFrom ? `${validFrom}T00:00:00Z` : undefined,
       allowedDaysOfWeek: allowedDays,
       allowedShippingTypes,
@@ -533,6 +537,25 @@ export const VoucherEditorView: React.FC<VoucherEditorViewProps> = ({
                     );
                   })}
                 </div>
+                {allowedSkus.length > 1 && (
+                  <label className="flex items-start gap-2 pt-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={requireAllSkus}
+                      onChange={(e) => setRequireAllSkus(e.target.checked)}
+                      className="mt-0.5 rounded border-border-subtle text-primary-sage focus:ring-primary-sage"
+                    />
+                    <span className="text-[11px] text-text-secondary leading-snug">
+                      <strong className="text-text-primary">
+                        {isEn ? "Require all selected SKUs (Bundle Mode)" : "Wajib semua SKU terpenuhi (Mode Paket Bundling)"}
+                      </strong>
+                      {" — "}
+                      {isEn
+                        ? "Voucher only applies when every SKU above is in the cart."
+                        : "Voucher hanya berlaku jika seluruh SKU di atas ada di keranjang."}
+                    </span>
+                  </label>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -558,6 +581,25 @@ export const VoucherEditorView: React.FC<VoucherEditorViewProps> = ({
                     );
                   })}
                 </div>
+                {allowedSkus.length > 1 && (
+                  <label className="flex items-start gap-2 pt-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={requireAllSkus}
+                      onChange={(e) => setRequireAllSkus(e.target.checked)}
+                      className="mt-0.5 rounded border-border-subtle text-primary-sage focus:ring-primary-sage"
+                    />
+                    <span className="text-[11px] text-text-secondary leading-snug">
+                      <strong className="text-text-primary">
+                        {isEn ? "Require all selected SKUs (Bundle Mode)" : "Wajib semua SKU terpenuhi (Mode Paket Bundling)"}
+                      </strong>
+                      {" — "}
+                      {isEn
+                        ? "Voucher only applies when every SKU above is in the cart."
+                        : "Voucher hanya berlaku jika seluruh SKU di atas ada di keranjang."}
+                    </span>
+                  </label>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -874,6 +916,25 @@ export const VoucherEditorView: React.FC<VoucherEditorViewProps> = ({
                     );
                   })}
                 </div>
+                {allowedSkus.length > 1 && (
+                  <label className="flex items-start gap-2 pt-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={requireAllSkus}
+                      onChange={(e) => setRequireAllSkus(e.target.checked)}
+                      className="mt-0.5 rounded border-border-subtle text-primary-sage focus:ring-primary-sage"
+                    />
+                    <span className="text-[11px] text-text-secondary leading-snug">
+                      <strong className="text-text-primary">
+                        {isEn ? "Require all selected SKUs (Bundle Mode)" : "Wajib semua SKU terpenuhi (Mode Paket Bundling)"}
+                      </strong>
+                      {" — "}
+                      {isEn
+                        ? "Voucher only applies when every SKU above is in the cart."
+                        : "Voucher hanya berlaku jika seluruh SKU di atas ada di keranjang."}
+                    </span>
+                  </label>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -923,6 +984,25 @@ export const VoucherEditorView: React.FC<VoucherEditorViewProps> = ({
                     );
                   })}
                 </div>
+                {allowedSkus.length > 1 && (
+                  <label className="flex items-start gap-2 pt-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={requireAllSkus}
+                      onChange={(e) => setRequireAllSkus(e.target.checked)}
+                      className="mt-0.5 rounded border-border-subtle text-primary-sage focus:ring-primary-sage"
+                    />
+                    <span className="text-[11px] text-text-secondary leading-snug">
+                      <strong className="text-text-primary">
+                        {isEn ? "Require all selected SKUs (Bundle Mode)" : "Wajib semua SKU terpenuhi (Mode Paket Bundling)"}
+                      </strong>
+                      {" — "}
+                      {isEn
+                        ? "Voucher only applies when every SKU above is in the cart."
+                        : "Voucher hanya berlaku jika seluruh SKU di atas ada di keranjang."}
+                    </span>
+                  </label>
+                )}
               </div>
             </section>
           </div>

@@ -58,6 +58,7 @@ export interface VoucherConditionsPayload {
     allowedCategories?: string[];
     categoryRestriction?: string;
     allowedProductSkus?: string[];
+    requireAllAllowedSkus?: boolean;
     validFrom?: string;
     allowedDaysOfWeek?: number[];
     allowedShippingTypes?: string[];
@@ -354,10 +355,22 @@ export const voucherService = {
             }
 
             if (Array.isArray(rawConditions.allowedProductSkus) && rawConditions.allowedProductSkus.length > 0 && items.length > 0) {
-                const allowedSet = new Set(rawConditions.allowedProductSkus.map((s) => s.toUpperCase()));
-                const hasSku = items.some((it) => it.sku && allowedSet.has(it.sku.toUpperCase()));
-                if (!hasSku) {
-                    throw new AppError(t('vouchers.product_not_allowed', {}, lang), 400);
+                const requiredSkus = rawConditions.allowedProductSkus
+                    .map((s) => String(s || "").trim().toUpperCase())
+                    .filter(Boolean);
+                const cartSkuSet = new Set(
+                    items.map((it) => String(it.sku || "").trim().toUpperCase()).filter(Boolean)
+                );
+                if (rawConditions.requireAllAllowedSkus) {
+                    const allPresent = requiredSkus.every((sku) => cartSkuSet.has(sku));
+                    if (!allPresent) {
+                        throw new AppError(t('vouchers.bundle_products_incomplete', {}, lang), 400);
+                    }
+                } else {
+                    const hasSku = requiredSkus.some((sku) => cartSkuSet.has(sku));
+                    if (!hasSku) {
+                        throw new AppError(t('vouchers.product_not_allowed', {}, lang), 400);
+                    }
                 }
             }
 

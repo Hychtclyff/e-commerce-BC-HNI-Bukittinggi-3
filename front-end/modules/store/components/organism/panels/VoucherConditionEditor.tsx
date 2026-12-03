@@ -43,6 +43,7 @@ export interface VoucherConditions {
   allowedPaymentMethods?: string[];
   allowedCategories?: string[];
   allowedProductSkus?: string[];
+  requireAllAllowedSkus?: boolean;
   validFrom?: string;
   allowedDaysOfWeek?: number[];
   allowedShippingTypes?: string[];
@@ -93,6 +94,7 @@ export const VoucherConditionEditor: React.FC<VoucherConditionEditorProps> = ({
   const [allowedPayments, setAllowedPayments] = useState<string[]>([]);
   const [allowedCategories, setAllowedCategories] = useState<string[]>([]);
   const [allowedSkus, setAllowedSkus] = useState<string[]>([]);
+  const [requireAllSkus, setRequireAllSkus] = useState<boolean>(false);
   const [validFrom, setValidFrom] = useState<string>("");
   const [allowedDays, setAllowedDays] = useState<number[]>([]);
   const [customRules, setCustomRules] = useState<VoucherCustomRule[]>([]);
@@ -137,6 +139,7 @@ export const VoucherConditionEditor: React.FC<VoucherConditionEditorProps> = ({
     setAllowedPayments(existing.allowedPaymentMethods || []);
     setAllowedCategories(existing.allowedCategories || []);
     setAllowedSkus(existing.allowedProductSkus || []);
+    setRequireAllSkus(Boolean(existing.requireAllAllowedSkus));
     setValidFrom(existing.validFrom ? existing.validFrom.slice(0, 10) : "");
     setAllowedDays(existing.allowedDaysOfWeek || []);
     setCustomRules(existing.customRules || []);
@@ -192,6 +195,7 @@ export const VoucherConditionEditor: React.FC<VoucherConditionEditorProps> = ({
         allowedPaymentMethods: allowedPayments,
         allowedCategories,
         allowedProductSkus: allowedSkus,
+        requireAllAllowedSkus: allowedSkus.length > 0 ? requireAllSkus : false,
         validFrom: validFrom ? `${validFrom}T00:00:00Z` : undefined,
         allowedDaysOfWeek: allowedDays,
         customRules: customRules.filter((r) => Number(r.value) > 0),
@@ -323,6 +327,25 @@ export const VoucherConditionEditor: React.FC<VoucherConditionEditorProps> = ({
                 );
               })}
             </div>
+            {allowedSkus.length > 1 && (
+              <label className="flex items-start gap-2 pt-2 border-t border-border-subtle cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={requireAllSkus}
+                  onChange={(e) => setRequireAllSkus(e.target.checked)}
+                  className="mt-0.5 rounded border-border-subtle text-primary-sage focus:ring-primary-sage"
+                />
+                <span className="text-[11px] text-text-secondary leading-snug">
+                  <strong className="text-text-primary">
+                    {isEn ? "Require all selected SKUs (Bundle Mode)" : "Wajib semua SKU terpenuhi (Mode Paket Bundling)"}
+                  </strong>
+                  {" — "}
+                  {isEn
+                    ? "Voucher only applies when every SKU above is present in the cart."
+                    : "Voucher hanya berlaku jika seluruh SKU di atas ada di keranjang belanja."}
+                </span>
+              </label>
+            )}
           </div>
 
           {/* 2. Limits */}
@@ -468,6 +491,25 @@ export const VoucherConditionEditor: React.FC<VoucherConditionEditorProps> = ({
                 );
               })}
             </div>
+            {allowedSkus.length > 1 && (
+              <label className="flex items-start gap-2 pt-2 border-t border-border-subtle cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={requireAllSkus}
+                  onChange={(e) => setRequireAllSkus(e.target.checked)}
+                  className="mt-0.5 rounded border-border-subtle text-primary-sage focus:ring-primary-sage"
+                />
+                <span className="text-[11px] text-text-secondary leading-snug">
+                  <strong className="text-text-primary">
+                    {isEn ? "Require all selected SKUs (Bundle Mode)" : "Wajib semua SKU terpenuhi (Mode Paket Bundling)"}
+                  </strong>
+                  {" — "}
+                  {isEn
+                    ? "Voucher only applies when every SKU above is present in the cart."
+                    : "Voucher hanya berlaku jika seluruh SKU di atas ada di keranjang belanja."}
+                </span>
+              </label>
+            )}
           </div>
 
           {/* 6. Schedule & Active Days */}

@@ -362,6 +362,9 @@ export interface StoreProductTestimonial {
 
 export interface StoreProductKnowledge {
   id: string;
+  productId?: string | null;
+  linkedProductName?: string | null;
+  linkedProductSku?: string | null;
   sku: string;
   name: string;
   category: string;

@@ -115,7 +115,10 @@ async function main() {
       if (pushRes.stdout) console.log(pushRes.stdout.trim());
       if (pushRes.status !== 0) {
         const combined = `${pushRes.stdout}\n${pushRes.stderr}`;
-        if (combined.includes('MIGRATION.DESTRUCTIVE_CHANGES')) {
+        if (
+          combined.includes('MIGRATION.DESTRUCTIVE_CHANGES') ||
+          combined.includes('CLI.CONSENT_REQUIRED')
+        ) {
           console.log('ℹ️ [db-sync] Melewati operasi destruktif agar tabel/kolom tambahan ERP tetap aman.');
         } else {
           console.error('⚠️ [db-sync] Peringatan saat prisma db update:', pushRes.stderr || pushRes.stdout);
@@ -148,7 +151,10 @@ async function main() {
         console.log('✅ [db-sync] Contract schema sudah sinkron dengan database.');
       } else {
         const combined = `${updateRes.stdout}\n${updateRes.stderr}`;
-        if (combined.includes('MIGRATION.DESTRUCTIVE_CHANGES')) {
+        if (
+          combined.includes('MIGRATION.DESTRUCTIVE_CHANGES') ||
+          combined.includes('CLI.CONSENT_REQUIRED')
+        ) {
           console.log('✅ [db-sync] Tabel utama sudah lengkap (kolom ekstensi schemaGuard dipertahankan).');
         } else {
           console.warn('⚠️ [db-sync] Catatan prisma db update:', (updateRes.stderr || updateRes.stdout).trim());
