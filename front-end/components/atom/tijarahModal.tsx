@@ -39,6 +39,7 @@ export interface TijarahModalProps {
 
   // Mode statis deskriptif (hanya tombol tutup tunggal)
   closeButtonText?: BilingualString;
+  hideFooter?: boolean;
 
   // Penyesuaian layout
   maxWidth?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl";
@@ -126,6 +127,7 @@ export const TijarahModal: React.FC<TijarahModalProps> = ({
   cancelText,
   showCancelButton = true,
   closeButtonText,
+  hideFooter = false,
   maxWidth = "md",
   showCloseIcon = true,
   closeOnOverlayClick = true,
@@ -252,44 +254,46 @@ export const TijarahModal: React.FC<TijarahModalProps> = ({
             {children && <div className="mt-0.5">{children}</div>}
 
             {/* Footer Buttons */}
-            <div className="mt-1 pt-3 border-t border-border-subtle flex items-center justify-end gap-2">
-              {hasAction ? (
-                // ── Mode Modal dengan Aksi (Action / Confirmation) ────
-                <>
-                  {showCancelButton && (
+            {!hideFooter && (
+              <div className="mt-1 pt-3 border-t border-border-subtle flex items-center justify-end gap-2">
+                {hasAction ? (
+                  // ── Mode Modal dengan Aksi (Action / Confirmation) ────
+                  <>
+                    {showCancelButton && (
+                      <TijarahButton
+                        type="button"
+                        tijarahVariant="ghost"
+                        onClick={onClose}
+                        isDisabled={isConfirmLoading}
+                        className="px-4 py-2 text-sm"
+                      >
+                        {resolvedCancel}
+                      </TijarahButton>
+                    )}
+
                     <TijarahButton
                       type="button"
-                      tijarahVariant="ghost"
-                      onClick={onClose}
-                      isDisabled={isConfirmLoading}
-                      className="px-4 py-2 text-sm"
+                      tijarahVariant={confirmVariant || currentVariant.defaultConfirmVariant}
+                      onClick={onConfirm}
+                      isLoading={isConfirmLoading}
+                      className="font-bold px-5 py-2 text-sm"
                     >
-                      {resolvedCancel}
+                      {resolvedConfirm}
                     </TijarahButton>
-                  )}
-
+                  </>
+                ) : (
+                  // ── Mode Modal Tanpa Aksi / Statis Deskriptif ────────
                   <TijarahButton
                     type="button"
-                    tijarahVariant={confirmVariant || currentVariant.defaultConfirmVariant}
-                    onClick={onConfirm}
-                    isLoading={isConfirmLoading}
-                    className="font-bold px-5 py-2 text-sm"
+                    tijarahVariant="primary"
+                    onClick={onClose}
+                    className="px-5 py-2 text-sm font-semibold"
                   >
-                    {resolvedConfirm}
+                    {resolvedClose}
                   </TijarahButton>
-                </>
-              ) : (
-                // ── Mode Modal Tanpa Aksi / Statis Deskriptif ────────
-                <TijarahButton
-                  type="button"
-                  tijarahVariant="primary"
-                  onClick={onClose}
-                  className="px-5 py-2 text-sm font-semibold"
-                >
-                  {resolvedClose}
-                </TijarahButton>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </motion.div>
         </div>
       )}

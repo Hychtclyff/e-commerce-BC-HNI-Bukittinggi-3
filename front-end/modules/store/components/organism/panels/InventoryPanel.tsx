@@ -394,13 +394,6 @@ export const InventoryPanel: React.FC<IInventoryPanelProps> = ({
             </TijarahTabList>
           </TijarahTabs>
         </div>
-        <TijarahPagination
-          currentPage={currentPage}
-          totalItems={filteredItems.length}
-          pageSize={pageSize}
-          onPageChange={setCurrentPage}
-          itemLabel="SKU"
-        />
       </TijarahCard>
 
       {catalogTab === "NON_HNI" ? (
@@ -946,19 +939,13 @@ export const InventoryPanel: React.FC<IInventoryPanelProps> = ({
           </div>
         )}
 
-        {/* Compact Table Footer */}
-        <div className="px-3.5 py-2 bg-canvas/60 border-t border-border-subtle flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-text-muted">
-          <span>
-            Menampilkan <strong className="text-text-primary tabular-nums">{filteredItems.length}</strong> dari{" "}
-            <strong className="text-text-primary tabular-nums">{inventory.length}</strong> SKU terdaftar
-          </span>
-          <div className="flex items-center gap-3 tabular-nums">
-            <span>Aman: {stats.totalSku - stats.low - stats.out}</span>
-            <span>•</span>
-            <span>Menipis: {stats.low}</span>
-            <span>•</span>
-            <span>Habis: {stats.out}</span>
-          </div>
+        {/* Compact Stock Summary Footer */}
+        <div className="px-3.5 py-2 bg-canvas/60 border-t border-border-subtle flex items-center justify-end gap-3 text-[11px] text-text-muted tabular-nums">
+          <span>Aman: {stats.totalSku - stats.low - stats.out}</span>
+          <span>•</span>
+          <span>Menipis: {stats.low}</span>
+          <span>•</span>
+          <span>Habis: {stats.out}</span>
         </div>
         <TijarahPagination
           currentPage={currentPage}

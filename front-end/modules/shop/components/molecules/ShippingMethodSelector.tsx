@@ -357,6 +357,7 @@ export const ShippingMethodSelector: React.FC<ShippingMethodSelectorProps> = ({
         description="Lengkapi detail alamat pengiriman (seperti kecamatan, kota, provinsi, kode pos) atau gunakan Share Location GPS."
         maxWidth="lg"
         showCancelButton={false}
+        hideFooter
         showCloseIcon
       >
         <AddressForm
