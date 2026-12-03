@@ -154,8 +154,9 @@ export function useStoreErp(activeTab?: StoreTabType) {
     queryKey: KEYS.orders,
     queryFn: () => storeApi.getOrders(),
     enabled: erpReady && isTab("overview", "orders", "cashier", "cashierModern", "expedition", "returns", "reports"),
-    staleTime: 1000 * 15,
-    refetchInterval: erpReady && isTab("overview", "orders", "cashier", "cashierModern") ? 1000 * 60 : false,
+    staleTime: 1000 * 10,
+    refetchInterval: erpReady && isTab("overview", "orders", "cashier", "cashierModern", "expedition") ? 1000 * 10 : false,
+    refetchOnWindowFocus: true,
   });
   const creditQuery = useQuery<StoreCreditApplication[], Error>({
     queryKey: KEYS.credit,

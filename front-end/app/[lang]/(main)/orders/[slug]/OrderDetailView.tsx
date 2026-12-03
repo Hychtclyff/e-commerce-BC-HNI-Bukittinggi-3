@@ -184,6 +184,28 @@ export function OrderDetailView({ slug, lang }: { slug: string; lang: string }) 
     };
   }, [receipt?.paymentStatus, receipt?.id, receipt?.orderNumber, receipt?.paymentMethod, slug, isEn, loadReceipt]);
 
+  // Background fallback polling every 10s for active orders (shipment / Biteship webhook sync)
+  useEffect(() => {
+    if (!receipt) return;
+    const activeStatuses = new Set([
+      "PENDING_PAYMENT",
+      "PAID",
+      "WAITING_APPROVAL",
+      "PROCESSING",
+      "READY_FOR_PICKUP",
+      "SHIPPED",
+    ]);
+    if (!activeStatuses.has(receipt.orderStatus)) return;
+
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        void loadReceipt();
+      }
+    }, 10000);
+
+    return () => clearInterval(interval);
+  }, [receipt?.orderStatus, loadReceipt]);
+
   const resolvedOrderId = receipt?.id || slug;
 
   const handlePrint = () => {
