@@ -16,13 +16,28 @@ const REQUIRED_CONTRACT_TABLES: Array<[string, string]> = [
 ];
 
 function runPrismaCommand(args: string[], dbUrl: string): { status: number | null; stdout: string; stderr: string } {
-  const result = spawnSync('bunx', ['prisma', ...args, '--db', dbUrl, '--no-interactive'], {
+  const localBin = path.resolve(
+    process.cwd(),
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? 'prisma.cmd' : 'prisma'
+  );
+  const useLocalBin = fs.existsSync(localBin);
+  const cmd = useLocalBin ? localBin : 'bun';
+  const fullArgs = useLocalBin
+    ? [...args, '--db', dbUrl, '--no-interactive']
+    : ['x', '--no-install', 'prisma', ...args, '--db', dbUrl, '--no-interactive'];
+
+  const result = spawnSync(cmd, fullArgs, {
     cwd: process.cwd(),
     env: {
       ...process.env,
       DATABASE_URL: dbUrl,
+      CHECKPOINT_DISABLE: '1',
+      PRISMA_HIDE_UPDATE_MESSAGE: 'true',
     },
     encoding: 'utf-8',
+    timeout: 45_000,
     shell: process.platform === 'win32',
   });
 
@@ -145,19 +160,21 @@ async function main() {
         }
       }
 
-      // Sinkronkan perubahan aditif baru di contract.prisma (aman karena tanpa --confirm tidak akan drop kolom)
-      const updateRes = runPrismaCommand(['db', 'update'], targetUrl);
-      if (updateRes.status === 0) {
-        console.log('✅ [db-sync] Contract schema sudah sinkron dengan database.');
-      } else {
-        const combined = `${updateRes.stdout}\n${updateRes.stderr}`;
-        if (
-          combined.includes('MIGRATION.DESTRUCTIVE_CHANGES') ||
-          combined.includes('CLI.CONSENT_REQUIRED')
-        ) {
-          console.log('✅ [db-sync] Tabel utama sudah lengkap (kolom ekstensi schemaGuard dipertahankan).');
+      // Sinkronkan perubahan aditif baru hanya jika db migrate belum menyelesaikan sinkronisasi
+      if (migrateRes.status !== 0) {
+        const updateRes = runPrismaCommand(['db', 'update'], targetUrl);
+        if (updateRes.status === 0) {
+          console.log('✅ [db-sync] Contract schema sudah sinkron dengan database.');
         } else {
-          console.warn('⚠️ [db-sync] Catatan prisma db update:', (updateRes.stderr || updateRes.stdout).trim());
+          const combined = `${updateRes.stdout}\n${updateRes.stderr}`;
+          if (
+            combined.includes('MIGRATION.DESTRUCTIVE_CHANGES') ||
+            combined.includes('CLI.CONSENT_REQUIRED')
+          ) {
+            console.log('✅ [db-sync] Tabel utama sudah lengkap (kolom ekstensi schemaGuard dipertahankan).');
+          } else {
+            console.warn('⚠️ [db-sync] Catatan prisma db update:', (updateRes.stderr || updateRes.stdout).trim());
+          }
         }
       }
     }

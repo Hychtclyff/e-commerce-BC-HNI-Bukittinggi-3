@@ -741,9 +741,9 @@ export const adminService = {
               resolve({
                 exitCode: 124,
                 stdout,
-                stderr: `${stderr}\nTimeout setelah 60 detik.`,
+                stderr: `${stderr}\nTimeout setelah 120 detik.`,
               });
-            }, 60_000);
+            }, 120_000);
 
             child.stdout?.on("data", (d) => {
               stdout += d.toString();

@@ -2954,11 +2954,11 @@ export const storeService = {
       SELECT 
         id,
         po_number as "poNumber",
-        supplier,
-        total_items as "totalItems",
+        COALESCE(supplier, supplier_name, 'HSIS') as supplier,
+        COALESCE(total_items, 0) as "totalItems",
         total_amount as "totalAmount",
         status,
-        items,
+        COALESCE(items, items_json, '[]'::jsonb) as items,
         notes,
         created_at as "createdAt",
         received_at as "receivedAt"
@@ -3040,9 +3040,11 @@ export const storeService = {
           await pool.query(
             `UPDATE store.purchase_orders
              SET supplier = $1,
+                 supplier_name = $1,
                  total_items = $2,
                  total_amount = $3,
                  items = CASE WHEN $4::jsonb <> '[]'::jsonb THEN $4::jsonb ELSE items END,
+                 items_json = CASE WHEN $4::jsonb <> '[]'::jsonb THEN $4::jsonb ELSE items_json END,
                  notes = $5
              WHERE id = $6`,
             [supplier, totalItems, totalAmount, JSON.stringify(mappedItems), notes, ex.id]
@@ -3050,8 +3052,9 @@ export const storeService = {
         }
       } else {
         await pool.query(
-          `INSERT INTO store.purchase_orders (id, po_number, supplier, total_items, total_amount, status, items, notes)
-           VALUES ($1, $2, $3, $4, $5, 'SUBMITTED', $6::jsonb, $7)`,
+          `INSERT INTO store.purchase_orders
+           (id, po_number, supplier_id, supplier_name, supplier, total_items, total_amount, status, items, items_json, notes)
+           VALUES ($1, $2, 'HSIS', $3, $3, $4, $5, 'SUBMITTED', $6::jsonb, $6::jsonb, $7)`,
           [id, nd, supplier, totalItems, totalAmount, JSON.stringify(mappedItems), notes]
         );
       }
@@ -3104,8 +3107,8 @@ export const storeService = {
 
     const res = await pool.query(
       `INSERT INTO store.purchase_orders 
-       (id, po_number, supplier, total_items, total_amount, status, items, notes)
-       VALUES ($1, $2, $3, $4, $5, 'SUBMITTED', $6, $7)
+       (id, po_number, supplier_id, supplier_name, supplier, total_items, total_amount, status, items, items_json, notes)
+       VALUES ($1, $2, 'HSIS', $3, $3, $4, $5, 'SUBMITTED', $6::jsonb, $6::jsonb, $7)
        RETURNING *`,
       [id, poNumber, supplier, totalItems, totalAmount, JSON.stringify(itemsJson), payload.notes || '']
     );
