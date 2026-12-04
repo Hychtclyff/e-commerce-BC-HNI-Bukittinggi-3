@@ -1,6 +1,6 @@
 import axios from "axios";
 import crypto from "crypto";
-import { pool } from "@/prisma/db";
+import { db } from "@/prisma/db";
 import { env } from "@/config/env";
 import { adminService } from "@/modules/admin/admin.service";
 
@@ -26,30 +26,7 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-let waLogsTableEnsured = false;
-
-export async function ensureWaLogsTable() {
-  if (waLogsTableEnsured) return;
-  try {
-    await pool.query(`CREATE SCHEMA IF NOT EXISTS store`);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS store.wa_logs (
-        id VARCHAR(64) PRIMARY KEY,
-        channel VARCHAR(40) NOT NULL DEFAULT 'TRANSACTIONAL',
-        provider VARCHAR(30) NOT NULL DEFAULT 'MOCK',
-        target_phone VARCHAR(40) NOT NULL,
-        redirected_to_test BOOLEAN NOT NULL DEFAULT false,
-        status VARCHAR(30) NOT NULL DEFAULT 'SENT',
-        message TEXT NOT NULL,
-        error_reason TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `);
-    waLogsTableEnsured = true;
-  } catch {
-    // ignore in unit tests with mocked pool
-  }
-}
+export async function ensureWaLogsTable() {}
 
 async function persistWaLog(entry: {
   channel: "TRANSACTIONAL" | "MARKETING";
@@ -61,23 +38,17 @@ async function persistWaLog(entry: {
   errorReason?: string;
 }) {
   try {
-    await ensureWaLogsTable();
     const id = `WA-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
-    await pool.query(
-      `INSERT INTO store.wa_logs
-         (id, channel, provider, target_phone, redirected_to_test, status, message, error_reason, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())`,
-      [
-        id,
-        entry.channel,
-        entry.provider,
-        entry.targetPhone || "-",
-        entry.redirectedToTest,
-        entry.status,
-        entry.message,
-        entry.errorReason || null,
-      ]
-    );
+    await db.orm.store.WaLog.create({
+      id,
+      channel: entry.channel,
+      provider: entry.provider,
+      targetPhone: entry.targetPhone || "-",
+      redirectedToTest: entry.redirectedToTest,
+      status: entry.status,
+      message: entry.message,
+      errorReason: entry.errorReason || null,
+    });
   } catch {
     // non-blocking: jangan pernah gagalkan proses utama
   }

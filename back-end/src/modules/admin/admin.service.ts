@@ -1,4 +1,5 @@
-import { pool } from "@/prisma/db";
+import { db, pool } from "@/prisma/db";
+import { all, or } from "@prisma/orm-postgres/orm-client";
 import { env } from "@/config/env";
 import { AppError } from "@/utils/AppError";
 import fs from "fs";
@@ -7,7 +8,6 @@ import { spawn } from "child_process";
 import { ensureSchemaColumns } from "@/utils/schemaGuard";
 import { ensureRbacSeeded } from "@/utils/rbacSeeder";
 import { encryptSecret, decryptSecret } from "@/utils/secretCrypto";
-import { ensureWaLogsTable } from "@/services/whatsapp.service";
 import {
   listSystemErrors,
   setSystemErrorResolved,
@@ -342,52 +342,33 @@ const DEFAULT_SYSTEM_ASSETS: Array<{
 export async function ensureAdminTables() {
   if (adminTablesEnsured) return;
 
-  await pool.query(`CREATE SCHEMA IF NOT EXISTS store`);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS store.system_configs (
-      key VARCHAR(120) PRIMARY KEY,
-      category VARCHAR(60) NOT NULL DEFAULT 'GENERAL',
-      label VARCHAR(150) NOT NULL,
-      value TEXT NOT NULL DEFAULT '',
-      is_secret BOOLEAN NOT NULL DEFAULT false,
-      description TEXT,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS store.system_assets (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      asset_key VARCHAR(120) UNIQUE NOT NULL,
-      category VARCHAR(40) NOT NULL DEFAULT 'BRAND',
-      label VARCHAR(150) NOT NULL,
-      image_url TEXT NOT NULL DEFAULT '',
-      alt_text VARCHAR(200),
-      is_active BOOLEAN NOT NULL DEFAULT true,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await pool.query(`
-    ALTER TABLE core_auth.users
-      ADD COLUMN IF NOT EXISTS position VARCHAR(100)
-  `).catch(() => {});
-
   for (const cfg of DEFAULT_SYSTEM_CONFIGS) {
-    const storedVal = cfg.isSecret && cfg.value ? encryptSecret(cfg.value) : cfg.value;
-    await pool.query(
-      `INSERT INTO store.system_configs (key, category, label, value, is_secret, description)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (key) DO NOTHING`,
-      [cfg.key, cfg.category, cfg.label, storedVal, cfg.isSecret, cfg.description]
-    );
+    const existing = await db.orm.store.SystemConfig.where({ key: cfg.key }).first();
+    if (!existing) {
+      const storedVal = cfg.isSecret && cfg.value ? encryptSecret(cfg.value) : cfg.value;
+      await db.orm.store.SystemConfig.create({
+        key: cfg.key,
+        category: cfg.category,
+        label: cfg.label,
+        value: storedVal,
+        isSecret: cfg.isSecret,
+        description: cfg.description,
+      });
+    }
   }
 
   for (const asset of DEFAULT_SYSTEM_ASSETS) {
-    await pool.query(
-      `INSERT INTO store.system_assets (asset_key, category, label, image_url, alt_text)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (asset_key) DO NOTHING`,
-      [asset.assetKey, asset.category, asset.label, asset.imageUrl, asset.altText]
-    );
+    const existing = await db.orm.store.SystemAsset.where({ assetKey: asset.assetKey }).first();
+    if (!existing) {
+      await db.orm.store.SystemAsset.create({
+        assetKey: asset.assetKey,
+        category: asset.category,
+        label: asset.label,
+        imageUrl: asset.imageUrl,
+        altText: asset.altText,
+        isActive: true,
+      });
+    }
   }
 
   adminTablesEnsured = true;
@@ -407,12 +388,9 @@ export const adminService = {
     }
     try {
       await ensureAdminTables();
-      const res = await pool.query(
-        `SELECT value, is_secret AS "isSecret" FROM store.system_configs WHERE key = $1 LIMIT 1`,
-        [key]
-      );
-      const rawVal = String(res.rows[0]?.value || "").trim();
-      const val = res.rows[0]?.isSecret && rawVal ? decryptSecret(rawVal).trim() : rawVal;
+      const row = await db.orm.store.SystemConfig.where({ key }).first();
+      const rawVal = String(row?.value || "").trim();
+      const val = row?.isSecret && rawVal ? decryptSecret(rawVal).trim() : rawVal;
       configCache.set(key, { value: val, expiresAt: Date.now() + 30_000 });
       return val || fallback;
     } catch {
@@ -422,12 +400,10 @@ export const adminService = {
 
   async listConfigs() {
     await ensureAdminTables();
-    const res = await pool.query(
-      `SELECT key, category, label, value, is_secret AS "isSecret", description, updated_at AS "updatedAt"
-       FROM store.system_configs
-       ORDER BY category ASC, key ASC`
-    );
-    return res.rows.map((r) => {
+    const rows = await db.orm.store.SystemConfig
+      .orderBy([(c) => c.category.asc(), (c) => c.key.asc()])
+      .all();
+    return rows.map((r) => {
       let plainVal = String(r.value || "");
       if (r.isSecret && plainVal) {
         try {
@@ -462,21 +438,23 @@ export const adminService = {
       const isSecret = Boolean(item.isSecret) || secretKeySet.has(key);
       const rawValue = String(item.value ?? "");
       const storedValue = isSecret && rawValue ? encryptSecret(rawValue) : rawValue;
-      await pool.query(
-        `INSERT INTO store.system_configs (key, category, label, value, is_secret, description, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, NOW())
-         ON CONFLICT (key) DO UPDATE SET
-           value = EXCLUDED.value,
-           updated_at = NOW()`,
-        [
+      const now = new Date().toISOString();
+      await db.orm.store.SystemConfig.upsert({
+        conflictOn: { key },
+        create: {
           key,
-          item.category || "GENERAL",
-          item.label || key,
-          storedValue,
+          category: item.category || "GENERAL",
+          label: item.label || key,
+          value: storedValue,
           isSecret,
-          item.description || null,
-        ]
-      );
+          description: item.description || null,
+          updatedAt: now,
+        },
+        update: {
+          value: storedValue,
+          updatedAt: now,
+        },
+      });
       configCache.delete(key);
     }
     return this.listConfigs();
@@ -484,13 +462,10 @@ export const adminService = {
 
   async getPublicAssets() {
     await ensureAdminTables();
-    const res = await pool.query(
-      `SELECT id, asset_key AS "assetKey", category, label, image_url AS "imageUrl", alt_text AS "altText", is_active AS "isActive", updated_at AS "updatedAt"
-       FROM store.system_assets
-       WHERE is_active = true
-       ORDER BY category ASC, asset_key ASC`
-    );
-    return res.rows;
+    return db.orm.store.SystemAsset
+      .where({ isActive: true })
+      .orderBy([(a) => a.category.asc(), (a) => a.assetKey.asc()])
+      .all();
   },
 
   async getPublicRuntimeFlags() {
@@ -510,12 +485,9 @@ export const adminService = {
 
   async listAssets() {
     await ensureAdminTables();
-    const res = await pool.query(
-      `SELECT id, asset_key AS "assetKey", category, label, image_url AS "imageUrl", alt_text AS "altText", is_active AS "isActive", updated_at AS "updatedAt"
-       FROM store.system_assets
-       ORDER BY category ASC, asset_key ASC`
-    );
-    return res.rows;
+    return db.orm.store.SystemAsset
+      .orderBy([(a) => a.category.asc(), (a) => a.assetKey.asc()])
+      .all();
   },
 
   async upsertAsset(payload: {
@@ -531,32 +503,38 @@ export const adminService = {
     if (!assetKey) {
       throw new AppError("Asset key wajib diisi.", 400);
     }
-    const res = await pool.query(
-      `INSERT INTO store.system_assets (asset_key, category, label, image_url, alt_text, is_active, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW())
-       ON CONFLICT (asset_key) DO UPDATE SET
-         category = EXCLUDED.category,
-         label = EXCLUDED.label,
-         image_url = EXCLUDED.image_url,
-         alt_text = EXCLUDED.alt_text,
-         is_active = EXCLUDED.is_active,
-         updated_at = NOW()
-       RETURNING id, asset_key AS "assetKey", category, label, image_url AS "imageUrl", alt_text AS "altText", is_active AS "isActive", updated_at AS "updatedAt"`,
-      [
+    const category = payload.category || "BRAND";
+    const label = payload.label || assetKey;
+    const imageUrl = payload.imageUrl || "";
+    const altText = payload.altText || payload.label || assetKey;
+    const isActive = payload.isActive ?? true;
+    const now = new Date().toISOString();
+
+    return db.orm.store.SystemAsset.upsert({
+      conflictOn: { assetKey },
+      create: {
         assetKey,
-        payload.category || "BRAND",
-        payload.label || assetKey,
-        payload.imageUrl || "",
-        payload.altText || payload.label || assetKey,
-        payload.isActive ?? true,
-      ]
-    );
-    return res.rows[0];
+        category,
+        label,
+        imageUrl,
+        altText,
+        isActive,
+        updatedAt: now,
+      },
+      update: {
+        category,
+        label,
+        imageUrl,
+        altText,
+        isActive,
+        updatedAt: now,
+      },
+    });
   },
 
   async deleteAsset(id: string) {
     await ensureAdminTables();
-    await pool.query(`DELETE FROM store.system_assets WHERE id = $1`, [id]);
+    await db.orm.store.SystemAsset.where({ id }).delete();
     return { deleted: true };
   },
 
@@ -603,14 +581,12 @@ export const adminService = {
 
   async listUsers() {
     await ensureAdminTables();
-    const res = await pool.query(
-      `SELECT u.id, u."fullName", u.email, u."phoneNumber", u."userType",
-              u.position, u."isActive", u."createdAt"
-       FROM core_auth.users u
-       ORDER BY u."createdAt" DESC
-       LIMIT 200`
-    );
-    return res.rows;
+    return db.orm.core_auth.User
+      .where((u) => or(u.isDeleted.eq(false), u.isDeleted.isNull()))
+      .select("id", "fullName", "email", "phoneNumber", "userType", "position", "isActive", "createdAt")
+      .orderBy((u) => u.createdAt.desc())
+      .limit(200)
+      .all();
   },
 
   async updateUserAccess(
@@ -618,26 +594,22 @@ export const adminService = {
     payload: { userType?: string; position?: string; isActive?: boolean }
   ) {
     await ensureAdminTables();
-    const existing = await pool.query(
-      `SELECT id, "userType", position, "isActive" FROM core_auth.users WHERE id = $1 LIMIT 1`,
-      [userId]
-    );
-    if (existing.rows.length === 0) {
+    const cur = await db.orm.core_auth.User.where({ id: userId }).first();
+    if (!cur || cur.isDeleted) {
       throw new AppError("Pengguna tidak ditemukan.", 404);
     }
-    const cur = existing.rows[0];
     const nextType = payload.userType !== undefined ? payload.userType : cur.userType;
     const nextPos = payload.position !== undefined ? payload.position : cur.position;
     const nextActive = payload.isActive !== undefined ? payload.isActive : cur.isActive;
 
-    const updated = await pool.query(
-      `UPDATE core_auth.users
-       SET "userType" = $2, position = $3, "isActive" = $4, "updatedAt" = NOW()
-       WHERE id = $1
-       RETURNING id, "fullName", email, "phoneNumber", "userType", position, "isActive", "createdAt"`,
-      [userId, nextType, nextPos, nextActive]
-    );
-    return updated.rows[0];
+    return db.orm.core_auth.User
+      .where({ id: userId })
+      .select("id", "fullName", "email", "phoneNumber", "userType", "position", "isActive", "createdAt")
+      .update({
+        userType: nextType,
+        position: nextPos as any,
+        isActive: nextActive,
+      });
   },
 
   async getMigrationStatus() {
@@ -803,34 +775,29 @@ export const adminService = {
   },
 
   async listWaLogs(opts?: { limit?: number; status?: string }) {
-    await ensureWaLogsTable();
     const limit = Math.min(200, Math.max(1, Number(opts?.limit || 50)));
-    const conditions: string[] = [];
-    const params: any[] = [];
-    if (opts?.status && opts.status !== "ALL") {
-      params.push(opts.status.toUpperCase());
-      conditions.push(`status = $${params.length}`);
-    }
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-    params.push(limit);
+    const statusFilter =
+      opts?.status && opts.status !== "ALL" ? opts.status.toUpperCase() : null;
 
-    const res = await pool.query(
-      `SELECT id, channel, provider, target_phone AS "targetPhone",
-              redirected_to_test AS "redirectedToTest", status, message,
-              error_reason AS "errorReason", created_at AS "createdAt"
-       FROM store.wa_logs
-       ${whereClause}
-       ORDER BY created_at DESC
-       LIMIT $${params.length}`,
-      params
-    );
-    return res.rows || [];
+    if (statusFilter) {
+      return db.orm.store.WaLog
+        .where({ status: statusFilter })
+        .orderBy((w) => w.createdAt.desc())
+        .limit(limit)
+        .all();
+    }
+
+    return db.orm.store.WaLog
+      .orderBy((w) => w.createdAt.desc())
+      .limit(limit)
+      .all();
   },
 
   async clearWaLogs() {
-    await ensureWaLogsTable();
-    const res = await pool.query(`DELETE FROM store.wa_logs`);
-    return { deleted: res.rowCount ?? 0 };
+    const deleted = await db.orm.store.WaLog
+      .where(all())
+      .deleteAndCount();
+    return { deleted };
   },
 
   async listErrorLogs(opts?: { status?: "all" | "open" | "resolved"; search?: string; limit?: number }) {
@@ -850,28 +817,10 @@ export const adminService = {
   },
 
   async ensureSubscriptionsTable() {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS store.admin_service_subscriptions (
-        id VARCHAR(64) PRIMARY KEY,
-        name VARCHAR(120) NOT NULL,
-        category VARCHAR(64) NOT NULL DEFAULT 'LIBRARY_OTHER',
-        plan_name VARCHAR(120) NOT NULL DEFAULT 'Free Tier',
-        billing_cycle VARCHAR(32) NOT NULL DEFAULT 'MONTHLY',
-        currency VARCHAR(10) NOT NULL DEFAULT 'IDR',
-        cost_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
-        status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE',
-        next_billing_date DATE,
-        billing_url TEXT,
-        notes TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `);
-
-    const countRes = await pool.query(
-      `SELECT COUNT(*)::int AS cnt FROM store.admin_service_subscriptions`
-    );
-    if (Number(countRes.rows[0]?.cnt || 0) === 0) {
+    const { cnt } = await db.orm.store.AdminServiceSubscription.aggregate((a) => ({
+      cnt: a.count(),
+    }));
+    if (Number(cnt || 0) === 0) {
       const defaults = [
         {
           id: "sub-vercel",
@@ -880,7 +829,7 @@ export const adminService = {
           planName: "Hobby (Free) / Pro ($20/bln)",
           billingCycle: "MONTHLY",
           currency: "USD",
-          costAmount: 0,
+          costAmount: "0" as any,
           status: "FREE_TIER",
           billingUrl: "https://vercel.com/dashboard",
           notes: "Hosting Frontend Next.js & Edge CDN. Upgrade ke Pro jika bandwidth/team bertambah.",
@@ -892,7 +841,7 @@ export const adminService = {
           planName: "Free / Starter ($7/bln)",
           billingCycle: "MONTHLY",
           currency: "USD",
-          costAmount: 0,
+          costAmount: "0" as any,
           status: "FREE_TIER",
           billingUrl: "https://dashboard.render.com",
           notes: "Hosting Backend Fastify API. Upgrade ke Starter untuk menghindari cold start.",
@@ -904,7 +853,7 @@ export const adminService = {
           planName: "Free Tier / Pro ($25/bln)",
           billingCycle: "MONTHLY",
           currency: "USD",
-          costAmount: 0,
+          costAmount: "0" as any,
           status: "FREE_TIER",
           billingUrl: "https://supabase.com/dashboard",
           notes: "Database PostgreSQL & Storage media produk.",
@@ -916,7 +865,7 @@ export const adminService = {
           planName: "Pay-as-you-go (Biaya per transaksi)",
           billingCycle: "PAY_PER_USE",
           currency: "IDR",
-          costAmount: 0,
+          costAmount: "0" as any,
           status: "ACTIVE",
           billingUrl: "https://dashboard.xendit.co",
           notes: "Payment gateway QRIS, Virtual Account, & E-Wallet.",
@@ -928,7 +877,7 @@ export const adminService = {
           planName: "Pay-as-you-go (Saldo Ongkir & API)",
           billingCycle: "PAY_PER_USE",
           currency: "IDR",
-          costAmount: 0,
+          costAmount: "0" as any,
           status: "ACTIVE",
           billingUrl: "https://dashboard.biteship.com",
           notes: "Integrasi cek ongkir, order kurir, dan pelacakan resi otomatis.",
@@ -940,53 +889,36 @@ export const adminService = {
           planName: "Starter / Reguler",
           billingCycle: "MONTHLY",
           currency: "IDR",
-          costAmount: 0,
+          costAmount: "0" as any,
           status: "ACTIVE",
           billingUrl: "https://md.fonnte.com",
           notes: "Notifikasi order status PAID, resi pengiriman, dan pengingat restock.",
         },
       ];
-      for (const item of defaults) {
-        await pool.query(
-          `INSERT INTO store.admin_service_subscriptions
-             (id, name, category, plan_name, billing_cycle, currency, cost_amount, status, billing_url, notes)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           ON CONFLICT (id) DO NOTHING`,
-          [
-            item.id,
-            item.name,
-            item.category,
-            item.planName,
-            item.billingCycle,
-            item.currency,
-            item.costAmount,
-            item.status,
-            item.billingUrl,
-            item.notes,
-          ]
-        );
-      }
+      await db.orm.store.AdminServiceSubscription.createAll(defaults);
     }
   },
 
   async listSubscriptions() {
     await this.ensureSubscriptionsTable();
-    const res = await pool.query(`
-      SELECT id, name, category,
-             plan_name AS "planName",
-             billing_cycle AS "billingCycle",
-             currency,
-             cost_amount::float AS "costAmount",
-             status,
-             TO_CHAR(next_billing_date, 'YYYY-MM-DD') AS "nextBillingDate",
-             billing_url AS "billingUrl",
-             notes,
-             created_at AS "createdAt",
-             updated_at AS "updatedAt"
-      FROM store.admin_service_subscriptions
-      ORDER BY created_at ASC
-    `);
-    return res.rows || [];
+    const rows = await db.orm.store.AdminServiceSubscription
+      .orderBy((s) => s.createdAt.asc())
+      .all();
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      category: row.category,
+      planName: row.planName,
+      billingCycle: row.billingCycle,
+      currency: row.currency,
+      costAmount: Number(row.costAmount || 0),
+      status: row.status,
+      nextBillingDate: row.nextBillingDate ? String(row.nextBillingDate).slice(0, 10) : null,
+      billingUrl: row.billingUrl,
+      notes: row.notes,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    }));
   },
 
   async upsertSubscription(payload: {
@@ -1008,55 +940,69 @@ export const adminService = {
       throw new AppError("Nama layanan / library wajib diisi.", 400);
     }
     const id = payload.id?.trim() || `sub-${Date.now()}`;
-    const res = await pool.query(
-      `INSERT INTO store.admin_service_subscriptions
-         (id, name, category, plan_name, billing_cycle, currency, cost_amount, status, next_billing_date, billing_url, notes, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11, NOW())
-       ON CONFLICT (id) DO UPDATE SET
-         name = EXCLUDED.name,
-         category = EXCLUDED.category,
-         plan_name = EXCLUDED.plan_name,
-         billing_cycle = EXCLUDED.billing_cycle,
-         currency = EXCLUDED.currency,
-         cost_amount = EXCLUDED.cost_amount,
-         status = EXCLUDED.status,
-         next_billing_date = EXCLUDED.next_billing_date,
-         billing_url = EXCLUDED.billing_url,
-         notes = EXCLUDED.notes,
-         updated_at = NOW()
-       RETURNING id, name, category,
-                 plan_name AS "planName",
-                 billing_cycle AS "billingCycle",
-                 currency,
-                 cost_amount::float AS "costAmount",
-                 status,
-                 TO_CHAR(next_billing_date, 'YYYY-MM-DD') AS "nextBillingDate",
-                 billing_url AS "billingUrl",
-                 notes`,
-      [
+    const category = String(payload.category || "LIBRARY_OTHER").toUpperCase();
+    const planName = String(payload.planName || "Free Tier").trim();
+    const billingCycle = String(payload.billingCycle || "MONTHLY").toUpperCase();
+    const currency = String(payload.currency || "IDR").toUpperCase();
+    const costAmountStr = String(Math.max(0, Number(payload.costAmount || 0))) as any;
+    const status = String(payload.status || "ACTIVE").toUpperCase();
+    const nextBillingDate = payload.nextBillingDate ? payload.nextBillingDate : null;
+    const billingUrl = payload.billingUrl || null;
+    const notes = payload.notes || null;
+    const now = new Date().toISOString();
+
+    const row = await db.orm.store.AdminServiceSubscription.upsert({
+      conflictOn: { id },
+      create: {
         id,
         name,
-        String(payload.category || "LIBRARY_OTHER").toUpperCase(),
-        String(payload.planName || "Free Tier").trim(),
-        String(payload.billingCycle || "MONTHLY").toUpperCase(),
-        String(payload.currency || "IDR").toUpperCase(),
-        Math.max(0, Number(payload.costAmount || 0)),
-        String(payload.status || "ACTIVE").toUpperCase(),
-        payload.nextBillingDate ? payload.nextBillingDate : null,
-        payload.billingUrl || null,
-        payload.notes || null,
-      ]
-    );
-    return res.rows[0];
+        category,
+        planName,
+        billingCycle,
+        currency,
+        costAmount: costAmountStr,
+        status,
+        nextBillingDate,
+        billingUrl,
+        notes,
+        updatedAt: now,
+      },
+      update: {
+        name,
+        category,
+        planName,
+        billingCycle,
+        currency,
+        costAmount: costAmountStr,
+        status,
+        nextBillingDate,
+        billingUrl,
+        notes,
+        updatedAt: now,
+      },
+    });
+
+    return {
+      id: row.id,
+      name: row.name,
+      category: row.category,
+      planName: row.planName,
+      billingCycle: row.billingCycle,
+      currency: row.currency,
+      costAmount: Number(row.costAmount || 0),
+      status: row.status,
+      nextBillingDate: row.nextBillingDate ? String(row.nextBillingDate).slice(0, 10) : null,
+      billingUrl: row.billingUrl,
+      notes: row.notes,
+    };
   },
 
   async deleteSubscription(id: string) {
     await this.ensureSubscriptionsTable();
-    const res = await pool.query(
-      `DELETE FROM store.admin_service_subscriptions WHERE id = $1`,
-      [id]
-    );
-    if ((res.rowCount ?? 0) === 0) {
+    const deletedCount = await db.orm.store.AdminServiceSubscription
+      .where({ id })
+      .deleteAndCount();
+    if (deletedCount === 0) {
       throw new AppError("Data langganan tidak ditemukan.", 404);
     }
     return true;

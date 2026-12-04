@@ -1,7 +1,7 @@
 // @ts-ignore - bun:test types provided by bun runtime
-import { describe, it, expect, beforeEach, mock } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, mock } from "bun:test";
 import { checkoutService } from "./checkout.service";
-import { db } from "@/prisma/db";
+import { db, pool } from "@/prisma/db";
 import { storeService } from "../store/store.service";
 import { notificationsService } from "../notifications/notifications.service";
 import { xenditService } from "@/config/xendit";
@@ -187,6 +187,140 @@ function makeModel(collectionGetter: () => any[]) {
 }
 
 describe("Checkout E2E Flow", () => {
+  const origPoolQuery = pool.query;
+  const origPoolConnect = pool.connect;
+
+  const mockPoolQuery = async (sql: string, params: readonly unknown[] = []) => {
+    const q = String(sql).replace(/\s+/g, " ").trim();
+    if (/^(BEGIN|COMMIT|ROLLBACK)$/i.test(q)) {
+      return { rows: [], rowCount: 0 };
+    }
+    if (q.includes("FROM b2b_credit.b2b_credit_profiles") && q.includes("WHERE \"userId\" = $1")) {
+      const cp = state.creditProfiles.find((c) => c.userId === params[0]);
+      return { rows: cp ? [{ ...cp }] : [], rowCount: cp ? 1 : 0 };
+    }
+    if (q.startsWith("UPDATE b2b_credit.b2b_credit_profiles")) {
+      if (q.includes("WHERE id = $4")) {
+        const cp = state.creditProfiles.find((c) => c.id === params[3]);
+        if (cp) {
+          cp.currentBalance = Number(params[0]);
+          cp.usedBalance = Number(params[1]);
+          cp.dueDate = cp.dueDate ?? params[2];
+          return { rows: [{ ...cp }], rowCount: 1 };
+        }
+      } else if (q.includes("WHERE \"userId\" =")) {
+        const amount = Number(params[0]);
+        const cp = state.creditProfiles.find((c) => c.userId === params[1]);
+        if (cp) {
+          cp.currentBalance = Number(cp.currentBalance) + amount;
+          cp.usedBalance = Math.max(0, Number(cp.usedBalance) - amount);
+          return { rows: [{ ...cp }], rowCount: 1 };
+        }
+      }
+      return { rows: [], rowCount: 0 };
+    }
+    if (q.startsWith("INSERT INTO b2b_credit.credit_ledger_entries")) {
+      const entry = {
+        id: `led-${state.creditLedger.length + 1}`,
+        creditProfileId: params[0],
+        amount: Number(params[1]),
+        runningBalance: Number(params[2]),
+        referenceNo: params[3],
+        description: params[4],
+        itemsJson: params[5],
+      };
+      state.creditLedger.push(entry);
+      return { rows: [entry], rowCount: 1 };
+    }
+    if (q.startsWith("UPDATE products.products")) {
+      const qty = Number(params[0]);
+      const prodId = params[1];
+      const prod = state.products.find((p) => p.id === prodId);
+      if (!prod) return { rows: [], rowCount: 0 };
+      if (q.includes("stock - $1") && q.includes("stock >= $1")) {
+        if (Number(prod.stock) < qty) return { rows: [], rowCount: 0 };
+        prod.stock = Number(prod.stock) - qty;
+        return { rows: [{ id: prod.id }], rowCount: 1 };
+      }
+      if (q.includes("stock + $1")) {
+        prod.stock = Number(prod.stock) + qty;
+        return { rows: [{ id: prod.id }], rowCount: 1 };
+      }
+      return { rows: [{ id: prod.id }], rowCount: 1 };
+    }
+    if (q.startsWith("UPDATE store.non_hni_products")) {
+      return { rows: [], rowCount: 0 };
+    }
+    if (q.startsWith("INSERT INTO orders.orders")) {
+      const created = {
+        id: `ord-${state.orders.length + 1}`,
+        orderNumber: params[0],
+        slug: params[1],
+        userId: params[2],
+        isAgentPriceApplied: params[3],
+        shippingType: params[4],
+        addressId: params[5],
+        recipientName: params[6],
+        recipientPhone: params[7],
+        shippingAddressText: params[8],
+        shippingCourier: params[9],
+        subtotal: Number(params[10]),
+        shippingCost: Number(params[11]),
+        discountAmount: Number(params[12]),
+        voucherCode: params[13],
+        totalAmount: Number(params[14]),
+        totalTpPoints: Number(params[15]),
+        paymentMethod: params[16],
+        paymentStatus: params[17],
+        orderStatus: params[18],
+        dueDate: params[19],
+        notes: params[20],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      state.orders.push(created);
+      return { rows: [{ id: created.id, orderNumber: created.orderNumber, slug: created.slug }], rowCount: 1 };
+    }
+    if (q.startsWith("INSERT INTO orders.order_items")) {
+      const oi = {
+        id: `oi-${state.orderItems.length + 1}`,
+        orderId: params[0],
+        productId: params[1],
+        productName: params[2],
+        qty: Number(params[3]),
+        unitPrice: Number(params[4]),
+        tpPoints: Number(params[5]),
+        totalPrice: Number(params[6]),
+      };
+      state.orderItems.push(oi);
+      return { rows: [oi], rowCount: 1 };
+    }
+    if (q.startsWith("UPDATE promotions.vouchers")) {
+      const v = state.vouchers.find((item) => item.id === params[0]);
+      const quota = Number(v?.quota ?? 100);
+      const used = Number(v?.usedCount ?? 0);
+      if (v && (quota <= 0 || used < quota)) {
+        v.usedCount = used + 1;
+        return { rows: [{ id: v.id }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    }
+    return { rows: [], rowCount: 0 };
+  };
+
+  beforeAll(() => {
+    (pool as any).query = mockPoolQuery;
+    (pool as any).connect = async () => ({
+      query: mockPoolQuery,
+      async release() {},
+    });
+  });
+
+  afterAll(() => {
+    (pool as any).query = origPoolQuery;
+    (pool as any).connect = origPoolConnect;
+  });
+
   beforeEach(() => {
     resetState();
 

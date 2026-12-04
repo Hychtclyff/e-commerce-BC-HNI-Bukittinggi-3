@@ -30,9 +30,11 @@ describe("BRD Fase 1: WhatsApp Adapter, Berat Produk & Biteship Security Unit Te
         return fb;
       });
       const axiosSpy = spyOn(axios, "post");
+      const waLogSpy = spyOn(db.orm.store.WaLog, "create").mockResolvedValue({ id: "WA-MOCK" } as any);
       restores.push(() => {
         cfgSpy.mockRestore();
         axiosSpy.mockRestore();
+        waLogSpy.mockRestore();
       });
 
       const res = await whatsappService.sendTransactional("08999999999", "Halo tes order", { skipDelay: true });
@@ -48,23 +50,35 @@ describe("BRD Fase 1: WhatsApp Adapter, Berat Produk & Biteship Security Unit Te
         if (key === "WA_PROVIDER") return "MOCK";
         return fb;
       });
-      const poolSpy = spyOn(pool, "query").mockRejectedValue(new Error("wa_logs table missing"));
+      const waLogCreateSpy = spyOn(db.orm.store.WaLog, "create").mockRejectedValue(
+        new Error("wa_logs table missing")
+      );
+      const waLogOrderBySpy = spyOn(db.orm.store.WaLog, "orderBy").mockReturnValue({
+        limit: () => ({
+          all: async () => [
+            { id: "WA-1", status: "MOCK", provider: "MOCK", targetPhone: "628123456789", message: "Tes" },
+          ],
+        }),
+      } as any);
+      const waLogWhereSpy = spyOn(db.orm.store.WaLog, "where").mockReturnValue({
+        orderBy: () => ({
+          limit: () => ({
+            all: async () => [
+              { id: "WA-1", status: "MOCK", provider: "MOCK", targetPhone: "628123456789", message: "Tes" },
+            ],
+          }),
+        }),
+      } as any);
       restores.push(() => {
         cfgSpy.mockRestore();
-        poolSpy.mockRestore();
+        waLogCreateSpy.mockRestore();
+        waLogOrderBySpy.mockRestore();
+        waLogWhereSpy.mockRestore();
       });
 
       const res = await whatsappService.sendTransactional("08123456789", "Tes non-blocking log", { skipDelay: true });
       expect(res.ok).toBe(true);
 
-      poolSpy.mockImplementation(async (sql: any) => {
-        if (String(sql).includes("FROM store.wa_logs")) {
-          return {
-            rows: [{ id: "WA-1", status: "MOCK", provider: "MOCK", targetPhone: "628123456789", message: "Tes" }],
-          } as any;
-        }
-        return { rows: [] } as any;
-      });
       const logs = await adminService.listWaLogs({ limit: 999 });
       expect(logs.length).toBe(1);
     });
@@ -77,9 +91,11 @@ describe("BRD Fase 1: WhatsApp Adapter, Berat Produk & Biteship Security Unit Te
         return fb;
       });
       const axiosSpy = spyOn(axios, "post").mockResolvedValueOnce({ data: { status: true } } as any);
+      const waLogSpy = spyOn(db.orm.store.WaLog, "create").mockResolvedValue({ id: "WA-FONNTE" } as any);
       restores.push(() => {
         cfgSpy.mockRestore();
         axiosSpy.mockRestore();
+        waLogSpy.mockRestore();
       });
 
       const okRes = await whatsappService.sendTransactional("081234567890", "Order Lunas", { skipDelay: true });
@@ -141,8 +157,15 @@ describe("BRD Fase 1: WhatsApp Adapter, Berat Produk & Biteship Security Unit Te
         if (key === "BITESHIP_ALLOWED_COURIERS") return "sicepat,gosend";
         return fb;
       });
-      const poolSpy = spyOn(pool, "query").mockResolvedValue({
-        rows: [{ name: "Madu Pahit", normalPrice: 120000, agentPrice: 100000, weightGrams: 500 }],
+      const prodSpy = spyOn(db.orm.products.Product, "where").mockReturnValue({
+        select: () => ({
+          first: async () => ({
+            name: "Madu Pahit",
+            normalPrice: 120000,
+            agentPrice: 100000,
+            weightGrams: 500,
+          }),
+        }),
       } as any);
       let capturedReqBody: any = null;
       const axiosSpy = spyOn(axios, "post").mockImplementation(async (_url: any, body: any) => {
@@ -151,7 +174,7 @@ describe("BRD Fase 1: WhatsApp Adapter, Berat Produk & Biteship Security Unit Te
       });
       restores.push(() => {
         cfgSpy.mockRestore();
-        poolSpy.mockRestore();
+        prodSpy.mockRestore();
         axiosSpy.mockRestore();
       });
 

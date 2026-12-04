@@ -1,8 +1,8 @@
 // @ts-ignore - bun:test types provided by bun runtime
-import { describe, it, expect, beforeEach, mock } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, mock } from "bun:test";
 import { hsisSyncService, parseHsisDate, getDefaultMonthRange, validateSingleMonthPeriod } from "./hsisSync.service";
 import { productsService } from "../products/products.service";
-import { db } from "@/prisma/db";
+import { db, pool } from "@/prisma/db";
 import { axiosClient } from "@/config/axios";
 
 let state: {
@@ -11,6 +11,7 @@ let state: {
   orderItems: any[];
   hniProfiles: any[];
   users: any[];
+  agents: any[];
 };
 
 function makeQuery(collectionGetter: () => any[], filter: Record<string, any> = {}) {
@@ -168,6 +169,7 @@ describe("HSIS Integration Sync & Reconciliation", () => {
           hniProfile: { hniMemberId: "09999999" },
         },
       ],
+      agents: [],
     };
 
     (db as any).orm = {
@@ -181,6 +183,82 @@ describe("HSIS Integration Sync & Reconciliation", () => {
         User: makeModel(() => state.users),
       },
     };
+  });
+
+  const origPoolQuery = pool.query;
+  const origPoolConnect = pool.connect;
+
+  const mockPoolQuery = async (sql: string, params: readonly unknown[] = []) => {
+    const q = String(sql).replace(/\s+/g, " ").trim();
+    if (q.includes("pg_try_advisory_lock")) {
+      return { rows: [{ acquired: true }], rowCount: 1 };
+    }
+    if (q.includes("pg_advisory_unlock")) {
+      return { rows: [{ unlocked: true }], rowCount: 1 };
+    }
+    if (q.includes("FROM orders.orders")) {
+      if (q.includes("o.invoice_id IS NULL") || (q.includes("source_channel = 'ONLINE'") && q.includes("invoice_id IS NULL"))) {
+        const rows = state.orders
+          .filter(
+            (o) =>
+              o.sourceChannel !== "OFFLINE_HSIS" &&
+              o.invoiceId == null &&
+              !["CANCELLED", "REJECTED"].includes(String(o.orderStatus || "").toUpperCase())
+          )
+          .map((o) => {
+            const u = state.users.find((usr) => usr.id === o.userId);
+            const hp = state.hniProfiles.find((h) => h.userId === o.userId);
+            return {
+              ...o,
+              userFullName: u?.fullName || null,
+              profileHniMemberId: hp?.hniMemberId || u?.hniProfile?.hniMemberId || null,
+            };
+          });
+        return { rows, rowCount: rows.length };
+      }
+      if (q.includes("source_channel = 'OFFLINE_HSIS'")) {
+        const rows = state.orders.filter((o) => o.sourceChannel === "OFFLINE_HSIS");
+        return { rows, rowCount: rows.length };
+      }
+      if (q.includes("WHERE invoice_id = ANY")) {
+        const ids = new Set((params[0] as string[]) || []);
+        const rows = state.orders
+          .filter((o) => o.invoiceId && ids.has(o.invoiceId))
+          .map((o) => ({ invoice_id: o.invoiceId }));
+        return { rows, rowCount: rows.length };
+      }
+    }
+    if (q.includes("FROM orders.order_items")) {
+      const ids = new Set((params[0] as string[]) || []);
+      const rows = state.orderItems.filter((oi) => ids.has(oi.orderId));
+      return { rows, rowCount: rows.length };
+    }
+    if (q.includes("FROM store.agents")) {
+      const hniId = params[0];
+      const found = state.agents.find((a) => a.hni_id === hniId);
+      return { rows: found ? [found] : [], rowCount: found ? 1 : 0 };
+    }
+    if (q.startsWith("INSERT INTO store.agents")) {
+      state.agents.push({ id: params[0], name: params[1], hni_id: params[2] });
+      return { rows: [], rowCount: 1 };
+    }
+    if (q.startsWith("UPDATE store.agents")) {
+      return { rows: [], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  };
+
+  beforeAll(() => {
+    (pool as any).query = mockPoolQuery;
+    (pool as any).connect = async () => ({
+      query: mockPoolQuery,
+      async release() {},
+    });
+  });
+
+  afterAll(() => {
+    (pool as any).query = origPoolQuery;
+    (pool as any).connect = origPoolConnect;
   });
 
   it("parses DD-MM-YYYY HSIS date format correctly", () => {
@@ -209,7 +287,7 @@ describe("HSIS Integration Sync & Reconciliation", () => {
     productsService.syncHsisProduct = mock(async () => {}) as any;
 
     axiosClient.get = mock(async (url: string) => {
-      if (url === "jualan") {
+      if (url === "jualan" || url === "/jualan") {
         return {
           data: {
             data: {

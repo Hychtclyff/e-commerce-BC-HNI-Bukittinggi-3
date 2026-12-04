@@ -1,4 +1,5 @@
-import { pool } from '@/prisma/db';
+import { db, pool } from '@/prisma/db';
+import { all, and, or } from '@prisma/orm-postgres/orm-client';
 import { signEsignVerifyToken } from '@/utils/esignToken';
 import { AppError } from '../../utils/AppError';
 import { exec } from 'child_process';
@@ -19,6 +20,138 @@ import { storeMetricsService } from './domains/storeMetrics.service';
 import { stockMovementService } from './stockMovement.service';
 
 const execAsync = promisify(exec);
+
+const DEFAULT_DELIVERY_METHODS = [
+  {
+    id: 'DM-PICKUP',
+    name: 'Ambil di Toko (Pickup)',
+    code: 'STORE_PICKUP',
+    type: 'STORE_PICKUP',
+    verificationFlow: 'CASHIER_HANDOVER',
+    description: 'Pesanan diambil langsung di outlet toko dan diverifikasi oleh kasir.',
+    isActive: true,
+    estimatedTime: 'Instan',
+    baseCost: 0,
+    destinationArea: 'Outlet Toko',
+    deliveryCategory: 'STORE_PICKUP',
+    originPoolName: null,
+    originPoolAddress: null,
+    poolStops: [] as string[],
+    travelFeeMode: 'PREPAID',
+  },
+  {
+    id: 'DM-PASAMAN',
+    name: 'Travel Bintang Terang / Binter (Pasaman)',
+    code: 'TRV_PASAMAN',
+    type: 'TRAVEL_EXPEDITION',
+    verificationFlow: 'USER_VERIFY_DIRECT',
+    description: 'Tim BC mengantarkan paket ke Pool Binter Bukittinggi untuk diteruskan ke Pasaman.',
+    isActive: true,
+    estimatedTime: 'Hari Ini / Besok',
+    baseCost: 30000,
+    destinationArea: 'Pasaman',
+    deliveryCategory: 'TRAVEL_POOL_DROPOFF',
+    originPoolName: 'Pool Travel Binter (Bintang Terang) Bukittinggi',
+    originPoolAddress: 'Jl. Raya Aur Kuning / Terminal Aur Kuning, Bukittinggi',
+    poolStops: [
+      'Pool Simpang Empat Pasaman Barat',
+      'Pool Lubuk Sikaping Pasaman',
+      'Pool Kinali / Titik Perhentian Rute',
+    ],
+    travelFeeMode: 'PREPAID',
+  },
+  {
+    id: 'DM-LUBUKBASUNG',
+    name: 'Travel BSW (Lubuk Basung)',
+    code: 'TRV_LUBUK_BASUNG',
+    type: 'TRAVEL_EXPEDITION',
+    verificationFlow: 'USER_VERIFY_DIRECT',
+    description: 'Tim BC mengantarkan paket ke Pool BSW Bukittinggi untuk rute Lubuk Basung.',
+    isActive: true,
+    estimatedTime: 'Hari Ini / Besok',
+    baseCost: 30000,
+    destinationArea: 'Lubuk Basung',
+    deliveryCategory: 'TRAVEL_POOL_DROPOFF',
+    originPoolName: 'Pool Travel BSW Bukittinggi',
+    originPoolAddress: 'Terminal Aur Kuning / Loket BSW, Bukittinggi',
+    poolStops: [
+      'Pool BSW Pasar Lubuk Basung',
+      'Pool Simpang Gudang',
+      'Titik Perhentian Rute Maninjau - Lubuk Basung',
+    ],
+    travelFeeMode: 'PREPAID',
+  },
+  {
+    id: 'DM-PAYAKUMBUH',
+    name: 'Minibus Sinarmas (Payakumbuh)',
+    code: 'TRV_SINARMAS_PYK',
+    type: 'TRAVEL_EXPEDITION',
+    verificationFlow: 'USER_VERIFY_DIRECT',
+    description: 'Tim BC mengantarkan paket ke Pool/Loket Minibus Sinarmas untuk rute Payakumbuh.',
+    isActive: true,
+    estimatedTime: 'Hari Ini (2-4 Jam)',
+    baseCost: 20000,
+    destinationArea: 'Payakumbuh',
+    deliveryCategory: 'TRAVEL_POOL_DROPOFF',
+    originPoolName: 'Pool Minibus Sinarmas Bukittinggi',
+    originPoolAddress: 'Terminal Aur Kuning / Loket Sinarmas Bukittinggi',
+    poolStops: [
+      'Pool Minibus Sinarmas Payakumbuh',
+      'Pasar Ibuh Payakumbuh',
+      'Titik Perhentian Baso - Tanjung Pati',
+    ],
+    travelFeeMode: 'PREPAID',
+  },
+  {
+    id: 'DM-GENERAL',
+    name: 'Ekspedisi Reguler (Shipping Aggregator)',
+    code: 'EXP_GENERAL',
+    type: 'TRAVEL_EXPEDITION',
+    verificationFlow: 'USER_VERIFY_DIRECT',
+    description: 'Pengiriman langsung ke alamat tujuan via Shipping Aggregator (JNE, J&T, SiCepat, POS).',
+    isActive: true,
+    estimatedTime: '2-4 Hari',
+    baseCost: 20000,
+    destinationArea: 'General',
+    deliveryCategory: 'SHIPPING_AGGREGATOR',
+    originPoolName: null,
+    originPoolAddress: null,
+    poolStops: [] as string[],
+    travelFeeMode: 'PREPAID',
+  },
+];
+
+function mapDeliveryMethodRow(r: any) {
+  const deliveryCategory =
+    r.deliveryCategory ||
+    (r.type === 'STORE_PICKUP'
+      ? 'STORE_PICKUP'
+      : String(r.code || '').startsWith('TRV_')
+        ? 'TRAVEL_POOL_DROPOFF'
+        : 'SHIPPING_AGGREGATOR');
+  return {
+    id: r.id,
+    name: r.name,
+    code: r.code,
+    type: r.type,
+    verificationFlow: r.verificationFlow,
+    description: r.description,
+    isActive: r.isActive,
+    estimatedTime: r.estimatedTime,
+    baseCost: Number(r.baseCost) || 0,
+    destinationArea: r.destinationArea || '',
+    pricingMode: r.pricingMode || 'FLAT',
+    zoneRates: Array.isArray(r.zoneRates) ? r.zoneRates : [],
+    providerCode: r.providerCode || '',
+    deliveryCategory,
+    originPoolName: r.originPoolName || '',
+    originPoolAddress: r.originPoolAddress || '',
+    poolStops: Array.isArray(r.poolStops) ? r.poolStops : [],
+    travelFeeMode: r.travelFeeMode || 'PREPAID',
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
+}
 
 export const storeService = {
   // ==========================================
@@ -190,53 +323,54 @@ export const storeService = {
     let fullName = actor?.fullName ? String(actor.fullName).trim() : null;
 
     if (userId && !fullName) {
-      const userRes = await pool.query('SELECT "fullName" FROM core_auth.users WHERE id = $1 LIMIT 1', [userId]);
-      if (userRes.rows[0]?.fullName) {
-        fullName = String(userRes.rows[0].fullName).trim();
+      const userRow = await db.orm.core_auth.User
+        .where({ id: userId })
+        .select('fullName')
+        .first();
+      if (userRow?.fullName) {
+        fullName = String(userRow.fullName).trim();
       }
     }
 
-    const sigRes = await pool.query(
-      `SELECT id, user_id, staff_id, signer_name, signer_role, verification_code
-       FROM store.esignatures
-       WHERE status = 'ACTIVE'
-         AND (
-           ($1::text IS NOT NULL AND (user_id = $1 OR staff_id = $1))
-           OR ($2::text IS NOT NULL AND LOWER(signer_name) = LOWER($2))
-         )
-       ORDER BY created_at DESC
-       LIMIT 1`,
-      [userId, fullName]
+    const activeSigs = await db.orm.store.Esignature
+      .where({ status: 'ACTIVE' })
+      .select('id', 'userId', 'staffId', 'signerName', 'signerRole', 'verificationCode', 'createdAt')
+      .orderBy((s) => s.createdAt.desc())
+      .all();
+
+    const sig = activeSigs.find(
+      (s) =>
+        (userId && (s.userId === userId || s.staffId === userId)) ||
+        (fullName && s.signerName.toLowerCase() === fullName.toLowerCase())
     );
 
-    if (sigRes.rows.length === 0) {
+    if (!sig) {
       throw new AppError(t('store.signature_required', {}, lang), 400);
     }
 
-    const sig = sigRes.rows[0];
     return {
-      userId: sig.user_id || userId,
-      signerName: sig.signer_name,
-      verificationCode: sig.verification_code,
+      userId: sig.userId || userId,
+      signerName: sig.signerName,
+      verificationCode: sig.verificationCode,
     };
   },
 
   async approveOrder(orderId: string, notes?: string, actor?: { userId?: string; fullName?: string }, lang: SupportedLanguage = 'id') {
     const sig = await this.requireEmployeeSignature(actor, lang);
-    const existing = await pool.query('SELECT * FROM orders.orders WHERE id = $1', [orderId]);
-    if (existing.rows.length === 0) throw new AppError('Pesanan tidak ditemukan', 404);
-    const order = existing.rows[0];
-    const userId = order.userId || order["userId"];
-    const orderNumber = order.orderNumber || order["orderNumber"];
+    const order = await db.orm.orders.Order.where({ id: orderId }).first();
+    if (!order) throw new AppError('Pesanan tidak ditemukan', 404);
+    const userId = order.userId;
+    const orderNumber = order.orderNumber;
 
     // Update status menjadi PROCESSING (Sedang Dikemas)
-    await pool.query(
-      `UPDATE orders.orders 
-       SET "orderStatus" = 'PROCESSING', "paymentStatus" = 'PAID', notes = COALESCE($1, notes),
-           acted_by_user_id = $2, acted_by_name = $3, acted_by_signature_code = $4, "updatedAt" = NOW()
-       WHERE id = $5`,
-      [notes || 'Disetujui oleh Toko BC HNI Bukittinggi', sig.userId, sig.signerName, sig.verificationCode, orderId]
-    );
+    await db.orm.orders.Order.where({ id: orderId }).update({
+      orderStatus: 'PROCESSING',
+      paymentStatus: 'PAID',
+      notes: notes || order.notes || 'Disetujui oleh Toko BC HNI Bukittinggi',
+      actedByUserId: sig.userId,
+      actedByName: sig.signerName,
+      actedBySignatureCode: sig.verificationCode,
+    });
 
     paymentEvents.emitOrderUpdated({
       orderId,
@@ -272,27 +406,22 @@ export const storeService = {
 
   async shipOrder(orderId: string, payload: { courierName: string; trackingNumber: string; notes?: string }, actor?: { userId?: string; fullName?: string }, lang: SupportedLanguage = 'id') {
     const sig = await this.requireEmployeeSignature(actor, lang);
-    const existing = await pool.query('SELECT * FROM orders.orders WHERE id = $1', [orderId]);
-    if (existing.rows.length === 0) throw new AppError('Pesanan tidak ditemukan', 404);
-    const order = existing.rows[0];
-    const userId = order.userId || order["userId"];
-    const orderNumber = order.orderNumber || order["orderNumber"];
+    const order = await db.orm.orders.Order.where({ id: orderId }).first();
+    if (!order) throw new AppError('Pesanan tidak ditemukan', 404);
+    const userId = order.userId;
+    const orderNumber = order.orderNumber;
     const courier = payload.courierName || order.shippingCourier || 'Kurir Toko';
     const resiInfo = payload.trackingNumber ? ` Nomor Resi: ${payload.trackingNumber}.` : '';
 
-    await pool.query(
-      `UPDATE orders.orders 
-       SET "orderStatus" = 'SHIPPED', 
-           "shippingCourier" = $1, 
-           "trackingNumber" = $2, 
-           notes = COALESCE($3, notes),
-           acted_by_user_id = $4,
-           acted_by_name = $5,
-           acted_by_signature_code = $6,
-           "updatedAt" = NOW()
-       WHERE id = $7`,
-      [payload.courierName, payload.trackingNumber, payload.notes || null, sig.userId, sig.signerName, sig.verificationCode, orderId]
-    );
+    await db.orm.orders.Order.where({ id: orderId }).update({
+      orderStatus: 'SHIPPED',
+      shippingCourier: payload.courierName,
+      trackingNumber: payload.trackingNumber,
+      notes: payload.notes ?? order.notes ?? undefined,
+      actedByUserId: sig.userId,
+      actedByName: sig.signerName,
+      actedBySignatureCode: sig.verificationCode,
+    });
 
     paymentEvents.emitOrderUpdated({
       orderId,
@@ -327,18 +456,14 @@ export const storeService = {
   },
 
   async confirmDelivered(orderId: string) {
-    const existing = await pool.query('SELECT * FROM orders.orders WHERE id = $1', [orderId]);
-    if (existing.rows.length === 0) throw new AppError('Pesanan tidak ditemukan', 404);
-    const order = existing.rows[0];
-    const userId = order.userId || order["userId"];
-    const orderNumber = order.orderNumber || order["orderNumber"];
+    const order = await db.orm.orders.Order.where({ id: orderId }).first();
+    if (!order) throw new AppError('Pesanan tidak ditemukan', 404);
+    const userId = order.userId;
+    const orderNumber = order.orderNumber;
 
-    await pool.query(
-      `UPDATE orders.orders 
-       SET "orderStatus" = 'DELIVERED', "updatedAt" = NOW()
-       WHERE id = $1`,
-      [orderId]
-    );
+    await db.orm.orders.Order.where({ id: orderId }).update({
+      orderStatus: 'DELIVERED',
+    });
 
     paymentEvents.emitOrderUpdated({
       orderId,
@@ -369,29 +494,24 @@ export const storeService = {
     cashReceived?: number
   ) {
     const sig = await this.requireEmployeeSignature(actor, lang);
-    const existing = await pool.query('SELECT * FROM orders.orders WHERE id = $1', [orderId]);
-    if (existing.rows.length === 0) throw new AppError('Pesanan tidak ditemukan', 404);
-    const order = existing.rows[0];
-    const userId = order.userId || order["userId"];
-    const orderNumber = order.orderNumber || order["orderNumber"];
+    const order = await db.orm.orders.Order.where({ id: orderId }).first();
+    if (!order) throw new AppError('Pesanan tidak ditemukan', 404);
+    const userId = order.userId;
+    const orderNumber = order.orderNumber;
 
     const resolvedCash =
       cashReceived !== undefined && Number.isFinite(Number(cashReceived))
         ? Number(cashReceived)
-        : null;
+        : undefined;
 
-    await pool.query(
-      `UPDATE orders.orders 
-       SET "orderStatus" = 'COMPLETED',
-           "paymentStatus" = CASE WHEN "paymentStatus" = 'UNPAID' THEN 'PAID' ELSE "paymentStatus" END,
-           cash_received = COALESCE($5, cash_received),
-           acted_by_user_id = $1,
-           acted_by_name = $2,
-           acted_by_signature_code = $3,
-           "updatedAt" = NOW()
-       WHERE id = $4`,
-      [sig.userId, sig.signerName, sig.verificationCode, orderId, resolvedCash]
-    );
+    await db.orm.orders.Order.where({ id: orderId }).update({
+      orderStatus: 'COMPLETED',
+      paymentStatus: order.paymentStatus === 'UNPAID' ? 'PAID' : order.paymentStatus,
+      ...(resolvedCash !== undefined ? { cashReceived: resolvedCash } : {}),
+      actedByUserId: sig.userId,
+      actedByName: sig.signerName,
+      actedBySignatureCode: sig.verificationCode,
+    });
 
     paymentEvents.emitOrderUpdated({
       orderId,
@@ -409,8 +529,8 @@ export const storeService = {
       action: 'COMPLETE_ORDER',
       module: 'ORDERS',
       entityId: orderId,
-      summary: `Menyelesaikan pesanan ${orderNumber}${resolvedCash !== null ? ` (Uang tunai diterima: Rp ${resolvedCash.toLocaleString('id-ID')})` : ''}`,
-      metadata: resolvedCash !== null ? { cashReceived: resolvedCash } : null,
+      summary: `Menyelesaikan pesanan ${orderNumber}${resolvedCash != null ? ` (Uang tunai diterima: Rp ${resolvedCash.toLocaleString('id-ID')})` : ''}`,
+      metadata: resolvedCash != null ? { cashReceived: resolvedCash } : null,
     });
 
     if (userId) {
@@ -680,22 +800,17 @@ export const storeService = {
 
   async setReadyForPickup(orderId: string, actor?: { userId?: string; fullName?: string }, lang: SupportedLanguage = 'id') {
     const sig = await this.requireEmployeeSignature(actor, lang);
-    const existing = await pool.query('SELECT * FROM orders.orders WHERE id = $1', [orderId]);
-    if (existing.rows.length === 0) throw new AppError('Pesanan tidak ditemukan', 404);
-    const order = existing.rows[0];
-    const userId = order.userId || order["userId"];
-    const orderNumber = order.orderNumber || order["orderNumber"];
+    const order = await db.orm.orders.Order.where({ id: orderId }).first();
+    if (!order) throw new AppError('Pesanan tidak ditemukan', 404);
+    const userId = order.userId;
+    const orderNumber = order.orderNumber;
 
-    await pool.query(
-      `UPDATE orders.orders 
-       SET "orderStatus" = 'READY_FOR_PICKUP',
-           acted_by_user_id = $1,
-           acted_by_name = $2,
-           acted_by_signature_code = $3,
-           "updatedAt" = NOW()
-       WHERE id = $4`,
-      [sig.userId, sig.signerName, sig.verificationCode, orderId]
-    );
+    await db.orm.orders.Order.where({ id: orderId }).update({
+      orderStatus: 'READY_FOR_PICKUP',
+      actedByUserId: sig.userId,
+      actedByName: sig.signerName,
+      actedBySignatureCode: sig.verificationCode,
+    });
 
     paymentEvents.emitOrderUpdated({
       orderId,
@@ -731,29 +846,26 @@ export const storeService = {
 
   async rejectOrder(orderId: string, reason: string, actor?: { userId?: string; fullName?: string }, lang: SupportedLanguage = 'id') {
     const sig = await this.requireEmployeeSignature(actor, lang);
-    const existing = await pool.query('SELECT * FROM orders.orders WHERE id = $1', [orderId]);
-    if (existing.rows.length === 0) throw new AppError('Pesanan tidak ditemukan', 404);
-    const order = existing.rows[0];
-    const userId = order.userId || order["userId"];
-    const orderNumber = order.orderNumber || order["orderNumber"];
+    const order = await db.orm.orders.Order.where({ id: orderId }).first();
+    if (!order) throw new AppError('Pesanan tidak ditemukan', 404);
+    const userId = order.userId;
+    const orderNumber = order.orderNumber;
     const wasPaid = String(order.paymentStatus || '').toUpperCase() === 'PAID';
     const isCreditLimit = String(order.paymentMethod || '').toUpperCase() === 'CREDIT_LIMIT';
     const nextPaymentStatus = wasPaid ? (isCreditLimit ? 'REFUNDED' : 'REFUND_PENDING') : order.paymentStatus;
 
-    await pool.query(
-      `UPDATE orders.orders 
-       SET "orderStatus" = 'REJECTED', "rejectionReason" = $1, "paymentStatus" = $2,
-           acted_by_user_id = $3, acted_by_name = $4, acted_by_signature_code = $5, "updatedAt" = NOW()
-       WHERE id = $6`,
-      [reason, nextPaymentStatus, sig.userId, sig.signerName, sig.verificationCode, orderId]
-    );
+    await db.orm.orders.Order.where({ id: orderId }).update({
+      orderStatus: 'REJECTED',
+      rejectionReason: reason,
+      paymentStatus: nextPaymentStatus,
+      actedByUserId: sig.userId,
+      actedByName: sig.signerName,
+      actedBySignatureCode: sig.verificationCode,
+    });
 
     // Pulihkan stok produk untuk pesanan yang ditolak
-    const itemsRes = await pool.query(
-      `SELECT "productId", qty FROM orders.order_items WHERE "orderId" = $1`,
-      [orderId]
-    );
-    for (const item of itemsRes.rows) {
+    const orderItems = await db.orm.orders.OrderItem.where({ orderId }).all();
+    for (const item of orderItems) {
       if (item.productId && Number(item.qty) > 0) {
         await pool.query(
           `UPDATE products.products SET stock = COALESCE(stock, 0) + $1 WHERE id = $2`,
@@ -813,23 +925,19 @@ export const storeService = {
     lang: SupportedLanguage = 'id'
   ) {
     const sig = await this.requireEmployeeSignature(actor, lang);
-    const existing = await pool.query('SELECT * FROM orders.orders WHERE id = $1', [orderId]);
-    if (existing.rows.length === 0) throw new AppError('Pesanan tidak ditemukan', 404);
-    const order = existing.rows[0];
-    const userId = order.userId || order['userId'];
-    const orderNumber = order.orderNumber || order['orderNumber'];
+    const order = await db.orm.orders.Order.where({ id: orderId }).first();
+    if (!order) throw new AppError('Pesanan tidak ditemukan', 404);
+    const userId = order.userId;
+    const orderNumber = order.orderNumber;
+    const nextRefundProofUrl = payload.refundProofUrl?.trim() || order.refundProofUrl;
 
-    await pool.query(
-      `UPDATE orders.orders
-       SET "paymentStatus" = 'REFUNDED',
-           refund_proof_url = COALESCE($1, refund_proof_url),
-           acted_by_user_id = $2,
-           acted_by_name = $3,
-           acted_by_signature_code = $4,
-           "updatedAt" = NOW()
-       WHERE id = $5`,
-      [payload.refundProofUrl?.trim() || null, sig.userId, sig.signerName, sig.verificationCode, orderId]
-    );
+    await db.orm.orders.Order.where({ id: orderId }).update({
+      paymentStatus: 'REFUNDED',
+      ...(nextRefundProofUrl !== undefined ? { refundProofUrl: nextRefundProofUrl } : {}),
+      actedByUserId: sig.userId,
+      actedByName: sig.signerName,
+      actedBySignatureCode: sig.verificationCode,
+    });
 
     paymentEvents.emitOrderUpdated({
       orderId,
@@ -867,16 +975,16 @@ export const storeService = {
     orderId: string,
     actor?: { userId?: string; fullName?: string }
   ) {
-    const existing = await pool.query('SELECT id, "orderNumber" FROM orders.orders WHERE id = $1', [orderId]);
-    if (existing.rows.length === 0) throw new AppError('Pesanan tidak ditemukan', 404);
-    const order = existing.rows[0];
+    const order = await db.orm.orders.Order
+      .where({ id: orderId })
+      .select('id', 'orderNumber')
+      .first();
+    if (!order) throw new AppError('Pesanan tidak ditemukan', 404);
 
-    await pool.query(
-      `UPDATE orders.orders
-       SET print_status = 'PRINTED', printed_at = NOW(), "updatedAt" = NOW()
-       WHERE id = $1`,
-      [orderId]
-    );
+    await db.orm.orders.Order.where({ id: orderId }).update({
+      printStatus: 'PRINTED' as any,
+      printedAt: new Date().toISOString(),
+    });
 
     await logStoreActivity({
       actorId: actor?.userId || null,
@@ -894,36 +1002,7 @@ export const storeService = {
   // ==========================================
   // 3. INVENTORI & STOK
   // ==========================================
-  async ensureProductEceranColumns() {
-    try {
-      await pool.query(`
-        ALTER TABLE products.products ADD COLUMN IF NOT EXISTS is_separable BOOLEAN DEFAULT FALSE;
-        ALTER TABLE products.products ADD COLUMN IF NOT EXISTS default_breakdown_qty INT DEFAULT NULL;
-        ALTER TABLE products.products ADD COLUMN IF NOT EXISTS is_fraction BOOLEAN DEFAULT FALSE;
-        ALTER TABLE products.products ADD COLUMN IF NOT EXISTS parent_product_id VARCHAR(64) NULL;
-        ALTER TABLE products.products ADD COLUMN IF NOT EXISTS allow_agent_price BOOLEAN DEFAULT TRUE;
-        ALTER TABLE products.products ADD COLUMN IF NOT EXISTS reward_points INT DEFAULT 0;
-        ALTER TABLE products.products ADD COLUMN IF NOT EXISTS physical_stock INT DEFAULT 0;
-        ALTER TABLE products.products ADD COLUMN IF NOT EXISTS point_stock INT DEFAULT 0;
-
-        CREATE TABLE IF NOT EXISTS store.stock_point_reconciliations (
-          id VARCHAR(64) PRIMARY KEY,
-          product_id VARCHAR(64) NOT NULL,
-          physical_stock_before INT NOT NULL,
-          point_stock_before INT NOT NULL,
-          adjusted_point INT NOT NULL,
-          reason VARCHAR(64) NOT NULL DEFAULT 'MANUAL_ADJUSTMENT',
-          notes TEXT,
-          created_at TIMESTAMP DEFAULT NOW()
-        );
-      `);
-    } catch (e: any) {
-      console.warn('[storeService] ensureProductEceranColumns notice:', e?.message);
-    }
-  },
-
   async getInventory() {
-    await this.ensureProductEceranColumns();
 
     const res = await pool.query(`
       SELECT 
@@ -988,7 +1067,6 @@ export const storeService = {
   },
 
   async createInventory(payload: any) {
-    await this.ensureProductEceranColumns();
     const id = `PRD-${Date.now().toString().slice(-6)}`;
     const isSeparable = Boolean(payload.isSeparable);
     const defaultBreakdownQty = payload.defaultBreakdownQty ? Number(payload.defaultBreakdownQty) : 20;
@@ -1078,7 +1156,6 @@ export const storeService = {
   },
 
   async updateInventory(id: string, payload: any) {
-    await this.ensureProductEceranColumns();
     if (
       (payload.stock !== undefined && Number(payload.stock) < 0) ||
       (payload.price !== undefined && Number(payload.price) < 0) ||
@@ -1157,8 +1234,6 @@ export const storeService = {
       price: number;
     }>;
   }) {
-    await this.ensureProductEceranColumns();
-
     // 1. Ambil data produk induk
     const parentRes = await pool.query(
       `SELECT * FROM products.products WHERE id = $1`,
@@ -1174,7 +1249,7 @@ export const storeService = {
       throw new AppError(`Stok produk induk tidak mencukupi (Tersedia: ${parent.stock}, diminta pecah: ${pouchesToBreak})`, 400);
     }
 
-    const createdItems = [];
+    const createdItems: any[] = [];
 
     if (payload.breakdownType === 'SINGLE') {
       const ratio = Number(payload.singleConfig?.sachetRatio || parent.default_breakdown_qty || 20);
@@ -1299,8 +1374,6 @@ export const storeService = {
     reason?: string;
     notes?: string;
   }) {
-    await this.ensureProductEceranColumns();
-
     const pRes = await pool.query(
       `SELECT id, name, sku, stock, physical_stock, point_stock FROM products.products WHERE id = $1`,
       [payload.productId]
@@ -1352,17 +1425,20 @@ export const storeService = {
   },
 
   async deleteInventory(id: string) {
-    const existing = await pool.query('SELECT id, name FROM products.products WHERE id = $1 LIMIT 1', [id]);
-    if (existing.rows.length === 0) {
+    const existing = await db.orm.products.Product.where({ id }).first();
+    if (!existing) {
       return { id, deleted: true, alreadyRemoved: true };
     }
-    const productName = existing.rows[0].name;
+    const productName = existing.name;
 
     try {
-      await pool.query('DELETE FROM products.products WHERE id = $1', [id]);
+      await db.orm.products.Product.where({ id }).delete();
     } catch {
       // Soft-delete if product is referenced by historical order_items
-      await pool.query('UPDATE products.products SET "isActive" = false, stock = 0, "updatedAt" = NOW() WHERE id = $1', [id]);
+      await db.orm.products.Product.where({ id }).update({
+        isActive: false,
+        stock: 0,
+      });
     }
 
     await logStoreActivity({
@@ -1378,315 +1454,182 @@ export const storeService = {
   // 4. PERANGKAT POS & PRINTER
   // ==========================================
   async getDevices() {
-    const res = await pool.query('SELECT * FROM store.devices ORDER BY created_at ASC');
-    return res.rows.map((r) => ({
+    const rows = await db.orm.store.Device
+      .orderBy((d) => d.createdAt.asc())
+      .all();
+    return rows.map((r) => ({
       id: r.id,
       name: r.name,
       type: r.type,
       model: r.model,
-      paperWidth: r.paper_width,
-      connectionType: r.connection_type,
-      ipAddress: r.ip_address,
+      paperWidth: r.paperWidth,
+      connectionType: r.connectionType,
+      ipAddress: r.ipAddress,
       port: r.port,
-      location: r.location || (r.is_default ? 'Kasir Utama' : 'Meja Kasir'),
+      location: r.location || (r.isDefault ? 'Kasir Utama' : 'Meja Kasir'),
       status: r.status,
-      isDefault: r.is_default,
-      lastPing: r.last_ping,
+      isDefault: r.isDefault,
+      lastPing: r.lastPing,
     }));
   },
 
   async createDevice(payload: any) {
     const id = `DEV-${Date.now().toString().slice(-4)}`;
-    const res = await pool.query(
-      `INSERT INTO store.devices 
-       (id, name, type, model, paper_width, connection_type, ip_address, port, location, status, is_default)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-       RETURNING *`,
-      [
-        id,
-        payload.name,
-        payload.type,
-        payload.model || null,
-        payload.paperWidth || '80mm',
-        payload.connectionType || (payload.ipAddress ? 'LAN' : 'USB'),
-        payload.ipAddress || null,
-        payload.port || 9100,
-        payload.location || 'Meja Kasir',
-        payload.status || 'OFFLINE',
-        payload.isDefault || false,
-      ]
-    );
-    return res.rows[0];
+    return db.orm.store.Device.create({
+      id,
+      name: payload.name,
+      type: payload.type ?? null,
+      model: payload.model || null,
+      paperWidth: payload.paperWidth || '80mm',
+      connectionType: payload.connectionType || (payload.ipAddress ? 'LAN' : 'USB'),
+      ipAddress: payload.ipAddress || null,
+      port: payload.port || 9100,
+      location: payload.location || 'Meja Kasir',
+      status: payload.status || 'OFFLINE',
+      isDefault: payload.isDefault || false,
+    });
   },
 
   async updateDevice(id: string, payload: any) {
-    const res = await pool.query(
-      `UPDATE store.devices
-       SET name = COALESCE($1, name),
-           type = COALESCE($2, type),
-           model = COALESCE($3, model),
-           paper_width = COALESCE($4, paper_width),
-           connection_type = COALESCE($5, connection_type),
-           ip_address = COALESCE($6, ip_address),
-           port = COALESCE($7, port),
-           location = COALESCE($8, location),
-           status = COALESCE($9, status),
-           is_default = COALESCE($10, is_default),
-           updated_at = NOW()
-       WHERE id = $11
-       RETURNING *`,
-      [
-        payload.name,
-        payload.type,
-        payload.model,
-        payload.paperWidth,
-        payload.connectionType,
-        payload.ipAddress,
-        payload.port,
-        payload.location,
-        payload.status,
-        payload.isDefault,
-        id,
-      ]
-    );
-    if (res.rows.length === 0) throw new AppError('Perangkat tidak ditemukan', 404);
-    return res.rows[0];
+    const updateData: Record<string, any> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (payload.name !== undefined && payload.name !== null) updateData.name = payload.name;
+    if (payload.type !== undefined && payload.type !== null) updateData.type = payload.type;
+    if (payload.model !== undefined && payload.model !== null) updateData.model = payload.model;
+    if (payload.paperWidth !== undefined && payload.paperWidth !== null) updateData.paperWidth = payload.paperWidth;
+    if (payload.connectionType !== undefined && payload.connectionType !== null) updateData.connectionType = payload.connectionType;
+    if (payload.ipAddress !== undefined && payload.ipAddress !== null) updateData.ipAddress = payload.ipAddress;
+    if (payload.port !== undefined && payload.port !== null) updateData.port = payload.port;
+    if (payload.location !== undefined && payload.location !== null) updateData.location = payload.location;
+    if (payload.status !== undefined && payload.status !== null) updateData.status = payload.status;
+    if (payload.isDefault !== undefined && payload.isDefault !== null) updateData.isDefault = payload.isDefault;
+
+    const updated = await db.orm.store.Device.where({ id }).update(updateData);
+    if (!updated) throw new AppError('Perangkat tidak ditemukan', 404);
+    return updated;
   },
 
   async deleteDevice(id: string) {
-    const res = await pool.query('DELETE FROM store.devices WHERE id = $1', [id]);
-    return (res.rowCount ?? 0) > 0;
+    const deletedCount = await db.orm.store.Device.where({ id }).deleteAndCount();
+    return deletedCount > 0;
   },
 
   // ==========================================
   // 4b. METODE PENGIRIMAN (DELIVERY METHODS)
   // ==========================================
   async getDeliveryMethods() {
-    // Pastikan kolom destination_area ada (idempotent migration)
     try {
-      await pool.query('ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS destination_area VARCHAR(100)');
-      await pool.query("ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS delivery_category VARCHAR(40) NOT NULL DEFAULT 'SHIPPING_AGGREGATOR'");
-      await pool.query('ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS origin_pool_name VARCHAR(120)');
-      await pool.query('ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS origin_pool_address TEXT');
-      await pool.query("ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS pool_stops JSONB NOT NULL DEFAULT '[]'::jsonb");
-      await pool.query("ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS travel_fee_mode VARCHAR(40) NOT NULL DEFAULT 'PREPAID'");
-    } catch (e) {
-      // Abaikan jika sudah ada atau izin terbatas
-    }
-
-    // Seed default methods jika tabel masih kosong
-    try {
-      const countRes = await pool.query('SELECT COUNT(*) FROM store.delivery_methods');
-      if (parseInt(countRes.rows[0].count, 10) === 0) {
-        await pool.query(`
-          INSERT INTO store.delivery_methods (id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, delivery_category, origin_pool_name, origin_pool_address, pool_stops, travel_fee_mode)
-          VALUES
-            ('DM-PICKUP', 'Ambil di Toko (Pickup)', 'STORE_PICKUP', 'STORE_PICKUP', 'CASHIER_HANDOVER', 'Pesanan diambil langsung di outlet toko dan diverifikasi oleh kasir.', true, 'Instan', 0, 'Outlet Toko', 'STORE_PICKUP', NULL, NULL, '[]'::jsonb, 'PREPAID'),
-            ('DM-PASAMAN', 'Travel Bintang Terang / Binter (Pasaman)', 'TRV_PASAMAN', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Tim BC mengantarkan paket ke Pool Binter Bukittinggi untuk diteruskan ke Pasaman.', true, 'Hari Ini / Besok', 30000, 'Pasaman', 'TRAVEL_POOL_DROPOFF', 'Pool Travel Binter (Bintang Terang) Bukittinggi', 'Jl. Raya Aur Kuning / Terminal Aur Kuning, Bukittinggi', '["Pool Simpang Empat Pasaman Barat", "Pool Lubuk Sikaping Pasaman", "Pool Kinali / Titik Perhentian Rute"]'::jsonb, 'PREPAID'),
-            ('DM-LUBUKBASUNG', 'Travel BSW (Lubuk Basung)', 'TRV_LUBUK_BASUNG', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Tim BC mengantarkan paket ke Pool BSW Bukittinggi untuk rute Lubuk Basung.', true, 'Hari Ini / Besok', 30000, 'Lubuk Basung', 'TRAVEL_POOL_DROPOFF', 'Pool Travel BSW Bukittinggi', 'Terminal Aur Kuning / Loket BSW, Bukittinggi', '["Pool BSW Pasar Lubuk Basung", "Pool Simpang Gudang", "Titik Perhentian Rute Maninjau - Lubuk Basung"]'::jsonb, 'PREPAID'),
-            ('DM-PAYAKUMBUH', 'Minibus Sinarmas (Payakumbuh)', 'TRV_SINARMAS_PYK', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Tim BC mengantarkan paket ke Pool/Loket Minibus Sinarmas untuk rute Payakumbuh.', true, 'Hari Ini (2-4 Jam)', 20000, 'Payakumbuh', 'TRAVEL_POOL_DROPOFF', 'Pool Minibus Sinarmas Bukittinggi', 'Terminal Aur Kuning / Loket Sinarmas Bukittinggi', '["Pool Minibus Sinarmas Payakumbuh", "Pasar Ibuh Payakumbuh", "Titik Perhentian Baso - Tanjung Pati"]'::jsonb, 'PREPAID'),
-            ('DM-GENERAL', 'Ekspedisi Reguler (Shipping Aggregator)', 'EXP_GENERAL', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Pengiriman langsung ke alamat tujuan via Shipping Aggregator (JNE, J&T, SiCepat, POS).', true, '2-4 Hari', 20000, 'General', 'SHIPPING_AGGREGATOR', NULL, NULL, '[]'::jsonb, 'PREPAID')
-        `);
+      const countRes = await db.orm.store.DeliveryMethod.aggregate((a) => ({ cnt: a.count() }));
+      if (Number(countRes.cnt ?? 0) === 0) {
+        await db.orm.store.DeliveryMethod.createAll(DEFAULT_DELIVERY_METHODS);
       }
-    } catch (e) {
-      // Abaikan jika insert gagal
+    } catch {
+      // Ignore concurrent seed failure
     }
 
-    const res = await pool.query(
-      `SELECT id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, pricing_mode, zone_rates, provider_code,
-              COALESCE(delivery_category, CASE WHEN type = 'STORE_PICKUP' THEN 'STORE_PICKUP' WHEN code LIKE 'TRV_%' THEN 'TRAVEL_POOL_DROPOFF' ELSE 'SHIPPING_AGGREGATOR' END) AS delivery_category,
-              origin_pool_name, origin_pool_address, COALESCE(pool_stops, '[]'::jsonb) AS pool_stops, COALESCE(travel_fee_mode, 'PREPAID') AS travel_fee_mode,
-              created_at, updated_at
-       FROM store.delivery_methods ORDER BY created_at ASC`
-    );
-    return res.rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      code: r.code,
-      type: r.type,
-      verificationFlow: r.verification_flow,
-      description: r.description,
-      isActive: r.is_active,
-      estimatedTime: r.estimated_time,
-      baseCost: Number(r.base_cost) || 0,
-      destinationArea: r.destination_area || '',
-      pricingMode: r.pricing_mode || 'FLAT',
-      zoneRates: Array.isArray(r.zone_rates) ? r.zone_rates : [],
-      providerCode: r.provider_code || '',
-      deliveryCategory: r.delivery_category || 'SHIPPING_AGGREGATOR',
-      originPoolName: r.origin_pool_name || '',
-      originPoolAddress: r.origin_pool_address || '',
-      poolStops: Array.isArray(r.pool_stops) ? r.pool_stops : [],
-      travelFeeMode: r.travel_fee_mode || 'PREPAID',
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-    }));
+    const rows = await db.orm.store.DeliveryMethod
+      .orderBy((m) => m.createdAt.asc())
+      .all();
+    return rows.map(mapDeliveryMethodRow);
   },
 
   async getDeliveryMethodById(id: string) {
-    const res = await pool.query(
-      `SELECT id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, pricing_mode, zone_rates, provider_code,
-              COALESCE(delivery_category, CASE WHEN type = 'STORE_PICKUP' THEN 'STORE_PICKUP' WHEN code LIKE 'TRV_%' THEN 'TRAVEL_POOL_DROPOFF' ELSE 'SHIPPING_AGGREGATOR' END) AS delivery_category,
-              origin_pool_name, origin_pool_address, COALESCE(pool_stops, '[]'::jsonb) AS pool_stops, COALESCE(travel_fee_mode, 'PREPAID') AS travel_fee_mode,
-              created_at, updated_at
-       FROM store.delivery_methods WHERE id = $1`,
-      [id]
-    );
-    if (res.rows.length === 0) throw new AppError('Metode pengiriman tidak ditemukan', 404);
-    const r = res.rows[0];
-    return {
-      id: r.id,
-      name: r.name,
-      code: r.code,
-      type: r.type,
-      verificationFlow: r.verification_flow,
-      description: r.description,
-      isActive: r.is_active,
-      estimatedTime: r.estimated_time,
-      baseCost: Number(r.base_cost) || 0,
-      destinationArea: r.destination_area || '',
-      pricingMode: r.pricing_mode || 'FLAT',
-      zoneRates: Array.isArray(r.zone_rates) ? r.zone_rates : [],
-      providerCode: r.provider_code || '',
-      deliveryCategory: r.delivery_category || 'SHIPPING_AGGREGATOR',
-      originPoolName: r.origin_pool_name || '',
-      originPoolAddress: r.origin_pool_address || '',
-      poolStops: Array.isArray(r.pool_stops) ? r.pool_stops : [],
-      travelFeeMode: r.travel_fee_mode || 'PREPAID',
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-    };
+    const r = await db.orm.store.DeliveryMethod.where({ id }).first();
+    if (!r) throw new AppError('Metode pengiriman tidak ditemukan', 404);
+    return mapDeliveryMethodRow(r);
   },
 
   async createDeliveryMethod(payload: any) {
     const id = `DM-${Date.now().toString().slice(-6)}`;
-    const zoneRatesJson = JSON.stringify(Array.isArray(payload.zoneRates) ? payload.zoneRates : []);
-    const poolStopsJson = JSON.stringify(Array.isArray(payload.poolStops) ? payload.poolStops : []);
+    const zoneRates = Array.isArray(payload.zoneRates) ? payload.zoneRates : [];
+    const poolStops = Array.isArray(payload.poolStops) ? payload.poolStops : [];
     const deliveryCategory =
       payload.deliveryCategory ||
       (payload.type === 'STORE_PICKUP' ? 'STORE_PICKUP' : 'SHIPPING_AGGREGATOR');
-    const res = await pool.query(
-      `INSERT INTO store.delivery_methods
-       (id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, pricing_mode, zone_rates, provider_code, delivery_category, origin_pool_name, origin_pool_address, pool_stops, travel_fee_mode)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17::jsonb, $18)
-       RETURNING *`,
-      [
-        id,
-        payload.name,
-        payload.code,
-        payload.type || 'TRAVEL_EXPEDITION',
-        payload.verificationFlow || 'USER_VERIFY_DIRECT',
-        payload.description || '',
-        payload.isActive !== undefined ? payload.isActive : true,
-        payload.estimatedTime || '',
-        payload.baseCost || 0,
-        payload.destinationArea || '',
-        payload.pricingMode || 'FLAT',
-        zoneRatesJson,
-        payload.providerCode || null,
-        deliveryCategory,
-        payload.originPoolName || null,
-        payload.originPoolAddress || null,
-        poolStopsJson,
-        payload.travelFeeMode || 'PREPAID',
-      ]
-    );
-    return res.rows[0];
+
+    return db.orm.store.DeliveryMethod.create({
+      id,
+      name: payload.name,
+      code: payload.code,
+      type: payload.type || 'TRAVEL_EXPEDITION',
+      verificationFlow: payload.verificationFlow || 'USER_VERIFY_DIRECT',
+      description: payload.description || '',
+      isActive: payload.isActive !== undefined ? payload.isActive : true,
+      estimatedTime: payload.estimatedTime || '',
+      baseCost: payload.baseCost || 0,
+      destinationArea: payload.destinationArea || '',
+      pricingMode: payload.pricingMode || 'FLAT',
+      zoneRates,
+      providerCode: payload.providerCode || null,
+      deliveryCategory,
+      originPoolName: payload.originPoolName || null,
+      originPoolAddress: payload.originPoolAddress || null,
+      poolStops,
+      travelFeeMode: payload.travelFeeMode || 'PREPAID',
+    });
   },
 
   async updateDeliveryMethod(id: string, payload: any) {
-    const zoneRatesJson =
-      payload.zoneRates !== undefined
-        ? JSON.stringify(Array.isArray(payload.zoneRates) ? payload.zoneRates : [])
-        : null;
-    const poolStopsJson =
-      payload.poolStops !== undefined
-        ? JSON.stringify(Array.isArray(payload.poolStops) ? payload.poolStops : [])
-        : null;
-    const res = await pool.query(
-      `UPDATE store.delivery_methods
-       SET name = COALESCE($1, name),
-           code = COALESCE($2, code),
-           type = COALESCE($3, type),
-           verification_flow = COALESCE($4, verification_flow),
-           description = COALESCE($5, description),
-           is_active = COALESCE($6, is_active),
-           estimated_time = COALESCE($7, estimated_time),
-           base_cost = COALESCE($8, base_cost),
-           destination_area = COALESCE($9, destination_area),
-           pricing_mode = COALESCE($10, pricing_mode),
-           zone_rates = COALESCE($11::jsonb, zone_rates),
-           provider_code = COALESCE($12, provider_code),
-           delivery_category = COALESCE($13, delivery_category),
-           origin_pool_name = COALESCE($14, origin_pool_name),
-           origin_pool_address = COALESCE($15, origin_pool_address),
-           pool_stops = COALESCE($16::jsonb, pool_stops),
-           travel_fee_mode = COALESCE($17, travel_fee_mode),
-           updated_at = NOW()
-       WHERE id = $18
-       RETURNING *`,
-      [
-        payload.name,
-        payload.code,
-        payload.type,
-        payload.verificationFlow,
-        payload.description,
-        payload.isActive,
-        payload.estimatedTime,
-        payload.baseCost,
-        payload.destinationArea,
-        payload.pricingMode || null,
-        zoneRatesJson,
-        payload.providerCode || null,
-        payload.deliveryCategory || null,
-        payload.originPoolName ?? null,
-        payload.originPoolAddress ?? null,
-        poolStopsJson,
-        payload.travelFeeMode || null,
-        id,
-      ]
-    );
-    if (res.rows.length === 0) throw new AppError('Metode pengiriman tidak ditemukan', 404);
-    return res.rows[0];
+    const updateData: Record<string, any> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (payload.name !== undefined && payload.name !== null) updateData.name = payload.name;
+    if (payload.code !== undefined && payload.code !== null) updateData.code = payload.code;
+    if (payload.type !== undefined && payload.type !== null) updateData.type = payload.type;
+    if (payload.verificationFlow !== undefined && payload.verificationFlow !== null) updateData.verificationFlow = payload.verificationFlow;
+    if (payload.description !== undefined && payload.description !== null) updateData.description = payload.description;
+    if (payload.isActive !== undefined && payload.isActive !== null) updateData.isActive = payload.isActive;
+    if (payload.estimatedTime !== undefined && payload.estimatedTime !== null) updateData.estimatedTime = payload.estimatedTime;
+    if (payload.baseCost !== undefined && payload.baseCost !== null) updateData.baseCost = payload.baseCost;
+    if (payload.destinationArea !== undefined && payload.destinationArea !== null) updateData.destinationArea = payload.destinationArea;
+    if (payload.pricingMode) updateData.pricingMode = payload.pricingMode;
+    if (payload.zoneRates !== undefined) {
+      updateData.zoneRates = Array.isArray(payload.zoneRates) ? payload.zoneRates : [];
+    }
+    if (payload.providerCode) updateData.providerCode = payload.providerCode;
+    if (payload.deliveryCategory) updateData.deliveryCategory = payload.deliveryCategory;
+    if (payload.originPoolName !== undefined && payload.originPoolName !== null) updateData.originPoolName = payload.originPoolName;
+    if (payload.originPoolAddress !== undefined && payload.originPoolAddress !== null) updateData.originPoolAddress = payload.originPoolAddress;
+    if (payload.poolStops !== undefined) {
+      updateData.poolStops = Array.isArray(payload.poolStops) ? payload.poolStops : [];
+    }
+    if (payload.travelFeeMode) updateData.travelFeeMode = payload.travelFeeMode;
+
+    const updated = await db.orm.store.DeliveryMethod.where({ id }).update(updateData);
+    if (!updated) throw new AppError('Metode pengiriman tidak ditemukan', 404);
+    return updated;
   },
 
   async deleteDeliveryMethod(id: string) {
-    const res = await pool.query('DELETE FROM store.delivery_methods WHERE id = $1', [id]);
-    return (res.rowCount ?? 0) > 0;
+    const deletedCount = await db.orm.store.DeliveryMethod.where({ id }).deleteAndCount();
+    return deletedCount > 0;
   },
 
   async resetDeliveryMethods() {
     try {
-      await pool.query('ALTER TABLE store.delivery_methods ADD COLUMN IF NOT EXISTS destination_area VARCHAR(100)');
-      await pool.query('DELETE FROM store.delivery_methods');
-      await pool.query(`
-        INSERT INTO store.delivery_methods (id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area)
-        VALUES 
-          ('DM-PICKUP', 'Ambil di Toko (Pickup Kasir)', 'STORE_PICKUP', 'STORE_PICKUP', 'CASHIER_HANDOVER', 'Pesanan diambil langsung di outlet toko dan diverifikasi oleh kasir melalui QR atau nomor nota.', true, 'Instan', 0, 'Outlet Toko'),
-          ('DM-PASAMAN', 'Travel Bintang Terang (Rute Pasaman)', 'TRV_PASAMAN', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Pengiriman antar-kota rute Pasaman via armada Travel Bintang Terang. Otomatis terpilih saat alamat tujuan Pasaman.', true, '1-2 Hari', 30000, 'Pasaman'),
-          ('DM-LUBUKBASUNG', 'Travel BSW (Rute Lubuk Basung)', 'TRV_LUBUK_BASUNG', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Pengiriman antar-kota rute Lubuk Basung via armada Travel BSW. Otomatis terpilih saat alamat tujuan Lubuk Basung.', true, '1-2 Hari', 30000, 'Lubuk Basung'),
-          ('DM-GENERAL', 'Pengiriman Travel / Ekspedisi General', 'EXP_GENERAL', 'TRAVEL_EXPEDITION', 'USER_VERIFY_DIRECT', 'Metode default ekspedisi rekanan toko untuk pengiriman ke seluruh kota/wilayah lainnya.', true, '2-3 Hari', 20000, 'General')
-      `);
-    } catch (e) {
-      // Abaikan jika query gagal di DB mock/offline
+      await db.orm.store.DeliveryMethod.where(all()).deleteAll();
+      await db.orm.store.DeliveryMethod.createAll(DEFAULT_DELIVERY_METHODS);
+    } catch {
+      // Ignore if DB unavailable in mock mode
     }
 
-    const res = await pool.query(
-      'SELECT id, name, code, type, verification_flow, description, is_active, estimated_time, base_cost, destination_area, created_at, updated_at FROM store.delivery_methods ORDER BY created_at ASC'
-    );
-    return res.rows.map((r) => ({
+    const rows = await db.orm.store.DeliveryMethod
+      .orderBy((m) => m.createdAt.asc())
+      .all();
+    return rows.map((r) => ({
       id: r.id,
       name: r.name,
       code: r.code,
       type: r.type,
-      verificationFlow: r.verification_flow,
+      verificationFlow: r.verificationFlow,
       description: r.description,
-      isActive: r.is_active,
-      estimatedTime: r.estimated_time,
-      baseCost: Number(r.base_cost) || 0,
-      destinationArea: r.destination_area,
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
+      isActive: r.isActive,
+      estimatedTime: r.estimatedTime,
+      baseCost: Number(r.baseCost) || 0,
+      destinationArea: r.destinationArea,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
     }));
   },
 
@@ -1700,113 +1643,91 @@ export const storeService = {
     search?: string;
     includePartners?: string;
   } = {}) {
-    // Default: Staf Toko hanya staf internal gerai (bukan mitra hasil sync penjualan HSIS)
-    const conditions: string[] = [];
-    if (query.includePartners !== 'true') {
-      conditions.push(`COALESCE(source_channel, 'TIJARAH') <> 'HSIS_SYNC'`);
-      conditions.push(`UPPER(COALESCE(role, '')) IN ('OWNER', 'MANAGER', 'ADMIN', 'KASIR', 'GUDANG')`);
-    }
-    const values: any[] = [];
+    const rows = await db.orm.store.Agent
+      .orderBy((a) => a.createdAt.asc())
+      .all();
 
-    if (query.role && query.role !== 'ALL') {
-      values.push(query.role.trim().toUpperCase());
-      conditions.push(`UPPER(COALESCE(role, '')) = $${values.length}`);
-    }
+    const internalRoles = new Set(['OWNER', 'MANAGER', 'ADMIN', 'KASIR', 'GUDANG']);
+    const searchLower = query.search?.trim().toLowerCase() || '';
+    const roleFilter = query.role && query.role !== 'ALL' ? query.role.trim().toUpperCase() : '';
+    const posFilter = query.position && query.position !== 'ALL' ? query.position.trim().toUpperCase() : '';
+    const statusFilter = query.status && query.status !== 'ALL' ? query.status.trim().toUpperCase() : '';
 
-    if (query.position && query.position !== 'ALL') {
-      values.push(query.position.trim().toUpperCase());
-      conditions.push(`UPPER(COALESCE(rank, '')) = $${values.length}`);
-    }
+    return rows
+      .filter((r) => {
+        const source = r.sourceChannel || 'TIJARAH';
+        const role = String(r.role || '').toUpperCase();
+        const rank = String(r.rank || '').toUpperCase();
+        const status = String(r.status || '').toUpperCase();
 
-    if (query.status && query.status !== 'ALL') {
-      values.push(query.status.trim().toUpperCase());
-      conditions.push(`UPPER(COALESCE(status, '')) = $${values.length}`);
-    }
-
-    if (query.search && query.search.trim()) {
-      values.push(`%${query.search.trim()}%`);
-      conditions.push(
-        `(name ILIKE $${values.length} OR hni_id ILIKE $${values.length} OR phone ILIKE $${values.length} OR COALESCE(email, '') ILIKE $${values.length})`
-      );
-    }
-
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const res = await pool.query(
-      `SELECT * FROM store.agents ${whereClause} ORDER BY created_at ASC`,
-      values
-    );
-    return res.rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      hniId: r.hni_id,
-      phone: r.phone,
-      email: r.email,
-      rank: r.rank,
-      tier: r.tier,
-      status: r.status,
-      role: r.role,
-      lastLogin: r.last_login || '2026-10-27T10:00:00Z',
-    }));
+        if (query.includePartners !== 'true') {
+          if (source === 'HSIS_SYNC' || !internalRoles.has(role)) return false;
+        }
+        if (roleFilter && role !== roleFilter) return false;
+        if (posFilter && rank !== posFilter) return false;
+        if (statusFilter && status !== statusFilter) return false;
+        if (searchLower) {
+          const haystacks = [r.name, r.hniId, r.phone, r.email]
+            .filter(Boolean)
+            .map((v) => String(v).toLowerCase());
+          if (!haystacks.some((h) => h.includes(searchLower))) return false;
+        }
+        return true;
+      })
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        hniId: r.hniId,
+        phone: r.phone,
+        email: r.email,
+        rank: r.rank,
+        tier: r.tier,
+        status: r.status,
+        role: r.role,
+        lastLogin: r.lastLogin || '2026-10-27T10:00:00Z',
+      }));
   },
 
   async createAgent(payload: any) {
     const id = `AGT-${Date.now().toString().slice(-4)}`;
-    const res = await pool.query(
-      `INSERT INTO store.agents 
-       (id, name, hni_id, phone, email, rank, tier, status, role)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE', $8)
-       RETURNING *`,
-      [
-        id,
-        payload.name,
-        payload.hniId,
-        payload.phone,
-        payload.email || null,
-        payload.rank || 'AB',
-        payload.tier || 'BC_3',
-        payload.role || 'KASIR',
-      ]
-    );
-    return res.rows[0];
+    return db.orm.store.Agent.create({
+      id,
+      name: payload.name,
+      hniId: payload.hniId ?? null,
+      phone: payload.phone ?? null,
+      email: payload.email || null,
+      rank: payload.rank || 'AB',
+      tier: payload.tier || 'BC_3',
+      status: 'ACTIVE',
+      role: payload.role || 'KASIR',
+    });
   },
 
   async updateAgent(id: string, payload: any) {
-    const res = await pool.query(
-      `UPDATE store.agents
-       SET name = COALESCE($1, name),
-           phone = COALESCE($2, phone),
-           email = COALESCE($3, email),
-           rank = COALESCE($4, rank),
-           tier = COALESCE($5, tier),
-           role = COALESCE($6, role),
-           status = COALESCE($7, status),
-           updated_at = NOW()
-       WHERE id = $8
-       RETURNING *`,
-      [
-        payload.name,
-        payload.phone,
-        payload.email,
-        payload.rank,
-        payload.tier,
-        payload.role,
-        payload.status,
-        id,
-      ]
-    );
-    return res.rows[0];
+    const updateData: Record<string, any> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (payload.name !== undefined && payload.name !== null) updateData.name = payload.name;
+    if (payload.phone !== undefined && payload.phone !== null) updateData.phone = payload.phone;
+    if (payload.email !== undefined && payload.email !== null) updateData.email = payload.email;
+    if (payload.rank !== undefined && payload.rank !== null) updateData.rank = payload.rank;
+    if (payload.tier !== undefined && payload.tier !== null) updateData.tier = payload.tier;
+    if (payload.role !== undefined && payload.role !== null) updateData.role = payload.role;
+    if (payload.status !== undefined && payload.status !== null) updateData.status = payload.status;
+
+    return db.orm.store.Agent.where({ id }).update(updateData);
   },
 
   async deleteAgent(id: string) {
-    const res = await pool.query('DELETE FROM store.agents WHERE id = $1', [id]);
-    return (res.rowCount ?? 0) > 0;
+    const deletedCount = await db.orm.store.Agent.where({ id }).deleteAndCount();
+    return deletedCount > 0;
   },
 
   async setAgentPassword(id: string, newPassword: string) {
-    await pool.query(
-      'UPDATE store.agents SET password_hash = $1, updated_at = NOW() WHERE id = $2',
-      [newPassword, id]
-    );
+    await db.orm.store.Agent.where({ id }).update({
+      passwordHash: newPassword,
+      updatedAt: new Date().toISOString(),
+    });
     return { success: true, message: 'Kata sandi agen berhasil diperbarui' };
   },
 
@@ -1814,83 +1735,73 @@ export const storeService = {
    * Poin 1: Sinkronisasi Identitas Diri Sendiri (Owner/Kasir) ke Jaringan Agen Toko
    */
   async syncSelfAgent(userId?: string) {
-    let userRow: any = null;
-
-    if (userId) {
-      const uRes = await pool.query(
-        `SELECT u.id, u."fullName", u."phoneNumber", u.email, u."userType",
-                h."hniMemberId", h."hniMemberName", h.rank, h."uplineName"
-         FROM core_auth.users u
-         LEFT JOIN core_auth.hni_profiles h ON h."userId" = u.id
-         WHERE u.id = $1`,
-        [userId]
-      );
-      if (uRes.rows.length > 0) userRow = uRes.rows[0];
-    }
+    let userRow = userId
+      ? await db.orm.core_auth.User
+          .where({ id: userId })
+          .include('hniProfile')
+          .first()
+      : null;
 
     if (!userRow) {
-      const fallbackRes = await pool.query(
-        `SELECT u.id, u."fullName", u."phoneNumber", u.email, u."userType",
-                h."hniMemberId", h."hniMemberName", h.rank, h."uplineName"
-         FROM core_auth.users u
-         LEFT JOIN core_auth.hni_profiles h ON h."userId" = u.id
-         ORDER BY u."createdAt" ASC LIMIT 1`
-      );
-      if (fallbackRes.rows.length > 0) userRow = fallbackRes.rows[0];
+      userRow = await db.orm.core_auth.User
+        .include('hniProfile')
+        .orderBy((u) => u.createdAt.asc())
+        .first();
     }
 
     if (!userRow) {
       throw new AppError('Pengguna toko tidak ditemukan untuk disinkronkan', 404);
     }
 
-    const hniId = userRow.hniMemberId || '01093705';
-    const name = userRow.hniMemberName || userRow.fullName || 'Pengelola Gerai BC3';
+    const hniId = userRow.hniProfile?.hniMemberId || '01093705';
+    const name = userRow.hniProfile?.hniMemberName || userRow.fullName || 'Pengelola Gerai BC3';
     const phone = userRow.phoneNumber || '081267890001';
     const email = userRow.email || 'bc3bukittinggi@hni.id';
-    const rank = userRow.rank || 'ED';
+    const rank = userRow.hniProfile?.rank || 'ED';
     const tier = 'BC_3';
     const role = 'OWNER';
 
-    const existingAgent = await pool.query(
-      'SELECT * FROM store.agents WHERE hni_id = $1 OR email = $2 OR phone = $3',
-      [hniId, email, phone]
-    );
+    const existingAgent = await db.orm.store.Agent
+      .where((a) => or(a.hniId.eq(hniId), a.email.eq(email), a.phone.eq(phone)))
+      .first();
 
-    let resultAgent: any;
-    if (existingAgent.rows.length > 0) {
-      const updateRes = await pool.query(
-        `UPDATE store.agents
-         SET name = $1, rank = $2, role = $3, status = 'ACTIVE', updated_at = NOW()
-         WHERE id = $4
-         RETURNING *`,
-        [name, rank, role, existingAgent.rows[0].id]
-      );
-      resultAgent = updateRes.rows[0];
+    let resultAgent;
+    if (existingAgent) {
+      resultAgent = await db.orm.store.Agent.where({ id: existingAgent.id }).update({
+        name,
+        rank,
+        role,
+        status: 'ACTIVE',
+        updatedAt: new Date().toISOString(),
+      });
     } else {
       const agtId = `AGT-ROOT-${Date.now().toString().slice(-4)}`;
-      const insertRes = await pool.query(
-        `INSERT INTO store.agents 
-         (id, name, hni_id, phone, email, rank, tier, status, role)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE', $8)
-         RETURNING *`,
-        [agtId, name, hniId, phone, email, rank, tier, role]
-      );
-      resultAgent = insertRes.rows[0];
+      resultAgent = await db.orm.store.Agent.create({
+        id: agtId,
+        name,
+        hniId,
+        phone,
+        email,
+        rank,
+        tier,
+        status: 'ACTIVE',
+        role,
+      });
     }
 
     return {
       success: true,
       message: 'Profil Anda berhasil disinkronkan ke dalam Jaringan Agen sebagai Root Node',
       data: {
-        id: resultAgent.id,
-        name: resultAgent.name,
-        hniId: resultAgent.hni_id,
-        phone: resultAgent.phone,
-        email: resultAgent.email,
-        rank: resultAgent.rank,
-        tier: resultAgent.tier,
-        role: resultAgent.role,
-        status: resultAgent.status,
+        id: resultAgent!.id,
+        name: resultAgent!.name,
+        hniId: resultAgent!.hniId,
+        phone: resultAgent!.phone,
+        email: resultAgent!.email,
+        rank: resultAgent!.rank,
+        tier: resultAgent!.tier,
+        role: resultAgent!.role,
+        status: resultAgent!.status,
       },
     };
   },
@@ -1905,25 +1816,31 @@ export const storeService = {
       // Fallback jika belum login / no user
     }
 
-    const allAgentsRes = await pool.query('SELECT * FROM store.agents ORDER BY COALESCE(last_transaction_at, created_at) DESC');
-    const all = allAgentsRes.rows.map((r) => ({
+    const agentRows = await db.orm.store.Agent.all();
+    agentRows.sort((a, b) => {
+      const aTime = new Date(a.lastTransactionAt || a.createdAt).getTime();
+      const bTime = new Date(b.lastTransactionAt || b.createdAt).getTime();
+      return bTime - aTime;
+    });
+
+    const allAgents = agentRows.map((r) => ({
       id: r.id,
       name: r.name,
-      hniId: r.hni_id,
+      hniId: r.hniId,
       phone: r.phone,
       email: r.email,
       rank: r.rank,
       tier: r.tier,
       status: r.status,
       role: r.role,
-      sourceChannel: r.source_channel || 'TIJARAH',
-      isRegisteredUser: Boolean(r.is_registered_user),
-      linkedUserId: r.linked_user_id || null,
-      totalOrders: Number(r.total_orders) || 0,
-      totalSpent: Number(r.total_spent) || 0,
-      totalTpPoints: Number(r.total_tp_points) || 0,
-      lastTransactionAt: r.last_transaction_at || null,
-      lastLogin: r.last_login || '2026-10-30T10:00:00Z',
+      sourceChannel: r.sourceChannel || 'TIJARAH',
+      isRegisteredUser: Boolean(r.isRegisteredUser),
+      linkedUserId: r.linkedUserId || null,
+      totalOrders: Number(r.totalOrders) || 0,
+      totalSpent: Number(r.totalSpent) || 0,
+      totalTpPoints: Number(r.totalTpPoints) || 0,
+      lastTransactionAt: r.lastTransactionAt || null,
+      lastLogin: r.lastLogin || '2026-10-30T10:00:00Z',
     }));
 
     // Gabungkan juga pembeli yang pernah bertransaksi di Tijarah (orders.orders) jika belum tercatat di store.agents
@@ -1947,13 +1864,13 @@ export const storeService = {
         GROUP BY o."userId"
       `);
 
-      const knownUserIds = new Set(all.map((a) => a.linkedUserId).filter(Boolean));
-      const knownHniIds = new Set(all.map((a) => a.hniId).filter(Boolean));
+      const knownUserIds = new Set(allAgents.map((a) => a.linkedUserId).filter(Boolean));
+      const knownHniIds = new Set(allAgents.map((a) => a.hniId).filter(Boolean));
 
       for (const b of orderBuyersRes.rows) {
         if (b.user_id === 'WALKIN_HSIS') continue;
         if (knownUserIds.has(b.user_id) || (b.hni_id && knownHniIds.has(b.hni_id))) {
-          const matched = all.find((a) => a.linkedUserId === b.user_id || (b.hni_id && a.hniId === b.hni_id));
+          const matched = allAgents.find((a) => a.linkedUserId === b.user_id || (b.hni_id && a.hniId === b.hni_id));
           if (matched && matched.totalOrders === 0) {
             matched.totalOrders = b.order_count;
             matched.totalSpent = b.total_spent;
@@ -1963,7 +1880,7 @@ export const storeService = {
           }
           continue;
         }
-        all.push({
+        allAgents.push({
           id: `ORD-BUYER-${b.user_id}`,
           name: b.buyer_name || 'Pelanggan Tijarah',
           hniId: b.hni_id || '-',
@@ -1987,16 +1904,16 @@ export const storeService = {
       // ignore if orders table unavailable
     }
 
-    const rootAgent = all.find((a) => a.role === 'OWNER') || all[0] || null;
-    const downlines = all.filter((a) => !rootAgent || a.id !== rootAgent.id);
+    const rootAgent = allAgents.find((a) => a.role === 'OWNER') || allAgents[0] || null;
+    const downlines = allAgents.filter((a) => !rootAgent || a.id !== rootAgent.id);
 
     return {
       rootAgent,
       downlines,
-      totalAgents: all.length,
-      activeAgents: all.filter((a) => a.status === 'ACTIVE').length,
-      hsisSyncedCount: all.filter((a) => a.sourceChannel === 'HSIS_SYNC' || !a.isRegisteredUser).length,
-      registeredCount: all.filter((a) => a.isRegisteredUser).length,
+      totalAgents: allAgents.length,
+      activeAgents: allAgents.filter((a) => a.status === 'ACTIVE').length,
+      hsisSyncedCount: allAgents.filter((a) => a.sourceChannel === 'HSIS_SYNC' || !a.isRegisteredUser).length,
+      registeredCount: allAgents.filter((a) => a.isRegisteredUser).length,
     };
   },
 
@@ -2023,45 +1940,56 @@ export const storeService = {
       const peringkat = String(raw.peringkat || niaga || 'AB').trim() || 'AB';
       const status = name.toUpperCase().includes('DISABLE') ? 'INACTIVE' : 'ACTIVE';
 
-      const hpRes = await pool.query(
-        'SELECT "userId" FROM core_auth.hni_profiles WHERE "hniMemberId" = $1 LIMIT 1',
-        [hniId]
-      );
-      const linkedUserId = hpRes.rows[0]?.userId || null;
+      const hp = await db.orm.core_auth.HNIProfile
+        .where({ hniMemberId: hniId })
+        .select('userId')
+        .first();
+      const linkedUserId = hp?.userId || null;
       const isRegisteredUser = Boolean(linkedUserId);
 
-      const existing = await pool.query(
-        'SELECT id FROM store.agents WHERE hni_id = $1 LIMIT 1',
-        [hniId]
-      );
+      const existing = await db.orm.store.Agent
+        .where({ hniId })
+        .select('id', 'linkedUserId', 'isRegisteredUser')
+        .first();
 
-      if (existing.rows.length > 0) {
-        await pool.query(
-          `UPDATE store.agents
-           SET name = $1,
-               rank = $2,
-               tier = $3,
-               status = $4,
-               linked_user_id = COALESCE(linked_user_id, $5),
-               is_registered_user = COALESCE(is_registered_user, false) OR $6
-           WHERE id = $7`,
-          [name, peringkat, niaga, status, linkedUserId, isRegisteredUser, existing.rows[0].id]
-        );
+      if (existing) {
+        await db.orm.store.Agent.where({ id: existing.id }).update({
+          name,
+          rank: peringkat,
+          tier: niaga,
+          status,
+          linkedUserId: existing.linkedUserId ?? linkedUserId,
+          isRegisteredUser: Boolean(existing.isRegisteredUser) || isRegisteredUser,
+          updatedAt: new Date().toISOString(),
+        });
         updatedCount++;
       } else {
         const id = `AGT-CSV-${hniId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
         const phone = String((raw as any).phone || '-').trim() || '-';
-        await pool.query(
-          `INSERT INTO store.agents
-           (id, name, hni_id, phone, rank, tier, status, role, source_channel, is_registered_user, linked_user_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'AGEN_HNI', 'CSV_IMPORT', $8, $9)
-           ON CONFLICT (id) DO UPDATE SET
-             name = EXCLUDED.name,
-             rank = EXCLUDED.rank,
-             tier = EXCLUDED.tier,
-             status = EXCLUDED.status`,
-          [id, name, hniId, phone, peringkat, niaga, status, isRegisteredUser, linkedUserId]
-        );
+        const byId = await db.orm.store.Agent.where({ id }).select('id').first();
+        if (byId) {
+          await db.orm.store.Agent.where({ id }).update({
+            name,
+            rank: peringkat,
+            tier: niaga,
+            status,
+            updatedAt: new Date().toISOString(),
+          });
+        } else {
+          await db.orm.store.Agent.create({
+            id,
+            name,
+            hniId,
+            phone,
+            rank: peringkat,
+            tier: niaga,
+            status,
+            role: 'AGEN_HNI',
+            sourceChannel: 'CSV_IMPORT',
+            isRegisteredUser,
+            linkedUserId,
+          });
+        }
         importedCount++;
       }
     }
@@ -2078,67 +2006,62 @@ export const storeService = {
   // 6. MULTI-MERCHANT & NON-HNI
   // ==========================================
   async getMerchants() {
-    const res = await pool.query('SELECT * FROM store.merchants ORDER BY created_at ASC');
-    return res.rows.map((r) => ({
+    const rows = await db.orm.store.Merchant
+      .orderBy((m) => m.createdAt.asc())
+      .all();
+    return rows.map((r) => ({
       id: r.id,
       name: r.name,
       code: r.code,
       type: r.type,
       phone: r.phone,
       address: r.address,
-      picName: r.pic_name,
+      picName: r.picName,
       status: r.status,
-      profitShareRate: r.profit_share_rate,
+      profitShareRate: r.profitShareRate,
     }));
   },
 
   async createMerchant(payload: any) {
     const id = `MRC-${Date.now().toString().slice(-4)}`;
-    const res = await pool.query(
-      `INSERT INTO store.merchants
-       (id, name, code, type, phone, address, pic_name, status, profit_share_rate)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE', $8)
-       RETURNING *`,
-      [
-        id,
-        payload.name,
-        payload.code,
-        payload.type || 'BRANCH',
-        payload.phone,
-        payload.address,
-        payload.picName,
-        payload.profitShareRate || 10,
-      ]
-    );
-    return res.rows[0];
+    return db.orm.store.Merchant.create({
+      id,
+      name: payload.name,
+      code: payload.code ?? null,
+      type: payload.type || 'BRANCH',
+      phone: payload.phone ?? null,
+      address: payload.address ?? null,
+      picName: payload.picName ?? null,
+      status: 'ACTIVE',
+      profitShareRate: payload.profitShareRate || 10,
+    });
   },
 
   async updateMerchant(id: string, payload: any) {
-    const res = await pool.query(
-      `UPDATE store.merchants
-       SET name = COALESCE($1, name),
-           phone = COALESCE($2, phone),
-           address = COALESCE($3, address),
-           pic_name = COALESCE($4, pic_name),
-           profit_share_rate = COALESCE($5, profit_share_rate),
-           updated_at = NOW()
-       WHERE id = $6
-       RETURNING *`,
-      [payload.name, payload.phone, payload.address, payload.picName, payload.profitShareRate, id]
-    );
-    return res.rows[0];
+    const updateData: Record<string, any> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (payload.name !== undefined && payload.name !== null) updateData.name = payload.name;
+    if (payload.phone !== undefined && payload.phone !== null) updateData.phone = payload.phone;
+    if (payload.address !== undefined && payload.address !== null) updateData.address = payload.address;
+    if (payload.picName !== undefined && payload.picName !== null) updateData.picName = payload.picName;
+    if (payload.profitShareRate !== undefined && payload.profitShareRate !== null) updateData.profitShareRate = payload.profitShareRate;
+
+    return db.orm.store.Merchant.where({ id }).update(updateData);
   },
 
   async deleteMerchant(id: string) {
-    const res = await pool.query('DELETE FROM store.merchants WHERE id = $1', [id]);
-    return (res.rowCount ?? 0) > 0;
+    const deletedCount = await db.orm.store.Merchant.where({ id }).deleteAndCount();
+    return deletedCount > 0;
   },
 
   async getNonHniProducts() {
-    const res = await pool.query('SELECT * FROM store.non_hni_products ORDER BY created_at ASC');
-    return res.rows.map((r) => ({
+    const rows = await db.orm.store.NonHniProduct
+      .orderBy((p) => p.createdAt.asc())
+      .all();
+    return rows.map((r) => ({
       id: r.id,
-      merchantId: r.merchant_id,
+      merchantId: r.merchantId,
       name: r.name,
       sku: r.sku,
       category: r.category,
@@ -2150,67 +2073,59 @@ export const storeService = {
 
   async createNonHniProduct(payload: any) {
     const id = `NH-${Date.now().toString().slice(-4)}`;
-    const res = await pool.query(
-      `INSERT INTO store.non_hni_products
-       (id, merchant_id, name, sku, category, price, stock, unit)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING *`,
-      [
-        id,
-        payload.merchantId || null,
-        payload.name,
-        payload.sku || payload.hni_code || null,
-        payload.category,
-        payload.price,
-        payload.stock || 0,
-        payload.unit || 'PCS',
-      ]
-    );
-    return res.rows[0];
+    return db.orm.store.NonHniProduct.create({
+      id,
+      merchantId: payload.merchantId || null,
+      name: payload.name,
+      sku: payload.sku || payload.hni_code || null,
+      category: payload.category ?? null,
+      price: Number(payload.price || 0),
+      stock: Number(payload.stock || 0),
+      unit: payload.unit || 'PCS',
+    });
   },
 
   async updateNonHniProduct(id: string, payload: any) {
-    const res = await pool.query(
-      `UPDATE store.non_hni_products
-       SET name = COALESCE($1, name),
-           category = COALESCE($2, category),
-           price = COALESCE($3, price),
-           stock = COALESCE($4, stock),
-           unit = COALESCE($5, unit),
-           updated_at = NOW()
-       WHERE id = $6
-       RETURNING *`,
-      [payload.name, payload.category, payload.price, payload.stock, payload.unit, id]
-    );
-    return res.rows[0];
+    const updateData: Record<string, any> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (payload.name !== undefined && payload.name !== null) updateData.name = payload.name;
+    if (payload.category !== undefined && payload.category !== null) updateData.category = payload.category;
+    if (payload.price !== undefined && payload.price !== null) updateData.price = Number(payload.price);
+    if (payload.stock !== undefined && payload.stock !== null) updateData.stock = Number(payload.stock);
+    if (payload.unit !== undefined && payload.unit !== null) updateData.unit = payload.unit;
+
+    return db.orm.store.NonHniProduct.where({ id }).update(updateData);
   },
 
   async deleteNonHniProduct(id: string) {
-    const res = await pool.query('DELETE FROM store.non_hni_products WHERE id = $1', [id]);
-    return (res.rowCount ?? 0) > 0;
+    const deletedCount = await db.orm.store.NonHniProduct.where({ id }).deleteAndCount();
+    return deletedCount > 0;
   },
 
   // ==========================================
   // 7. E-SIGNATURE (BARCODE DIGITAL RESI)
   // ==========================================
   async getEsignatures() {
-    const res = await pool.query('SELECT * FROM store.esignatures ORDER BY created_at DESC');
-    return res.rows.map((r) => ({
+    const rows = await db.orm.store.Esignature
+      .orderBy((e) => e.createdAt.desc())
+      .all();
+    return rows.map((r) => ({
       id: r.id,
-      userId: r.user_id || null,
-      staffId: r.staff_id || null,
+      userId: r.userId || null,
+      staffId: r.staffId || null,
       title: r.title,
-      signerName: r.signer_name,
-      signerRole: r.signer_role,
-      verificationCode: r.verification_code,
-      payloadHash: r.payload_hash,
+      signerName: r.signerName,
+      signerRole: r.signerRole,
+      verificationCode: r.verificationCode,
+      payloadHash: r.payloadHash,
       verifyToken: signEsignVerifyToken({
-        sigCode: r.verification_code,
-        signerName: r.signer_name,
+        sigCode: r.verificationCode || '',
+        signerName: r.signerName,
       }),
-      signatureImage: r.signature_image || null,
+      signatureImage: r.signatureImage || null,
       status: r.status,
-      createdAt: r.created_at,
+      createdAt: r.createdAt,
     }));
   },
 
@@ -2219,7 +2134,6 @@ export const storeService = {
     const vcode = `TJR-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
     const hash = `0x${Math.random().toString(16).substring(2, 26)}`;
 
-    // Poin 3: Proteksi not-null constraint signer_name
     const rawSignerName = payload.signerName || payload.signer_name || payload.authorName || '';
     const signerName = String(rawSignerName).trim() || 'Kasir Toko BC3 Bukittinggi';
     const signerRole = String(payload.signerRole || payload.signer_role || 'KASIR').trim() || 'KASIR';
@@ -2228,132 +2142,150 @@ export const storeService = {
     const signatureImage = payload.signatureImage ? String(payload.signatureImage) : null;
     const title = String(payload.title || `Tanda Tangan Digital ${signerName}`).trim();
 
-    const res = await pool.query(
-      `INSERT INTO store.esignatures 
-       (id, user_id, staff_id, title, signer_name, signer_role, verification_code, payload_hash, signature_image, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACTIVE')
-       RETURNING *`,
-      [id, userId, staffId, title, signerName, signerRole, vcode, hash, signatureImage]
-    );
-    const r = res.rows[0];
+    const r = await db.orm.store.Esignature.create({
+      id,
+      userId,
+      staffId,
+      title,
+      signerName,
+      signerRole,
+      verificationCode: vcode,
+      payloadHash: hash,
+      signatureImage,
+      status: 'ACTIVE',
+    });
     return {
       id: r.id,
-      userId: r.user_id || null,
-      staffId: r.staff_id || null,
+      userId: r.userId || null,
+      staffId: r.staffId || null,
       title: r.title,
-      signerName: r.signer_name,
-      signerRole: r.signer_role,
-      verificationCode: r.verification_code,
-      payloadHash: r.payload_hash,
+      signerName: r.signerName,
+      signerRole: r.signerRole,
+      verificationCode: r.verificationCode,
+      payloadHash: r.payloadHash,
       verifyToken: signEsignVerifyToken({
-        sigCode: r.verification_code,
-        signerName: r.signer_name,
+        sigCode: r.verificationCode || '',
+        signerName: r.signerName,
       }),
-      signatureImage: r.signature_image || null,
+      signatureImage: r.signatureImage || null,
       status: r.status,
-      createdAt: r.created_at,
+      createdAt: r.createdAt,
     };
   },
 
   async deleteEsignature(id: string) {
-    const res = await pool.query('DELETE FROM store.esignatures WHERE id = $1', [id]);
-    return (res.rowCount ?? 0) > 0;
+    const deletedCount = await db.orm.store.Esignature.where({ id }).deleteAndCount();
+    return deletedCount > 0;
   },
 
   // ==========================================
   // 8. KHASIAT, KOMPOSISI & TESTIMONI
   // ==========================================
   async getProductKnowledge() {
-    const res = await pool.query(`
-      SELECT 
-        pk.id,
-        pk.product_id,
-        p.name AS linked_product_name,
-        p.sku AS linked_product_sku,
-        pk.name,
-        pk.hni_code as sku,
-        pk.category,
-        pk.benefits,
-        pk.composition,
-        pk.bpom_number,
-        pk.halal_status,
-        pk.usage_guidelines,
-        pk.image_url,
-        pk.gallery_urls,
-        COALESCE(
-          json_agg(
-            json_build_object(
-              'id', pr.id,
-              'customerName', pr.user_name,
-              'customerRole', COALESCE(pr.author_role, CASE WHEN pr.is_verified_purchase THEN 'Pembeli Terverifikasi' ELSE 'Pelanggan' END),
-              'rating', pr.rating,
-              'content', pr.comment,
-              'date', TO_CHAR(pr.created_at, 'DD Mon YYYY')
-            )
-            ORDER BY pr.created_at DESC
-          ) FILTER (WHERE pr.id IS NOT NULL), '[]'
-        ) as testimonials
-      FROM store.product_knowledge pk
-      LEFT JOIN products.products p ON p.id = pk.product_id
-      LEFT JOIN products.reviews pr
-        ON pr.knowledge_id = pk.id
-        OR (pk.product_id IS NOT NULL AND pr.product_id = pk.product_id)
-      GROUP BY pk.id, p.name, p.sku
-      ORDER BY pk.created_at ASC
-    `);
+    const pkRows = await db.orm.store.ProductKnowledge
+      .orderBy((pk) => pk.createdAt.asc())
+      .all();
 
-    return res.rows.map((r) => ({
-      id: r.id,
-      productId: r.product_id || null,
-      linkedProductName: r.linked_product_name || null,
-      linkedProductSku: r.linked_product_sku || null,
-      sku: r.sku,
-      name: r.name,
-      category: r.category,
-      bpomNumber: r.bpom_number,
-      halalNumber: r.halal_status,
-      benefits: r.benefits || [],
-      composition: r.composition || [],
-      usageRules: r.usage_guidelines,
-      imageUrl: r.image_url,
-      galleryUrls: r.gallery_urls || [],
-      testimonials: r.testimonials || [],
-    }));
+    if (pkRows.length === 0) return [];
+
+    const pkIds = pkRows.map((pk) => pk.id);
+    const productIds = Array.from(
+      new Set(pkRows.map((pk) => pk.productId).filter((pid): pid is string => Boolean(pid)))
+    );
+
+    const [products, reviews] = await Promise.all([
+      productIds.length > 0
+        ? db.orm.products.Product
+            .where((p) => p.id.in(productIds))
+            .select('id', 'name', 'sku')
+            .all()
+        : Promise.resolve([] as Array<{ id: string; name: string; sku: string }>),
+      db.orm.products.Review
+        .where((r) =>
+          productIds.length > 0
+            ? or(r.knowledgeId.in(pkIds), r.productId.in(productIds))
+            : r.knowledgeId.in(pkIds)
+        )
+        .orderBy((r) => r.createdAt.desc())
+        .all(),
+    ]);
+
+    const productById = new Map<string, { id: string; name: string; sku: string }>(
+      products.map((p) => [p.id, p])
+    );
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    return pkRows.map((pk) => {
+      const linked = pk.productId ? productById.get(pk.productId) : undefined;
+      const seenReviewIds = new Set<string>();
+      const testimonials = reviews
+        .filter((pr) => {
+          const matches = pr.knowledgeId === pk.id || (pk.productId && pr.productId === pk.productId);
+          if (!matches || seenReviewIds.has(pr.id)) return false;
+          seenReviewIds.add(pr.id);
+          return true;
+        })
+        .map((pr) => {
+          const d = new Date(pr.createdAt);
+          const dateStr = Number.isNaN(d.getTime())
+            ? ''
+            : `${String(d.getDate()).padStart(2, '0')} ${months[d.getMonth()]} ${d.getFullYear()}`;
+          return {
+            id: pr.id,
+            customerName: pr.userName,
+            customerRole: pr.authorRole || (pr.isVerifiedPurchase ? 'Pembeli Terverifikasi' : 'Pelanggan'),
+            rating: pr.rating,
+            content: pr.comment,
+            date: dateStr,
+          };
+        });
+
+      return {
+        id: pk.id,
+        productId: pk.productId || null,
+        linkedProductName: linked?.name || null,
+        linkedProductSku: linked?.sku || null,
+        sku: pk.hniCode,
+        name: pk.name,
+        category: pk.category,
+        bpomNumber: pk.bpomNumber,
+        halalNumber: pk.halalStatus,
+        benefits: pk.benefits || [],
+        composition: pk.composition || [],
+        usageRules: pk.usageGuidelines,
+        imageUrl: pk.imageUrl,
+        galleryUrls: pk.galleryUrls || [],
+        testimonials,
+      };
+    });
   },
 
   async createProductKnowledge(payload: any) {
     const productId = payload.productId ?? payload.product_id ?? null;
     if (productId) {
-      const dup = await pool.query(
-        `SELECT id, name FROM store.product_knowledge WHERE product_id = $1 LIMIT 1`,
-        [productId]
-      );
-      if (dup.rows.length > 0) {
-        throw new AppError(`Produk ini sudah memiliki relasi khasiat (${dup.rows[0].name}). Relasi bersifat 1-to-1.`, 400);
+      const dup = await db.orm.store.ProductKnowledge
+        .where({ productId })
+        .select('id', 'name')
+        .first();
+      if (dup) {
+        throw new AppError(`Produk ini sudah memiliki relasi khasiat (${dup.name}). Relasi bersifat 1-to-1.`, 400);
       }
     }
     const id = `PK-${Date.now().toString().slice(-4)}`;
-    const res = await pool.query(
-      `INSERT INTO store.product_knowledge 
-       (id, product_id, name, hni_code, category, benefits, composition, bpom_number, halal_status, usage_guidelines, image_url, gallery_urls)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-       RETURNING *`,
-      [
-        id,
-        productId || null,
-        payload.name,
-        payload.sku || payload.hni_code || null,
-        payload.category,
-        payload.benefits || [],
-        payload.composition || [],
-        payload.bpomNumber ?? payload.bpom_number ?? null,
-        payload.halalNumber ?? payload.halal_status ?? null,
-        payload.usageRules ?? payload.usage_guidelines ?? null,
-        payload.imageUrl ?? payload.image_url ?? null,
-        payload.galleryUrls ?? payload.gallery_urls ?? [],
-      ]
-    );
-    return res.rows[0];
+    return db.orm.store.ProductKnowledge.create({
+      id,
+      productId: productId || null,
+      name: payload.name,
+      hniCode: payload.sku || payload.hni_code || null,
+      category: payload.category ?? null,
+      benefits: payload.benefits || [],
+      composition: payload.composition || [],
+      bpomNumber: payload.bpomNumber ?? payload.bpom_number ?? null,
+      halalStatus: payload.halalNumber ?? payload.halal_status ?? null,
+      usageGuidelines: payload.usageRules ?? payload.usage_guidelines ?? null,
+      imageUrl: payload.imageUrl ?? payload.image_url ?? null,
+      galleryUrls: payload.galleryUrls ?? payload.gallery_urls ?? [],
+    });
   },
 
   async updateProductKnowledge(id: string, payload: any) {
@@ -2362,54 +2294,43 @@ export const storeService = {
     const nextProductId = rawProductId ? String(rawProductId).trim() : null;
 
     if (nextProductId) {
-      const dup = await pool.query(
-        `SELECT id, name FROM store.product_knowledge WHERE product_id = $1 AND id <> $2 LIMIT 1`,
-        [nextProductId, id]
-      );
-      if (dup.rows.length > 0) {
-        throw new AppError(`Produk ini sudah tertaut ke khasiat lain (${dup.rows[0].name}). Relasi bersifat 1-to-1.`, 400);
+      const dup = await db.orm.store.ProductKnowledge
+        .where((pk) => and(pk.productId.eq(nextProductId), pk.id.neq(id)))
+        .select('id', 'name')
+        .first();
+      if (dup) {
+        throw new AppError(`Produk ini sudah tertaut ke khasiat lain (${dup.name}). Relasi bersifat 1-to-1.`, 400);
       }
     }
-    const nextSku = payload.sku ?? payload.hni_code ?? null;
 
-    const res = await pool.query(
-      `UPDATE store.product_knowledge
-       SET product_id = CASE WHEN $1::boolean THEN $2 ELSE product_id END,
-           name = COALESCE($3, name),
-           hni_code = COALESCE($4, hni_code),
-           category = COALESCE($5, category),
-           benefits = COALESCE($6, benefits),
-           composition = COALESCE($7, composition),
-           bpom_number = COALESCE($8, bpom_number),
-           halal_status = COALESCE($9, halal_status),
-           usage_guidelines = COALESCE($10, usage_guidelines),
-           image_url = COALESCE($11, image_url),
-           gallery_urls = COALESCE($12, gallery_urls),
-           updated_at = NOW()
-       WHERE id = $13
-       RETURNING *`,
-      [
-        hasProductId,
-        nextProductId,
-        payload.name ?? null,
-        nextSku,
-        payload.category ?? null,
-        payload.benefits ?? null,
-        payload.composition ?? null,
-        payload.bpomNumber ?? payload.bpom_number ?? null,
-        payload.halalNumber ?? payload.halal_status ?? null,
-        payload.usageRules ?? payload.usage_guidelines ?? null,
-        payload.imageUrl ?? payload.image_url ?? null,
-        payload.galleryUrls ?? payload.gallery_urls ?? null,
-        id,
-      ]
-    );
-    return res.rows[0];
+    const nextSku = payload.sku ?? payload.hni_code ?? null;
+    const bpomVal = payload.bpomNumber ?? payload.bpom_number;
+    const halalVal = payload.halalNumber ?? payload.halal_status;
+    const usageVal = payload.usageRules ?? payload.usage_guidelines;
+    const imageVal = payload.imageUrl ?? payload.image_url;
+    const galleryVal = payload.galleryUrls ?? payload.gallery_urls;
+
+    const updateData: Record<string, any> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (hasProductId) updateData.productId = nextProductId;
+    if (payload.name !== undefined && payload.name !== null) updateData.name = payload.name;
+    if (nextSku !== undefined && nextSku !== null) updateData.hniCode = nextSku;
+    if (payload.category !== undefined && payload.category !== null) updateData.category = payload.category;
+    if (payload.benefits !== undefined && payload.benefits !== null) updateData.benefits = payload.benefits;
+    if (payload.composition !== undefined && payload.composition !== null) updateData.composition = payload.composition;
+    if (bpomVal !== undefined && bpomVal !== null) updateData.bpomNumber = bpomVal;
+    if (halalVal !== undefined && halalVal !== null) updateData.halalStatus = halalVal;
+    if (usageVal !== undefined && usageVal !== null) updateData.usageGuidelines = usageVal;
+    if (imageVal !== undefined && imageVal !== null) updateData.imageUrl = imageVal;
+    if (galleryVal !== undefined && galleryVal !== null) updateData.galleryUrls = galleryVal;
+
+    return db.orm.store.ProductKnowledge.where({ id }).update(updateData);
   },
 
   async deleteProductKnowledge(id: string) {
-    const res = await pool.query('DELETE FROM store.product_knowledge WHERE id = $1', [id]);
-    return (res.rowCount ?? 0) > 0;
+    const deletedCount = await db.orm.store.ProductKnowledge.where({ id }).deleteAndCount();
+    return deletedCount > 0;
   },
 
   /**
@@ -2420,7 +2341,7 @@ export const storeService = {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const updated = [];
+      const updated: any[] = [];
       for (const item of items) {
         if (!item.id) continue;
         const benefitsArray = Array.isArray(item.benefits)
@@ -2472,33 +2393,29 @@ export const storeService = {
 
   async createTestimonial(knowledgeId: string, payload: any) {
     const id = `TST-${Date.now().toString().slice(-4)}`;
-    const pkRes = await pool.query(
-      `SELECT product_id FROM store.product_knowledge WHERE id = $1 LIMIT 1`,
-      [knowledgeId]
-    );
-    const linkedProductId = pkRes.rows[0]?.product_id || knowledgeId;
-    const res = await pool.query(
-      `INSERT INTO products.reviews
-       (id, product_id, knowledge_id, user_id, user_name, author_role, source, rating, comment, is_verified_purchase)
-       VALUES ($1, $2, $3, NULL, $4, $5, 'ADMIN_CURATED', $6, $7, false)
-       RETURNING *`,
-      [
-        id,
-        linkedProductId,
-        knowledgeId,
-        payload.customerName,
-        payload.customerRole || 'Pelanggan HNI',
-        Math.min(5, Math.max(1, Number(payload.rating || 5))),
-        payload.content || '',
-      ]
-    );
-    return res.rows[0];
+    const pk = await db.orm.store.ProductKnowledge
+      .where({ id: knowledgeId })
+      .select('productId')
+      .first();
+    const linkedProductId = pk?.productId || knowledgeId;
+    return db.orm.products.Review.create({
+      id,
+      productId: linkedProductId,
+      knowledgeId,
+      userId: null,
+      userName: payload.customerName,
+      authorRole: payload.customerRole || 'Pelanggan HNI',
+      source: 'ADMIN_CURATED',
+      rating: Math.min(5, Math.max(1, Number(payload.rating || 5))),
+      comment: payload.content || '',
+      isVerifiedPurchase: false,
+    });
   },
 
   async deleteTestimonial(id: string) {
-    const res = await pool.query('DELETE FROM products.reviews WHERE id = $1', [id]);
-    await pool.query('DELETE FROM store.product_testimonials WHERE id = $1', [id]).catch(() => {});
-    return (res.rowCount ?? 0) > 0;
+    const deletedCount = await db.orm.products.Review.where({ id }).deleteAndCount();
+    await db.orm.store.ProductTestimonial.where({ id }).deleteAndCount().catch(() => {});
+    return deletedCount > 0;
   },
 
   // ==========================================
@@ -2519,22 +2436,32 @@ export const storeService = {
         ? `${cleanToken.slice(0, 12)}...${cleanToken.slice(-6)}`
         : `${cleanToken.slice(0, 8)}...`;
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const expiresAtIso = expiresAt.toISOString();
+    const nowIso = new Date().toISOString();
 
-    await pool.query(
-      `INSERT INTO store.hsis_sessions
-       (id, token_encrypted, cookie_encrypted, token_preview, source_method, status, expires_at, last_verified_at, updated_at)
-       VALUES ('HSIS-SES-BC3', $1, $2, $3, $4, 'ACTIVE', $5, NOW(), NOW())
-       ON CONFLICT (id) DO UPDATE SET
-         token_encrypted = EXCLUDED.token_encrypted,
-         cookie_encrypted = EXCLUDED.cookie_encrypted,
-         token_preview = EXCLUDED.token_preview,
-         source_method = EXCLUDED.source_method,
-         status = 'ACTIVE',
-         expires_at = EXCLUDED.expires_at,
-         last_verified_at = NOW(),
-         updated_at = NOW()`,
-      [cleanToken, cleanCookie, preview, sourceMethod, expiresAt]
-    );
+    await db.orm.store.HsisSession.upsert({
+      create: {
+        id: 'HSIS-SES-BC3',
+        tokenEncrypted: cleanToken,
+        cookieEncrypted: cleanCookie,
+        tokenPreview: preview,
+        sourceMethod,
+        status: 'ACTIVE',
+        expiresAt: expiresAtIso,
+        lastVerifiedAt: nowIso,
+        updatedAt: nowIso,
+      },
+      update: {
+        tokenEncrypted: cleanToken,
+        cookieEncrypted: cleanCookie,
+        tokenPreview: preview,
+        sourceMethod,
+        status: 'ACTIVE',
+        expiresAt: expiresAtIso,
+        lastVerifiedAt: nowIso,
+        updatedAt: nowIso,
+      },
+    });
 
     setRuntimeHsisAuth(cleanToken, cleanCookie);
 
@@ -2543,8 +2470,8 @@ export const storeService = {
       token: preview,
       sourceMethod,
       status: 'ACTIVE',
-      expiresAt: expiresAt.toISOString(),
-      lastVerifiedAt: new Date().toISOString(),
+      expiresAt: expiresAtIso,
+      lastVerifiedAt: nowIso,
     };
   },
 
@@ -2573,9 +2500,11 @@ export const storeService = {
       );
       console.log(res);
 
-      await pool.query(
-        `UPDATE store.hsis_sessions SET status = 'ACTIVE', last_verified_at = NOW(), updated_at = NOW() WHERE id = 'HSIS-SES-BC3'`
-      );
+      const nowIso = new Date().toISOString();
+      await db.orm.store.HsisSession
+        .where({ id: 'HSIS-SES-BC3' })
+        .update({ status: 'ACTIVE', lastVerifiedAt: nowIso, updatedAt: nowIso });
+
       return {
         connected: true,
         status: 'ACTIVE',
@@ -2585,9 +2514,9 @@ export const storeService = {
     } catch (err: any) {
       const httpStatus = err?.response?.status;
       if (httpStatus === 401 || httpStatus === 403) {
-        await pool.query(
-          `UPDATE store.hsis_sessions SET status = 'EXPIRED', updated_at = NOW() WHERE id = 'HSIS-SES-BC3'`
-        );
+        await db.orm.store.HsisSession
+          .where({ id: 'HSIS-SES-BC3' })
+          .update({ status: 'EXPIRED', updatedAt: new Date().toISOString() });
         throw new AppError('Token HSIS sudah kedaluwarsa atau tidak sah (Upstream 401/403). Silakan login ulang HSIS.', 502);
       }
       throw new AppError(
@@ -2601,42 +2530,61 @@ export const storeService = {
   // 10. EKSPEDISI / PENGIRIMAN
   // ==========================================
   async getShipments() {
-    const res = await pool.query(`
-      SELECT 
-        o.id as "orderId",
-        COALESCE(o."trackingNumber", 'TRK-' || REPLACE(o."orderNumber", '/', '-')) as "trackingNumber",
-        COALESCE(o."shippingCourier", 'Kurir Toko BC HNI') as courier,
-        CASE 
-          WHEN o."orderStatus" = 'DELIVERED' THEN 'DELIVERED'
-          WHEN o."orderStatus" = 'SHIPPED' THEN 'IN_TRANSIT'
-          ELSE 'PICKED_UP'
-        END as status,
-        TO_CHAR(o."createdAt" + INTERVAL '2 days', 'YYYY-MM-DD') as "estimatedDelivery",
-        COALESCE(o."recipientName", u."fullName", 'Pelanggan HNI') as "recipientName",
-        COALESCE(o."shippingAddressText", 'Pickup Outlet BC3 Bukittinggi') as "destinationAddress",
-        o."createdAt"
-      FROM orders.orders o
-      LEFT JOIN core_auth.users u ON u.id = o."userId"
-      ORDER BY o."createdAt" DESC
-    `);
+    const orders = await db.orm.orders.Order
+      .select(
+        'id',
+        'orderNumber',
+        'userId',
+        'trackingNumber',
+        'shippingCourier',
+        'orderStatus',
+        'recipientName',
+        'shippingAddressText',
+        'createdAt'
+      )
+      .orderBy((o) => o.createdAt.desc())
+      .all();
 
-    return res.rows.map((r) => ({
-      id: `SHP-${r.orderId.slice(0, 8)}`,
-      trackingNumber: r.trackingNumber,
-      courier: r.courier,
-      status: r.status,
-      estimatedDelivery: r.estimatedDelivery,
-      orderId: r.orderId,
-      recipientName: r.recipientName,
-      destinationAddress: r.destinationAddress,
-      events: [
-        {
-          timestamp: new Date(r.createdAt).toISOString().slice(0, 16).replace('T', ' '),
-          location: 'BC HNI 3 Bukittinggi',
-          description: `Pesanan sedang diproses logistik (${r.courier})`,
-        },
-      ],
-    }));
+    const userIds = Array.from(new Set(orders.map((o) => o.userId).filter(Boolean)));
+    const users =
+      userIds.length > 0
+        ? await db.orm.core_auth.User
+            .where((u) => u.id.in(userIds))
+            .select('id', 'fullName')
+            .all()
+        : [];
+    const userById = new Map(users.map((u) => [u.id, u.fullName]));
+
+    return orders.map((o) => {
+      const courier = o.shippingCourier || 'Kurir Toko BC HNI';
+      const trackingNumber = o.trackingNumber || `TRK-${String(o.orderNumber || '').replace(/\//g, '-')}`;
+      const status =
+        o.orderStatus === 'DELIVERED'
+          ? 'DELIVERED'
+          : o.orderStatus === 'SHIPPED'
+            ? 'IN_TRANSIT'
+            : 'PICKED_UP';
+      const createdTime = new Date(o.createdAt);
+      const estimatedDelivery = new Date(createdTime.getTime() + 2 * 86400000).toISOString().slice(0, 10);
+
+      return {
+        id: `SHP-${o.id.slice(0, 8)}`,
+        trackingNumber,
+        courier,
+        status,
+        estimatedDelivery,
+        orderId: o.id,
+        recipientName: o.recipientName || userById.get(o.userId) || 'Pelanggan HNI',
+        destinationAddress: o.shippingAddressText || 'Pickup Outlet BC3 Bukittinggi',
+        events: [
+          {
+            timestamp: createdTime.toISOString().slice(0, 16).replace('T', ' '),
+            location: 'BC HNI 3 Bukittinggi',
+            description: `Pesanan sedang diproses logistik (${courier})`,
+          },
+        ],
+      };
+    });
   },
 
   // ==========================================
@@ -2792,18 +2740,17 @@ export const storeService = {
   // ==========================================
   async getHsisSession() {
     try {
-      const res = await pool.query('SELECT * FROM store.hsis_sessions WHERE id = $1 LIMIT 1', ['HSIS-SES-BC3']);
-      if (res.rows.length > 0) {
-        const r = res.rows[0];
-        if (r.token_encrypted) {
-          setRuntimeHsisAuth(r.token_encrypted, r.cookie_encrypted || null);
+      const r = await db.orm.store.HsisSession.where({ id: 'HSIS-SES-BC3' }).first();
+      if (r) {
+        if (r.tokenEncrypted) {
+          setRuntimeHsisAuth(r.tokenEncrypted, r.cookieEncrypted || null);
         }
         return {
           id: r.id,
-          token: r.token_preview || 'TOKEN_TERSIMPAN',
-          sourceMethod: r.source_method || 'MANUAL_TOKEN',
-          lastSyncAt: r.last_verified_at || r.updated_at || new Date().toISOString(),
-          expiresAt: r.expires_at || new Date(Date.now() + 86400000).toISOString(),
+          token: r.tokenPreview || 'TOKEN_TERSIMPAN',
+          sourceMethod: r.sourceMethod || 'MANUAL_TOKEN',
+          lastSyncAt: r.lastVerifiedAt || r.updatedAt || new Date().toISOString(),
+          expiresAt: r.expiresAt || new Date(Date.now() + 86400000).toISOString(),
           status: r.status === 'EXPIRED' ? 'EXPIRED' : 'ACTIVE',
         };
       }
@@ -2867,12 +2814,11 @@ export const storeService = {
   // 17. POS DEVICES REAL CONNECTION PING (POIN 7)
   // ==========================================
   async pingDevice(deviceId: string) {
-    const res = await pool.query('SELECT * FROM store.devices WHERE id = $1', [deviceId]);
-    if (res.rows.length === 0) {
+    const dev = await db.orm.store.Device.where({ id: deviceId }).first();
+    if (!dev) {
       throw new AppError('Perangkat POS tidak ditemukan', 404);
     }
-    const dev = res.rows[0];
-    const ip = dev.ip_address || dev.ip;
+    const ip = dev.ipAddress;
     const port = dev.port ? Number(dev.port) : 9100;
 
     let status: 'ONLINE' | 'OFFLINE' | 'TIMEOUT' = 'OFFLINE';
@@ -2905,12 +2851,12 @@ export const storeService = {
       });
     }
 
-    await pool.query(
-      `UPDATE store.devices 
-       SET status = $1, last_ping = NOW(), updated_at = NOW() 
-       WHERE id = $2`,
-      [status, deviceId]
-    );
+    const nowIso = new Date().toISOString();
+    await db.orm.store.Device.where({ id: deviceId }).update({
+      status,
+      lastPing: nowIso,
+      updatedAt: nowIso,
+    });
 
     return {
       id: dev.id,
@@ -2920,14 +2866,17 @@ export const storeService = {
       port,
       status,
       latencyMs: status === 'ONLINE' ? latencyMs : undefined,
-      lastPing: new Date().toISOString(),
+      lastPing: nowIso,
     };
   },
 
   async checkAllDevicesStatus() {
-    const res = await pool.query('SELECT id FROM store.devices ORDER BY name ASC');
+    const rows = await db.orm.store.Device
+      .select('id')
+      .orderBy((d) => d.name.asc())
+      .all();
     const results = await Promise.all(
-      res.rows.map((r) =>
+      rows.map((r) =>
         this.pingDevice(r.id).catch((err) => ({
           id: r.id,
           name: 'Perangkat',
@@ -2950,22 +2899,21 @@ export const storeService = {
   // 18. PURCHASE ORDER (PO) HSIS & CEK BARANG DATANG (POIN 6)
   // ==========================================
   async getHsisPurchaseOrders() {
-    const res = await pool.query(`
-      SELECT 
-        id,
-        po_number as "poNumber",
-        COALESCE(supplier, supplier_name, 'HSIS') as supplier,
-        COALESCE(total_items, 0) as "totalItems",
-        total_amount as "totalAmount",
-        status,
-        COALESCE(items, items_json, '[]'::jsonb) as items,
-        notes,
-        created_at as "createdAt",
-        received_at as "receivedAt"
-      FROM store.purchase_orders
-      ORDER BY created_at DESC
-    `);
-    return res.rows;
+    const rows = await db.orm.store.PurchaseOrder
+      .orderBy((po) => po.createdAt.desc())
+      .all();
+    return rows.map((r) => ({
+      id: r.id,
+      poNumber: r.poNumber,
+      supplier: r.supplier || r.supplierName || 'HSIS',
+      totalItems: Number(r.totalItems) || 0,
+      totalAmount: r.totalAmount,
+      status: r.status,
+      items: Array.isArray(r.items) ? r.items : Array.isArray(r.itemsJson) ? r.itemsJson : [],
+      notes: r.notes,
+      createdAt: r.createdAt,
+      receivedAt: r.receivedAt,
+    }));
   },
 
   async syncHsisPurchaseOrders() {
@@ -3029,34 +2977,37 @@ export const storeService = {
       const totalAmount = Number(row.tvs) || 0;
       const notes = `Tgl: ${row.sd || '-'} • Bayar: ${row.crbyr || '-'} • Koli: ${row.jp || '-'} • TP: ${Number(row.tvp || 0).toLocaleString('id-ID')}`;
 
-      const existing = await pool.query(
-        'SELECT id, status FROM store.purchase_orders WHERE id = $1 OR po_number = $2 LIMIT 1',
-        [id, nd]
-      );
+      const existing = await db.orm.store.PurchaseOrder
+        .where((po) => or(po.id.eq(id), po.poNumber.eq(nd)))
+        .select('id', 'status')
+        .first();
 
-      if (existing.rows.length > 0) {
-        const ex = existing.rows[0];
-        if (ex.status !== 'RECONCILED' && ex.status !== 'RECEIVED') {
-          await pool.query(
-            `UPDATE store.purchase_orders
-             SET supplier = $1,
-                 supplier_name = $1,
-                 total_items = $2,
-                 total_amount = $3,
-                 items = CASE WHEN $4::jsonb <> '[]'::jsonb THEN $4::jsonb ELSE items END,
-                 items_json = CASE WHEN $4::jsonb <> '[]'::jsonb THEN $4::jsonb ELSE items_json END,
-                 notes = $5
-             WHERE id = $6`,
-            [supplier, totalItems, totalAmount, JSON.stringify(mappedItems), notes, ex.id]
-          );
+      if (existing) {
+        if (existing.status !== 'RECONCILED' && existing.status !== 'RECEIVED') {
+          await db.orm.store.PurchaseOrder.where({ id: existing.id }).update({
+            supplier,
+            supplierName: supplier,
+            totalItems,
+            totalAmount,
+            ...(mappedItems.length > 0 ? { items: mappedItems, itemsJson: mappedItems } : {}),
+            notes,
+            updatedAt: new Date().toISOString(),
+          });
         }
       } else {
-        await pool.query(
-          `INSERT INTO store.purchase_orders
-           (id, po_number, supplier_id, supplier_name, supplier, total_items, total_amount, status, items, items_json, notes)
-           VALUES ($1, $2, 'HSIS', $3, $3, $4, $5, 'SUBMITTED', $6::jsonb, $6::jsonb, $7)`,
-          [id, nd, supplier, totalItems, totalAmount, JSON.stringify(mappedItems), notes]
-        );
+        await db.orm.store.PurchaseOrder.create({
+          id,
+          poNumber: nd,
+          supplierId: 'HSIS',
+          supplierName: supplier,
+          supplier,
+          totalItems,
+          totalAmount,
+          status: 'SUBMITTED',
+          items: mappedItems,
+          itemsJson: mappedItems,
+          notes,
+        });
       }
       syncedCount++;
     }
@@ -3080,8 +3031,8 @@ export const storeService = {
       throw new AppError('Daftar item produk pesanan PO tidak boleh kosong', 400);
     }
 
-    const countRes = await pool.query('SELECT COUNT(*) FROM store.purchase_orders');
-    const seq = String(parseInt(countRes.rows[0].count, 10) + 1).padStart(3, '0');
+    const countRes = await db.orm.store.PurchaseOrder.aggregate((a) => ({ cnt: a.count() }));
+    const seq = String(Number(countRes.cnt ?? 0) + 1).padStart(3, '0');
     const now = new Date();
     const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
     const poNumber = `PO-HSIS-${ym}-${seq}`;
@@ -3100,23 +3051,29 @@ export const storeService = {
       receivedQty: 0,
       damagedQty: 0,
       unitPrice: Number(it.unitPrice || 0),
-      barcode: it.barcode || undefined,
+      ...(it.barcode ? { barcode: it.barcode } : {}),
     }));
 
     const supplier = payload.supplier || 'HSIS PUSAT JAKARTA (Gudang Logistik Regional)';
 
-    const res = await pool.query(
-      `INSERT INTO store.purchase_orders 
-       (id, po_number, supplier_id, supplier_name, supplier, total_items, total_amount, status, items, items_json, notes)
-       VALUES ($1, $2, 'HSIS', $3, $3, $4, $5, 'SUBMITTED', $6::jsonb, $6::jsonb, $7)
-       RETURNING *`,
-      [id, poNumber, supplier, totalItems, totalAmount, JSON.stringify(itemsJson), payload.notes || '']
-    );
+    const created = await db.orm.store.PurchaseOrder.create({
+      id,
+      poNumber,
+      supplierId: 'HSIS',
+      supplierName: supplier,
+      supplier,
+      totalItems,
+      totalAmount,
+      status: 'SUBMITTED',
+      items: itemsJson,
+      itemsJson,
+      notes: payload.notes || '',
+    });
 
     return {
       success: true,
       message: `Purchase Order ${poNumber} berhasil disubmit ke HSIS Logistik.`,
-      data: res.rows[0],
+      data: created,
     };
   },
 
@@ -3127,13 +3084,13 @@ export const storeService = {
       notes?: string;
     }
   ) {
-    const poRes = await pool.query('SELECT * FROM store.purchase_orders WHERE id = $1', [poId]);
-    if (poRes.rows.length === 0) {
+    const currentPo = await db.orm.store.PurchaseOrder.where({ id: poId }).first();
+    if (!currentPo) {
       throw new AppError('Data Purchase Order tidak ditemukan', 404);
     }
 
-    const currentPo = poRes.rows[0];
-    const currentItems: any[] = Array.isArray(currentPo.items) ? currentPo.items : [];
+    const rawItems = currentPo.items ?? currentPo.itemsJson;
+    const currentItems: any[] = Array.isArray(rawItems) ? rawItems : [];
 
     const updatedItems = currentItems.map((origIt) => {
       const match = payload.items.find((pIt) => pIt.sku === origIt.sku);
@@ -3160,22 +3117,18 @@ export const storeService = {
       }
     }
 
-    const updateRes = await pool.query(
-      `UPDATE store.purchase_orders
-       SET status = 'RECONCILED',
-           items = $1,
-           notes = COALESCE($2, notes),
-           received_at = NOW(),
-           updated_at = NOW()
-       WHERE id = $3
-       RETURNING *`,
-      [JSON.stringify(updatedItems), payload.notes || currentPo.notes, poId]
-    );
+    const updatedPo = await db.orm.store.PurchaseOrder.where({ id: poId }).update({
+      status: 'RECONCILED',
+      items: updatedItems as any,
+      itemsJson: updatedItems as any,
+      notes: payload.notes || currentPo.notes,
+      receivedAt: new Date().toISOString(),
+    });
 
     return {
       success: true,
-      message: `Penerimaan barang PO ${currentPo.po_number} berhasil diverifikasi. Stok fisik telah ditambahkan ke database toko.`,
-      data: updateRes.rows[0],
+      message: `Penerimaan barang PO ${currentPo.poNumber} berhasil diverifikasi. Stok fisik telah ditambahkan ke database toko.`,
+      data: updatedPo,
     };
   },
 
@@ -3183,15 +3136,25 @@ export const storeService = {
   // 19. KUPON DINAMIS & CRUD VOUCHER (POIN 9)
   // ==========================================
   async getStoreVouchers() {
-    const res = await pool.query(
-      `SELECT id, code, title, "discountType", "discountValue", "minPurchase", "maxDiscount",
-              COALESCE(quota, 100) AS quota,
-              COALESCE(used_count, 0) AS "usedCount",
-              conditions, "validUntil", "isActive", description, "createdAt"
-       FROM promotions.vouchers
-       ORDER BY "createdAt" DESC`
-    );
-    return res.rows;
+    const rows = await db.orm.promotions.Voucher
+      .orderBy((v) => v.createdAt.desc())
+      .all();
+    return rows.map((r) => ({
+      id: r.id,
+      code: r.code,
+      title: r.title,
+      discountType: r.discountType,
+      discountValue: r.discountValue,
+      minPurchase: r.minPurchase,
+      maxDiscount: r.maxDiscount,
+      quota: r.quota ?? 100,
+      usedCount: r.usedCount ?? 0,
+      conditions: r.conditions,
+      validUntil: r.validUntil,
+      isActive: r.isActive,
+      description: r.description,
+      createdAt: r.createdAt,
+    }));
   },
 
   async createStoreVoucher(payload: any, lang: SupportedLanguage = 'id') {
@@ -3200,8 +3163,11 @@ export const storeService = {
       throw new AppError(t('vouchers.voucher_invalid', {}, lang), 400);
     }
 
-    const dup = await pool.query(`SELECT id FROM promotions.vouchers WHERE UPPER(code) = $1 LIMIT 1`, [code]);
-    if (dup.rows.length > 0) {
+    const candidates = await db.orm.promotions.Voucher
+      .where((v) => v.code.ilike(code))
+      .select('id', 'code')
+      .all();
+    if (candidates.some((c) => c.code.toUpperCase() === code)) {
       throw new AppError(t('vouchers.voucher_code_duplicate', { code }, lang), 409);
     }
 
@@ -3217,36 +3183,42 @@ export const storeService = {
     const minPurchase = Number(payload.minPurchase || 0);
     const maxDiscount = payload.maxDiscount != null && Number(payload.maxDiscount) > 0 ? Number(payload.maxDiscount) : null;
     const quota = Math.max(1, Number(payload.quota || 100));
-    const validUntil = payload.validUntil || payload.expiresAt || new Date(Date.now() + 30 * 86400000).toISOString();
+    const validUntil = new Date(
+      payload.validUntil || payload.expiresAt || Date.now() + 30 * 86400000
+    ).toISOString();
     const isActive = payload.isActive !== false;
-    const conditions = payload.conditions ? JSON.stringify(payload.conditions) : null;
+    const conditions = payload.conditions ?? null;
 
-    const res = await pool.query(
-      `INSERT INTO promotions.vouchers
-         (id, code, title, "discountType", "discountValue", "minPurchase", "maxDiscount", quota, used_count, conditions, "validUntil", "isActive", description, "createdAt")
-       VALUES
-         (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 0, $8::jsonb, $9::timestamptz, $10, $11, NOW())
-       RETURNING id, code, title, "discountType", "discountValue", "minPurchase", "maxDiscount", quota, used_count AS "usedCount", conditions, "validUntil", "isActive", description, "createdAt"`,
-      [code, title, discountType, discountValue, minPurchase, maxDiscount, quota, conditions, validUntil, isActive, description]
-    );
-
-    return res.rows[0];
+    return db.orm.promotions.Voucher.create({
+      id: crypto.randomUUID(),
+      code,
+      title,
+      discountType,
+      discountValue,
+      minPurchase,
+      maxDiscount,
+      quota,
+      usedCount: 0,
+      conditions,
+      validUntil,
+      isActive,
+      description,
+    });
   },
 
   async updateStoreVoucher(voucherId: string, payload: any, lang: SupportedLanguage = 'id') {
-    const existingRes = await pool.query(`SELECT * FROM promotions.vouchers WHERE id = $1 LIMIT 1`, [voucherId]);
-    if (existingRes.rows.length === 0) {
+    const cur = await db.orm.promotions.Voucher.where({ id: voucherId }).first();
+    if (!cur) {
       throw new AppError(t('vouchers.voucher_not_found', {}, lang), 404);
     }
-    const cur = existingRes.rows[0];
 
     const code = payload.code ? String(payload.code).trim().toUpperCase() : cur.code;
     if (code !== cur.code) {
-      const dup = await pool.query(
-        `SELECT id FROM promotions.vouchers WHERE UPPER(code) = $1 AND id <> $2 LIMIT 1`,
-        [code, voucherId]
-      );
-      if (dup.rows.length > 0) {
+      const candidates = await db.orm.promotions.Voucher
+        .where((v) => and(v.id.neq(voucherId), v.code.ilike(code)))
+        .select('id', 'code')
+        .all();
+      if (candidates.some((c) => c.code.toUpperCase() === code)) {
         throw new AppError(t('vouchers.voucher_code_duplicate', { code }, lang), 409);
       }
     }
@@ -3270,55 +3242,50 @@ export const storeService = {
           : null
         : cur.maxDiscount;
     const quota = payload.quota !== undefined ? Math.max(1, Number(payload.quota)) : (cur.quota ?? 100);
-    const validUntil = payload.validUntil || payload.expiresAt || cur.validUntil;
+    const validUntil = new Date(payload.validUntil || payload.expiresAt || cur.validUntil).toISOString();
     const isActive = payload.isActive !== undefined ? Boolean(payload.isActive) : cur.isActive;
-    const conditions =
-      payload.conditions !== undefined
-        ? payload.conditions
-          ? JSON.stringify(payload.conditions)
-          : null
-        : cur.conditions
-          ? JSON.stringify(cur.conditions)
-          : null;
+    const conditions = payload.conditions !== undefined ? (payload.conditions ?? null) : cur.conditions;
 
-    const res = await pool.query(
-      `UPDATE promotions.vouchers
-       SET code = $1, title = $2, "discountType" = $3, "discountValue" = $4,
-           "minPurchase" = $5, "maxDiscount" = $6, quota = $7, "validUntil" = $8::timestamptz,
-           "isActive" = $9, description = $10, conditions = $11::jsonb
-       WHERE id = $12
-       RETURNING id, code, title, "discountType", "discountValue", "minPurchase", "maxDiscount", quota, used_count AS "usedCount", conditions, "validUntil", "isActive", description, "createdAt"`,
-      [code, title, discountType, discountValue, minPurchase, maxDiscount, quota, validUntil, isActive, description, conditions, voucherId]
-    );
-
-    return res.rows[0];
+    const updated = await db.orm.promotions.Voucher.where({ id: voucherId }).update({
+      code,
+      title,
+      discountType,
+      discountValue,
+      minPurchase,
+      maxDiscount,
+      quota,
+      validUntil,
+      isActive,
+      description,
+      conditions,
+    });
+    if (!updated) {
+      throw new AppError(t('vouchers.voucher_not_found', {}, lang), 404);
+    }
+    return updated;
   },
 
   async deleteStoreVoucher(voucherId: string, lang: SupportedLanguage = 'id') {
-    const res = await pool.query(`DELETE FROM promotions.vouchers WHERE id = $1 RETURNING id`, [voucherId]);
-    if (res.rows.length === 0) {
+    const deleted = await db.orm.promotions.Voucher.where({ id: voucherId }).delete();
+    if (!deleted) {
       throw new AppError(t('vouchers.voucher_not_found', {}, lang), 404);
     }
     return { id: voucherId, deleted: true };
   },
 
   async updateVoucherConditions(voucherId: string, conditions: any, lang: SupportedLanguage = 'id') {
-    const res = await pool.query(
-      `UPDATE promotions.vouchers 
-       SET conditions = $1 
-       WHERE id = $2 OR code = $2 
-       RETURNING id, code, title, "discountType", "discountValue", "minPurchase", "maxDiscount", quota, used_count AS "usedCount", conditions, "validUntil", "isActive", description, "createdAt"`,
-      [JSON.stringify(conditions || {}), voucherId]
-    );
+    const updated = await db.orm.promotions.Voucher
+      .where((v) => or(v.id.eq(voucherId), v.code.eq(voucherId)))
+      .update({ conditions: conditions || {} });
 
-    if (res.rows.length === 0) {
+    if (!updated) {
       throw new AppError(t('vouchers.voucher_not_found', {}, lang), 404);
     }
 
     return {
       success: true,
       message: t('vouchers.update_conditions_success', {}, lang),
-      data: res.rows[0],
+      data: updated,
     };
   },
 
@@ -3536,153 +3503,138 @@ export const storeService = {
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 50));
     const offset = (page - 1) * limit;
 
-    const conditions: string[] = ['u."isDeleted" = false'];
-    const values: any[] = [];
-    let paramIndex = 1;
-
-    if (query.search && query.search.trim()) {
-      const s = `%${query.search.trim()}%`;
-      conditions.push(`(
-        u."fullName" ILIKE $${paramIndex} OR 
-        u.email ILIKE $${paramIndex} OR 
-        u."phoneNumber" ILIKE $${paramIndex} OR
-        hp."hniMemberId" ILIKE $${paramIndex} OR
-        hp."hniMemberName" ILIKE $${paramIndex}
-      )`);
-      values.push(s);
-      paramIndex++;
-    }
-
-    if (query.userType && query.userType !== 'ALL') {
-      conditions.push(`u."userType" = $${paramIndex}`);
-      values.push(query.userType);
-      paramIndex++;
-    }
-
-    if (query.role && query.role !== 'ALL') {
-      conditions.push(`UPPER(COALESCE(ag.role, '')) = UPPER($${paramIndex})`);
-      values.push(query.role.trim());
-      paramIndex++;
-    }
-
-    if (query.position && query.position !== 'ALL') {
-      conditions.push(
-        `UPPER(COALESCE(NULLIF(hp.rank, ''), NULLIF(hp."rankMarketing", ''), NULLIF(ag.rank, ''), '')) = UPPER($${paramIndex})`
-      );
-      values.push(query.position.trim());
-      paramIndex++;
-    }
-
-    if (query.isActive !== undefined && query.isActive !== 'ALL' && query.isActive !== '') {
-      const boolVal = query.isActive === 'true';
-      conditions.push(`u."isActive" = $${paramIndex}`);
-      values.push(boolVal);
-      paramIndex++;
-    }
-
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-
-    const countRes = await pool.query(
-      `SELECT COUNT(DISTINCT u.id)::int as total
-       FROM core_auth.users u
-       LEFT JOIN core_auth.hni_profiles hp ON hp."userId" = u.id AND hp."isDeleted" = false
-       LEFT JOIN store.agents ag ON (ag.email = u.email OR ag.phone = u."phoneNumber")
-       ${whereClause}`,
-      values
-    );
-    const total = countRes.rows[0]?.total || 0;
-
-    const sql = `
-      SELECT 
-        u.id,
-        u."fullName",
-        u.email,
-        u."phoneNumber",
-        u."userType",
-        u."isActive",
-        u."createdAt",
-        u."updatedAt",
-        hp.id as "hniProfileId",
-        hp."hniMemberId",
-        hp."hniMemberName",
-        hp.rank as "hniRank",
-        hp."rankMarketing" as "hniRankMarketing",
-        hp."uplineName" as "hniUplineName",
-        hp."isVerified" as "hniIsVerified",
-        COALESCE(ord."orderCount", 0) as "orderCount",
-        COALESCE(ord."totalSpent", 0) as "totalSpent",
-        ag.role as "agentRole",
-        ag.tier as "agentTier",
-        ag.rank as "agentRank"
-      FROM core_auth.users u
-      LEFT JOIN core_auth.hni_profiles hp ON hp."userId" = u.id AND hp."isDeleted" = false
-      LEFT JOIN store.agents ag ON (ag.email = u.email OR ag.phone = u."phoneNumber")
-      LEFT JOIN LATERAL (
-        SELECT 
-          COUNT(o.id)::int as "orderCount",
-          COALESCE(SUM(o."totalAmount"), 0)::float as "totalSpent"
-        FROM orders.orders o
-        WHERE o."userId" = u.id
-      ) ord ON true
-      ${whereClause}
-      ORDER BY u."createdAt" DESC
-      LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
-    `;
-
-    values.push(limit, offset);
-    const [res, facetRolesRes, facetPositionsRes] = await Promise.all([
-      pool.query(sql, values),
-      pool.query(`SELECT DISTINCT role FROM store.agents WHERE role IS NOT NULL AND TRIM(role) <> ''`),
-      pool.query(`
-        SELECT DISTINCT pos FROM (
-          SELECT rank AS pos FROM store.agents WHERE rank IS NOT NULL AND TRIM(rank) <> ''
-          UNION
-          SELECT rank AS pos FROM core_auth.hni_profiles WHERE rank IS NOT NULL AND TRIM(rank) <> ''
-          UNION
-          SELECT "rankMarketing" AS pos FROM core_auth.hni_profiles WHERE "rankMarketing" IS NOT NULL AND TRIM("rankMarketing") <> ''
-        ) p
-      `),
+    const [users, agents, allProfiles] = await Promise.all([
+      db.orm.core_auth.User
+        .where({ isDeleted: false })
+        .include('hniProfile')
+        .orderBy((u) => u.createdAt.desc())
+        .all(),
+      db.orm.store.Agent.all(),
+      db.orm.core_auth.HNIProfile.select('rank', 'rankMarketing').all(),
     ]);
 
+    const agentByEmail = new Map<string, (typeof agents)[number]>();
+    const agentByPhone = new Map<string, (typeof agents)[number]>();
     const rolesSet = new Set<string>(['OWNER', 'ADMIN', 'KASIR', 'GUDANG', 'AGEN_HNI']);
-    for (const row of facetRolesRes.rows) {
-      rolesSet.add(String(row.role).trim().toUpperCase());
+    const positionsSet = new Set<string>(['AB', 'A', 'M', 'M - SC', 'ED', 'LED']);
+
+    for (const ag of agents) {
+      if (ag.email && !agentByEmail.has(ag.email)) agentByEmail.set(ag.email, ag);
+      if (ag.phone && !agentByPhone.has(ag.phone)) agentByPhone.set(ag.phone, ag);
+      if (ag.role && ag.role.trim()) rolesSet.add(ag.role.trim().toUpperCase());
+      if (ag.rank && ag.rank.trim()) positionsSet.add(ag.rank.trim());
+    }
+    for (const p of allProfiles) {
+      if (p.rank && p.rank.trim()) positionsSet.add(p.rank.trim());
+      if (p.rankMarketing && p.rankMarketing.trim()) positionsSet.add(p.rankMarketing.trim());
     }
 
-    const positionsSet = new Set<string>(['AB', 'A', 'M', 'M - SC', 'ED', 'LED']);
-    for (const row of facetPositionsRes.rows) {
-      positionsSet.add(String(row.pos).trim());
+    const searchLower = query.search?.trim().toLowerCase() || '';
+    const roleFilter = query.role && query.role !== 'ALL' ? query.role.trim().toUpperCase() : '';
+    const posFilter = query.position && query.position !== 'ALL' ? query.position.trim().toUpperCase() : '';
+    const hasIsActiveFilter = query.isActive !== undefined && query.isActive !== 'ALL' && query.isActive !== '';
+    const boolIsActive = query.isActive === 'true';
+
+    const filtered = users.filter((u) => {
+      const hp = u.hniProfile && !u.hniProfile.isDeleted ? u.hniProfile : null;
+      const ag =
+        (u.email ? agentByEmail.get(u.email) : undefined) ||
+        (u.phoneNumber ? agentByPhone.get(u.phoneNumber) : undefined) ||
+        null;
+
+      if (searchLower) {
+        const fields = [
+          u.fullName,
+          u.email,
+          u.phoneNumber,
+          hp?.hniMemberId,
+          hp?.hniMemberName,
+        ]
+          .filter(Boolean)
+          .map((v) => String(v).toLowerCase());
+        if (!fields.some((f) => f.includes(searchLower))) return false;
+      }
+
+      if (query.userType && query.userType !== 'ALL' && u.userType !== query.userType) {
+        return false;
+      }
+
+      if (roleFilter && String(ag?.role || '').toUpperCase() !== roleFilter) {
+        return false;
+      }
+
+      if (posFilter) {
+        const resolvedPos =
+          hp?.rank?.trim() || hp?.rankMarketing?.trim() || ag?.rank?.trim() || '';
+        if (resolvedPos.toUpperCase() !== posFilter) return false;
+      }
+
+      if (hasIsActiveFilter && u.isActive !== boolIsActive) {
+        return false;
+      }
+
+      return true;
+    });
+
+    const total = filtered.length;
+    const pageUsers = filtered.slice(offset, offset + limit);
+    const pageUserIds = pageUsers.map((u) => u.id);
+
+    const orderStatsByUser = new Map<string, { orderCount: number; totalSpent: number }>();
+    if (pageUserIds.length > 0) {
+      const ordRes = await pool.query(
+        `SELECT "userId", COUNT(id)::int AS "orderCount", COALESCE(SUM("totalAmount"), 0)::float AS "totalSpent"
+         FROM orders.orders
+         WHERE "userId" = ANY($1)
+         GROUP BY "userId"`,
+        [pageUserIds]
+      );
+      for (const row of ordRes.rows) {
+        orderStatsByUser.set(row.userId, {
+          orderCount: Number(row.orderCount) || 0,
+          totalSpent: Number(row.totalSpent) || 0,
+        });
+      }
     }
 
     return {
-      users: res.rows.map((r) => ({
-        id: r.id,
-        fullName: r.fullName || 'Tanpa Nama',
-        email: r.email,
-        phoneNumber: r.phoneNumber,
-        userType: r.userType || 'customer',
-        isActive: r.isActive,
-        createdAt: r.createdAt,
-        updatedAt: r.updatedAt,
-        hniProfile: r.hniMemberId
-          ? {
-            id: r.hniProfileId,
-            hniMemberId: r.hniMemberId,
-            hniMemberName: r.hniMemberName,
-            rank: r.hniRank || 'AB',
-            rankMarketing: r.hniRankMarketing || r.hniRank || 'AB',
-            uplineName: r.hniUplineName,
-            isVerified: r.hniIsVerified ?? true,
-          }
-          : null,
-        agentMeta: r.agentRole
-          ? { role: r.agentRole, tier: r.agentTier, rank: r.agentRank || r.hniRank || null }
-          : null,
-        metrics: {
-          orderCount: Number(r.orderCount) || 0,
-          totalSpent: Number(r.totalSpent) || 0,
-        },
-      })),
+      users: pageUsers.map((u) => {
+        const hp = u.hniProfile && !u.hniProfile.isDeleted ? u.hniProfile : null;
+        const ag =
+          (u.email ? agentByEmail.get(u.email) : undefined) ||
+          (u.phoneNumber ? agentByPhone.get(u.phoneNumber) : undefined) ||
+          null;
+        const stats = orderStatsByUser.get(u.id);
+
+        return {
+          id: u.id,
+          fullName: u.fullName || 'Tanpa Nama',
+          email: u.email,
+          phoneNumber: u.phoneNumber,
+          userType: u.userType || 'customer',
+          isActive: u.isActive,
+          createdAt: u.createdAt,
+          updatedAt: u.updatedAt,
+          hniProfile: hp?.hniMemberId
+            ? {
+                id: hp.id,
+                hniMemberId: hp.hniMemberId,
+                hniMemberName: hp.hniMemberName,
+                rank: hp.rank || 'AB',
+                rankMarketing: hp.rankMarketing || hp.rank || 'AB',
+                uplineName: hp.uplineName,
+                isVerified: hp.isVerified ?? true,
+              }
+            : null,
+          agentMeta: ag?.role
+            ? { role: ag.role, tier: ag.tier, rank: ag.rank || hp?.rank || null }
+            : null,
+          metrics: {
+            orderCount: stats?.orderCount || 0,
+            totalSpent: stats?.totalSpent || 0,
+          },
+        };
+      }),
       facets: {
         roles: Array.from(rolesSet),
         positions: Array.from(positionsSet),
@@ -3697,105 +3649,53 @@ export const storeService = {
   },
 
   async getSystemUserDetail(id: string) {
-    const userRes = await pool.query(
-      `SELECT 
-        u.id,
-        u."fullName",
-        u.email,
-        u."phoneNumber",
-        u."userType",
-        u."isActive",
-        u."createdAt",
-        u."updatedAt",
-        hp.id as "hniProfileId",
-        hp."hniMemberId",
-        hp."hniMemberName",
-        hp.rank as "hniRank",
-        hp."rankMarketing" as "hniRankMarketing",
-        hp."uplineName" as "hniUplineName",
-        hp."isVerified" as "hniIsVerified",
-        ag.id as "agentId",
-        ag.role as "agentRole",
-        ag.tier as "agentTier"
-      FROM core_auth.users u
-      LEFT JOIN core_auth.hni_profiles hp ON hp."userId" = u.id AND hp."isDeleted" = false
-      LEFT JOIN store.agents ag ON (ag.email = u.email OR ag.phone = u."phoneNumber")
-      WHERE u.id = $1 AND u."isDeleted" = false`,
-      [id]
-    );
+    const u = await db.orm.core_auth.User
+      .where((m) => and(m.id.eq(id), m.isDeleted.eq(false)))
+      .include('hniProfile')
+      .include('addresses')
+      .first();
 
-    if (userRes.rows.length === 0) {
+    if (!u) {
       throw new AppError('Pengguna tidak ditemukan atau telah dihapus', 404);
     }
 
-    const u = userRes.rows[0];
+    const hp = u.hniProfile && !u.hniProfile.isDeleted ? u.hniProfile : null;
+    const ag =
+      u.email || u.phoneNumber
+        ? await db.orm.store.Agent
+            .where((a) => {
+              if (u.email && u.phoneNumber) {
+                return or(a.email.eq(u.email), a.phone.eq(u.phoneNumber));
+              }
+              return u.email ? a.email.eq(u.email) : a.phone.eq(u.phoneNumber!);
+            })
+            .select('id', 'role', 'tier')
+            .first()
+        : null;
 
-    // Alamat pengiriman
-    const addrRes = await pool.query(
-      `SELECT * FROM core_auth.addresses WHERE "userId" = $1 ORDER BY "isPrimary" DESC, "createdAt" DESC`,
-      [id]
+    const sortedAddresses = [...(u.addresses || [])].sort(
+      (a, b) =>
+        Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)) ||
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
 
-    // Riwayat pesanan
-    const ordersRes = await pool.query(
-      `SELECT 
-        id, 
-        "orderNumber", 
-        "orderStatus", 
-        "paymentMethod", 
-        "paymentStatus", 
-        "totalAmount", 
-        "totalTpPoints", 
-        "createdAt"
-       FROM orders.orders 
-       WHERE "userId" = $1 
-       ORDER BY "createdAt" DESC 
-       LIMIT 15`,
-      [id]
-    );
+    const [orders, allUserOrders] = await Promise.all([
+      db.orm.orders.Order
+        .where({ userId: id })
+        .include('items')
+        .orderBy((o) => o.createdAt.desc())
+        .limit(15)
+        .all(),
+      db.orm.orders.Order
+        .where({ userId: id })
+        .select('orderStatus', 'totalAmount', 'totalTpPoints')
+        .all(),
+    ]);
 
-    const orderIds = ordersRes.rows.map((o) => o.id);
-    const itemsByOrderId = new Map<string, any[]>();
-    if (orderIds.length > 0) {
-      const itemsRes = await pool.query(
-        `SELECT id, "orderId", "productId", sku, "productName", qty, "unitPrice", "tpPoints", "totalPrice"
-         FROM orders.order_items
-         WHERE "orderId" = ANY($1)`,
-        [orderIds]
-      );
-      for (const item of itemsRes.rows) {
-        const list = itemsByOrderId.get(item.orderId) || [];
-        list.push({
-          id: item.id,
-          productId: item.productId,
-          sku: item.sku || null,
-          productName: item.productName,
-          qty: Number(item.qty) || 1,
-          unitPrice: Number(item.unitPrice) || 0,
-          tpPoints: Number(item.tpPoints) || 0,
-          totalPrice: Number(item.totalPrice) || 0,
-        });
-        itemsByOrderId.set(item.orderId, list);
-      }
-    }
-
-    const metricsRes = await pool.query(
-      `SELECT 
-        COUNT(id)::int as "totalOrders",
-        COALESCE(SUM(CASE WHEN "orderStatus" = 'COMPLETED' THEN 1 ELSE 0 END), 0)::int as "completedOrders",
-        COALESCE(SUM("totalAmount"), 0)::float as "totalSpent",
-        COALESCE(SUM("totalTpPoints"), 0)::int as "totalPoints"
-       FROM orders.orders 
-       WHERE "userId" = $1`,
-      [id]
-    );
-
-    const metrics = metricsRes.rows[0] || {
-      totalOrders: 0,
-      completedOrders: 0,
-      totalSpent: 0,
-      totalPoints: 0,
-    };
+    const totalOrders = allUserOrders.length;
+    const completedOrders = allUserOrders.filter((o) => o.orderStatus === 'COMPLETED').length;
+    const totalSpent = allUserOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    const totalPoints = allUserOrders.reduce((sum, o) => sum + (Number(o.totalTpPoints) || 0), 0);
 
     return {
       user: {
@@ -3807,20 +3707,20 @@ export const storeService = {
         isActive: u.isActive,
         createdAt: u.createdAt,
         updatedAt: u.updatedAt,
-        hniProfile: u.hniMemberId
+        hniProfile: hp?.hniMemberId
           ? {
-            id: u.hniProfileId,
-            hniMemberId: u.hniMemberId,
-            hniMemberName: u.hniMemberName,
-            rank: u.hniRank || 'AB',
-            rankMarketing: u.hniRankMarketing || u.hniRank || 'AB',
-            uplineName: u.hniUplineName,
-            isVerified: u.hniIsVerified ?? true,
-          }
+              id: hp.id,
+              hniMemberId: hp.hniMemberId,
+              hniMemberName: hp.hniMemberName,
+              rank: hp.rank || 'AB',
+              rankMarketing: hp.rankMarketing || hp.rank || 'AB',
+              uplineName: hp.uplineName,
+              isVerified: hp.isVerified ?? true,
+            }
           : null,
-        agentMeta: u.agentRole ? { id: u.agentId, role: u.agentRole, tier: u.agentTier } : null,
+        agentMeta: ag?.role ? { id: ag.id, role: ag.role, tier: ag.tier } : null,
       },
-      addresses: addrRes.rows.map((a) => ({
+      addresses: sortedAddresses.map((a) => ({
         id: a.id,
         recipientName: a.recipientName,
         phoneNumber: a.phoneNumber,
@@ -3831,7 +3731,7 @@ export const storeService = {
         postalCode: a.postalCode,
         isPrimary: a.isPrimary,
       })),
-      orders: ordersRes.rows.map((o) => ({
+      orders: orders.map((o) => ({
         id: o.id,
         orderNumber: o.orderNumber,
         orderStatus: o.orderStatus,
@@ -3840,13 +3740,22 @@ export const storeService = {
         totalAmount: Number(o.totalAmount),
         totalTpPoints: Number(o.totalTpPoints) || 0,
         createdAt: o.createdAt,
-        items: itemsByOrderId.get(o.id) || [],
+        items: (o.items || []).map((item) => ({
+          id: item.id,
+          productId: item.productId,
+          sku: item.sku || null,
+          productName: item.productName,
+          qty: Number(item.qty) || 1,
+          unitPrice: Number(item.unitPrice) || 0,
+          tpPoints: Number(item.tpPoints) || 0,
+          totalPrice: Number(item.totalPrice) || 0,
+        })),
       })),
       metrics: {
-        totalOrders: Number(metrics.totalOrders) || 0,
-        completedOrders: Number(metrics.completedOrders) || 0,
-        totalSpent: Number(metrics.totalSpent) || 0,
-        totalPoints: Number(metrics.totalPoints) || 0,
+        totalOrders,
+        completedOrders,
+        totalSpent,
+        totalPoints,
       },
     };
   },
@@ -3870,11 +3779,11 @@ export const storeService = {
     }
 
     if (payload.email && payload.email.trim()) {
-      const checkEmail = await pool.query(
-        'SELECT id FROM core_auth.users WHERE email = $1 AND "isDeleted" = false',
-        [payload.email.trim()]
-      );
-      if (checkEmail.rows.length > 0) {
+      const checkEmail = await db.orm.core_auth.User
+        .where((u) => and(u.email.eq(payload.email!.trim()), u.isDeleted.eq(false)))
+        .select('id')
+        .first();
+      if (checkEmail) {
         throw new AppError('Email sudah terdaftar pada pengguna lain', 400);
       }
     }
@@ -3885,70 +3794,53 @@ export const storeService = {
     const userType = payload.userType || (payload.hniMemberId ? 'agen' : 'customer');
     const isActive = payload.isActive ?? true;
 
-    const userRes = await pool.query(
-      `INSERT INTO core_auth.users
-       (id, "fullName", email, "phoneNumber", "passwordHash", "userType", "isActive", "isDeleted", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, false, NOW(), NOW())
-       RETURNING id, "fullName", email, "phoneNumber", "userType", "isActive", "createdAt"`,
-      [
-        userId,
-        payload.fullName.trim(),
-        payload.email ? payload.email.trim() : null,
-        payload.phoneNumber ? payload.phoneNumber.trim() : null,
+    const createdUser = await db.orm.core_auth.User
+      .select('id', 'fullName', 'email', 'phoneNumber', 'userType', 'isActive', 'createdAt')
+      .create({
+        id: userId,
+        fullName: payload.fullName.trim(),
+        email: payload.email ? payload.email.trim() : null,
+        phoneNumber: payload.phoneNumber ? payload.phoneNumber.trim() : null,
         passwordHash,
         userType,
         isActive,
-      ]
-    );
+        isDeleted: false,
+      });
 
-    let hniProfile = null;
+    let hniProfile: any = null;
     if (payload.hniMemberId && payload.hniMemberId.trim()) {
-      const hniId = crypto.randomUUID();
-      const hpRes = await pool.query(
-        `INSERT INTO core_auth.hni_profiles
-         (id, "userId", "hniMemberId", "hniMemberName", rank, "rankMarketing", "uplineName", "isVerified", "isDeleted", "createdAt", "updatedAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, true, false, NOW(), NOW())
-         RETURNING *`,
-        [
-          hniId,
-          userId,
-          payload.hniMemberId.trim(),
-          (payload.hniMemberName || payload.fullName).trim(),
-          payload.rank || 'AB',
-          payload.rank || 'AB',
-          payload.uplineName || null,
-        ]
-      );
-      hniProfile = hpRes.rows[0];
+      hniProfile = await db.orm.core_auth.HNIProfile.create({
+        id: crypto.randomUUID(),
+        userId,
+        hniMemberId: payload.hniMemberId.trim(),
+        hniMemberName: (payload.hniMemberName || payload.fullName).trim(),
+        rank: payload.rank || 'AB',
+        rankMarketing: payload.rank || 'AB',
+        uplineName: payload.uplineName || null,
+        isVerified: true,
+        isDeleted: false,
+      });
     }
 
-    // Jika userType adalah agen atau staff/kasir, sync ke store.agents
     if (['agen', 'staff', 'kasir', 'admin'].includes(userType)) {
       const agtId = `AGT-${Date.now().toString().slice(-4)}`;
-      try {
-        await pool.query(
-          `INSERT INTO store.agents
-           (id, name, hni_id, phone, email, rank, tier, status, role)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-          [
-            agtId,
-            payload.fullName.trim(),
-            payload.hniMemberId ? payload.hniMemberId.trim() : `USR-${userId.slice(0, 6)}`,
-            payload.phoneNumber || '-',
-            payload.email || null,
-            payload.rank || 'AB',
-            payload.agentTier || 'BC_3',
-            isActive ? 'ACTIVE' : 'INACTIVE',
-            payload.agentRole || (userType === 'agen' ? 'AGEN_HNI' : 'KASIR'),
-          ]
-        );
-      } catch (e) {
-        // Abaikan jika duplikat
-      }
+      await db.orm.store.Agent
+        .create({
+          id: agtId,
+          name: payload.fullName.trim(),
+          hniId: payload.hniMemberId ? payload.hniMemberId.trim() : `USR-${userId.slice(0, 6)}`,
+          phone: payload.phoneNumber || '-',
+          email: payload.email || null,
+          rank: payload.rank || 'AB',
+          tier: payload.agentTier || 'BC_3',
+          status: isActive ? 'ACTIVE' : 'INACTIVE',
+          role: payload.agentRole || (userType === 'agen' ? 'AGEN_HNI' : 'KASIR'),
+        })
+        .catch(() => {});
     }
 
     return {
-      user: userRes.rows[0],
+      user: createdUser,
       hniProfile,
       message: 'Pengguna baru berhasil didaftarkan ke sistem',
     };
@@ -3970,133 +3862,125 @@ export const storeService = {
       agentTier?: string;
     }
   ) {
-    const existing = await pool.query(
-      'SELECT * FROM core_auth.users WHERE id = $1 AND "isDeleted" = false',
-      [id]
-    );
-    if (existing.rows.length === 0) {
+    const current = await db.orm.core_auth.User
+      .where((u) => and(u.id.eq(id), u.isDeleted.eq(false)))
+      .first();
+    if (!current) {
       throw new AppError('Pengguna tidak ditemukan', 404);
     }
 
     if (payload.email && payload.email.trim()) {
-      const emailCheck = await pool.query(
-        'SELECT id FROM core_auth.users WHERE email = $1 AND id != $2 AND "isDeleted" = false',
-        [payload.email.trim(), id]
-      );
-      if (emailCheck.rows.length > 0) {
+      const emailCheck = await db.orm.core_auth.User
+        .where((u) => and(u.email.eq(payload.email!.trim()), u.id.neq(id), u.isDeleted.eq(false)))
+        .select('id')
+        .first();
+      if (emailCheck) {
         throw new AppError('Email sudah digunakan oleh pengguna lain', 400);
       }
     }
 
-    const current = existing.rows[0];
     const fullName = payload.fullName !== undefined ? payload.fullName.trim() : current.fullName;
     const email = payload.email !== undefined ? (payload.email ? payload.email.trim() : null) : current.email;
     const phoneNumber = payload.phoneNumber !== undefined ? (payload.phoneNumber ? payload.phoneNumber.trim() : null) : current.phoneNumber;
     const userType = payload.userType !== undefined ? payload.userType : current.userType;
     const isActive = payload.isActive !== undefined ? payload.isActive : current.isActive;
 
-    const userRes = await pool.query(
-      `UPDATE core_auth.users
-       SET "fullName" = $1, email = $2, "phoneNumber" = $3, "userType" = $4, "isActive" = $5, "updatedAt" = NOW()
-       WHERE id = $6
-       RETURNING id, "fullName", email, "phoneNumber", "userType", "isActive", "updatedAt"`,
-      [fullName, email, phoneNumber, userType, isActive, id]
-    );
+    const updatedUser = await db.orm.core_auth.User
+      .where({ id })
+      .select('id', 'fullName', 'email', 'phoneNumber', 'userType', 'isActive', 'updatedAt')
+      .update({
+        fullName,
+        email,
+        phoneNumber,
+        userType,
+        isActive,
+      });
 
-    // Update / Upsert HNI Profile jika diberikan
-    let hniProfile = null;
+    let hniProfile: any = null;
     if (payload.hniMemberId !== undefined) {
       if (payload.hniMemberId && payload.hniMemberId.trim()) {
-        const hpCheck = await pool.query(
-          'SELECT id FROM core_auth.hni_profiles WHERE "userId" = $1',
-          [id]
-        );
-        if (hpCheck.rows.length > 0) {
-          const hpUp = await pool.query(
-            `UPDATE core_auth.hni_profiles
-             SET "hniMemberId" = $1, 
-                 "hniMemberName" = $2, 
-                 rank = COALESCE($3, rank), 
-                 "rankMarketing" = COALESCE($3, "rankMarketing"), 
-                 "uplineName" = COALESCE($4, "uplineName"),
-                 "isDeleted" = false,
-                 "updatedAt" = NOW()
-             WHERE "userId" = $5
-             RETURNING *`,
-            [
-              payload.hniMemberId.trim(),
-              (payload.hniMemberName || fullName).trim(),
-              payload.rank || null,
-              payload.uplineName || null,
-              id,
-            ]
-          );
-          hniProfile = hpUp.rows[0];
+        const hpExisting = await db.orm.core_auth.HNIProfile
+          .where({ userId: id })
+          .select('id')
+          .first();
+        if (hpExisting) {
+          const hpUpdate: Record<string, any> = {
+            hniMemberId: payload.hniMemberId.trim(),
+            hniMemberName: (payload.hniMemberName || fullName).trim(),
+            isDeleted: false,
+          };
+          if (payload.rank) {
+            hpUpdate.rank = payload.rank;
+            hpUpdate.rankMarketing = payload.rank;
+          }
+          if (payload.uplineName) {
+            hpUpdate.uplineName = payload.uplineName;
+          }
+          hniProfile = await db.orm.core_auth.HNIProfile.where({ userId: id }).update(hpUpdate);
         } else {
-          const hniId = crypto.randomUUID();
-          const hpIns = await pool.query(
-            `INSERT INTO core_auth.hni_profiles
-             (id, "userId", "hniMemberId", "hniMemberName", rank, "rankMarketing", "uplineName", "isVerified", "isDeleted", "createdAt", "updatedAt")
-             VALUES ($1, $2, $3, $4, $5, $6, $7, true, false, NOW(), NOW())
-             RETURNING *`,
-            [
-              hniId,
-              id,
-              payload.hniMemberId.trim(),
-              (payload.hniMemberName || fullName).trim(),
-              payload.rank || 'AB',
-              payload.rank || 'AB',
-              payload.uplineName || null,
-            ]
-          );
-          hniProfile = hpIns.rows[0];
+          hniProfile = await db.orm.core_auth.HNIProfile.create({
+            id: crypto.randomUUID(),
+            userId: id,
+            hniMemberId: payload.hniMemberId.trim(),
+            hniMemberName: (payload.hniMemberName || fullName).trim(),
+            rank: payload.rank || 'AB',
+            rankMarketing: payload.rank || 'AB',
+            uplineName: payload.uplineName || null,
+            isVerified: true,
+            isDeleted: false,
+          });
         }
       }
     }
 
-    // Sync ke store.agents jika ada
-    try {
-      await pool.query(
-        `UPDATE store.agents
-         SET name = $1, 
-             phone = COALESCE($2, phone), 
-             email = COALESCE($3, email),
-             status = $4,
-             updated_at = NOW()
-         WHERE email = $3 OR phone = $2`,
-        [fullName, phoneNumber, email, isActive ? 'ACTIVE' : 'INACTIVE']
-      );
-    } catch (e) {
-      // Abaikan sync error
+    if (email || phoneNumber) {
+      try {
+        await db.orm.store.Agent
+          .where((a) => {
+            if (email && phoneNumber) {
+              return or(a.email.eq(email), a.phone.eq(phoneNumber));
+            }
+            return email ? a.email.eq(email) : a.phone.eq(phoneNumber!);
+          })
+          .updateAll({
+            name: fullName,
+            ...(phoneNumber ? { phone: phoneNumber } : {}),
+            ...(email ? { email } : {}),
+            status: isActive ? 'ACTIVE' : 'INACTIVE',
+            updatedAt: new Date().toISOString(),
+          });
+      } catch {
+        // Abaikan sync error
+      }
     }
 
     return {
-      user: userRes.rows[0],
+      user: updatedUser,
       hniProfile,
       message: 'Data pengguna berhasil diperbarui',
     };
   },
 
   async deleteSystemUser(id: string) {
-    const res = await pool.query(
-      `UPDATE core_auth.users 
-       SET "isDeleted" = true, "isActive" = false, "deletedAt" = NOW(), "updatedAt" = NOW() 
-       WHERE id = $1 AND "isDeleted" = false
-       RETURNING id`,
-      [id]
-    );
+    const nowIso = new Date().toISOString();
+    const updatedCount = await db.orm.core_auth.User
+      .where((u) => and(u.id.eq(id), u.isDeleted.eq(false)))
+      .updateAndCount({
+        isDeleted: true,
+        isActive: false,
+        deletedAt: nowIso,
+      });
 
-    if (res.rowCount === 0) {
+    if (updatedCount === 0) {
       throw new AppError('Pengguna tidak ditemukan atau sudah dihapus', 404);
     }
 
-    // Soft delete profil HNI juga
-    await pool.query(
-      `UPDATE core_auth.hni_profiles 
-       SET "isDeleted" = true, "deletedAt" = NOW(), "updatedAt" = NOW() 
-       WHERE "userId" = $1`,
-      [id]
-    );
+    await db.orm.core_auth.HNIProfile
+      .where({ userId: id })
+      .updateAll({
+        isDeleted: true,
+        deletedAt: nowIso,
+      });
 
     return { success: true, message: 'Pengguna berhasil dinonaktifkan/dihapus' };
   },
@@ -4106,25 +3990,22 @@ export const storeService = {
       throw new AppError('Kata sandi baru minimal harus 6 karakter', 400);
     }
 
-    const check = await pool.query(
-      'SELECT id, "fullName" FROM core_auth.users WHERE id = $1 AND "isDeleted" = false',
-      [id]
-    );
-    if (check.rows.length === 0) {
+    const user = await db.orm.core_auth.User
+      .where((u) => and(u.id.eq(id), u.isDeleted.eq(false)))
+      .select('id', 'fullName')
+      .first();
+    if (!user) {
       throw new AppError('Pengguna tidak ditemukan', 404);
     }
 
     const passwordHash = await bcrypt.hash(newPassword.trim(), 10);
-    await pool.query(
-      `UPDATE core_auth.users 
-       SET "passwordHash" = $1, "updatedAt" = NOW() 
-       WHERE id = $2`,
-      [passwordHash, id]
-    );
+    await db.orm.core_auth.User.where({ id }).update({
+      passwordHash,
+    });
 
     return {
       success: true,
-      message: `Kata sandi untuk pengguna ${check.rows[0].fullName} berhasil diperbarui`,
+      message: `Kata sandi untuk pengguna ${user.fullName} berhasil diperbarui`,
     };
   },
 
@@ -4132,8 +4013,8 @@ export const storeService = {
   // 13. MANAJEMEN KONTAK & PESAN PUBLIK
   // ==========================================
   async getContactInfo() {
-    const res = await pool.query('SELECT * FROM store.contact_settings WHERE id = $1 LIMIT 1', ['DEFAULT']);
-    if (res.rows.length === 0) {
+    const r = await db.orm.store.ContactSettings.where({ id: 'DEFAULT' }).first();
+    if (!r) {
       const defaults = {
         id: 'DEFAULT',
         storeName: 'Business Center HNI 3 Bukittinggi',
@@ -4143,23 +4024,18 @@ export const storeService = {
         address: 'Jl. Panorama No. 18, Guguk Panjang, Kota Bukittinggi, Sumatera Barat 26116',
         operationalHours: 'Senin - Sabtu: 08:00 - 17:00 WIB',
       };
-      await pool.query(
-        `INSERT INTO store.contact_settings (id, store_name, whatsapp, phone, email, address, operational_hours)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
-        [defaults.id, defaults.storeName, defaults.whatsapp, defaults.phone, defaults.email, defaults.address, defaults.operationalHours]
-      );
+      await db.orm.store.ContactSettings.create(defaults).catch(() => {});
       return defaults;
     }
-    const r = res.rows[0];
     return {
       id: r.id,
-      storeName: r.store_name,
+      storeName: r.storeName,
       whatsapp: r.whatsapp || '',
       phone: r.phone || '',
       email: r.email || '',
       address: r.address || '',
-      operationalHours: r.operational_hours || '',
-      updatedAt: r.updated_at,
+      operationalHours: r.operationalHours || '',
+      updatedAt: r.updatedAt,
     };
   },
 
@@ -4172,49 +4048,40 @@ export const storeService = {
     operationalHours?: string;
   }) {
     await this.getContactInfo();
-    const res = await pool.query(
-      `UPDATE store.contact_settings
-       SET store_name = COALESCE($1, store_name),
-           whatsapp = COALESCE($2, whatsapp),
-           phone = COALESCE($3, phone),
-           email = COALESCE($4, email),
-           address = COALESCE($5, address),
-           operational_hours = COALESCE($6, operational_hours),
-           updated_at = NOW()
-       WHERE id = 'DEFAULT'
-       RETURNING *`,
-      [
-        payload.storeName || null,
-        payload.whatsapp ?? null,
-        payload.phone ?? null,
-        payload.email ?? null,
-        payload.address ?? null,
-        payload.operationalHours ?? null,
-      ]
-    );
-    const r = res.rows[0];
+    const updateData: Record<string, any> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (payload.storeName) updateData.storeName = payload.storeName;
+    if (payload.whatsapp !== undefined && payload.whatsapp !== null) updateData.whatsapp = payload.whatsapp;
+    if (payload.phone !== undefined && payload.phone !== null) updateData.phone = payload.phone;
+    if (payload.email !== undefined && payload.email !== null) updateData.email = payload.email;
+    if (payload.address !== undefined && payload.address !== null) updateData.address = payload.address;
+    if (payload.operationalHours !== undefined && payload.operationalHours !== null) updateData.operationalHours = payload.operationalHours;
+
+    const r = (await db.orm.store.ContactSettings.where({ id: 'DEFAULT' }).update(updateData))!;
     return {
       id: r.id,
-      storeName: r.store_name,
+      storeName: r.storeName,
       whatsapp: r.whatsapp || '',
       phone: r.phone || '',
       email: r.email || '',
       address: r.address || '',
-      operationalHours: r.operational_hours || '',
-      updatedAt: r.updated_at,
+      operationalHours: r.operationalHours || '',
+      updatedAt: r.updatedAt,
     };
   },
 
   async getContactMessages(statusFilter?: string) {
-    let query = 'SELECT * FROM store.contact_messages';
-    const values: any[] = [];
-    if (statusFilter && statusFilter !== 'ALL') {
-      query += ' WHERE status = $1';
-      values.push(statusFilter);
-    }
-    query += ' ORDER BY created_at DESC';
-    const res = await pool.query(query, values);
-    return res.rows.map((r) => ({
+    const query =
+      statusFilter && statusFilter !== 'ALL'
+        ? db.orm.store.ContactMessage.where({ status: statusFilter })
+        : db.orm.store.ContactMessage;
+
+    const rows = await query
+      .orderBy((m) => m.createdAt.desc())
+      .all();
+
+    return rows.map((r) => ({
       id: r.id,
       name: r.name,
       email: r.email || '',
@@ -4222,9 +4089,9 @@ export const storeService = {
       subject: r.subject,
       message: r.message,
       status: r.status || 'NEW',
-      adminNotes: r.admin_notes || '',
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
+      adminNotes: r.adminNotes || '',
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
     }));
   },
 
@@ -4239,20 +4106,15 @@ export const storeService = {
       throw new AppError('Nama, subjek, dan pesan wajib diisi', 400);
     }
     const id = `MSG-${Date.now().toString().slice(-6)}`;
-    const res = await pool.query(
-      `INSERT INTO store.contact_messages (id, name, email, phone, subject, message, status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'NEW')
-       RETURNING *`,
-      [
-        id,
-        payload.name.trim(),
-        payload.email?.trim() || null,
-        payload.phone?.trim() || null,
-        payload.subject.trim(),
-        payload.message.trim(),
-      ]
-    );
-    const r = res.rows[0];
+    const r = await db.orm.store.ContactMessage.create({
+      id,
+      name: payload.name.trim(),
+      email: payload.email?.trim() || null,
+      phone: payload.phone?.trim() || null,
+      subject: payload.subject.trim(),
+      message: payload.message.trim(),
+      status: 'NEW',
+    });
     return {
       id: r.id,
       name: r.name,
@@ -4261,22 +4123,19 @@ export const storeService = {
       subject: r.subject,
       message: r.message,
       status: r.status,
-      createdAt: r.created_at,
+      createdAt: r.createdAt,
     };
   },
 
   async updateContactMessage(id: string, payload: { status?: string; adminNotes?: string }) {
-    const res = await pool.query(
-      `UPDATE store.contact_messages
-       SET status = COALESCE($1, status),
-           admin_notes = COALESCE($2, admin_notes),
-           updated_at = NOW()
-       WHERE id = $3
-       RETURNING *`,
-      [payload.status || null, payload.adminNotes ?? null, id]
-    );
-    if (res.rows.length === 0) throw new AppError('Pesan kontak tidak ditemukan', 404);
-    const r = res.rows[0];
+    const updateData: Record<string, any> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (payload.status) updateData.status = payload.status;
+    if (payload.adminNotes !== undefined && payload.adminNotes !== null) updateData.adminNotes = payload.adminNotes;
+
+    const r = await db.orm.store.ContactMessage.where({ id }).update(updateData);
+    if (!r) throw new AppError('Pesan kontak tidak ditemukan', 404);
     return {
       id: r.id,
       name: r.name,
@@ -4285,15 +4144,15 @@ export const storeService = {
       subject: r.subject,
       message: r.message,
       status: r.status,
-      adminNotes: r.admin_notes || '',
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
+      adminNotes: r.adminNotes || '',
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
     };
   },
 
   async deleteContactMessage(id: string) {
-    const res = await pool.query('DELETE FROM store.contact_messages WHERE id = $1', [id]);
-    if ((res.rowCount ?? 0) === 0) throw new AppError('Pesan kontak tidak ditemukan', 404);
+    const deletedCount = await db.orm.store.ContactMessage.where({ id }).deleteAndCount();
+    if (deletedCount === 0) throw new AppError('Pesan kontak tidak ditemukan', 404);
     return { success: true };
   },
 
@@ -4362,65 +4221,74 @@ export const storeService = {
     const { ensureHniVerificationColumns } = await import('../profile/profile.service');
     await ensureHniVerificationColumns();
 
-    const existing = await pool.query(
-      `SELECT hp.*, u."phoneNumber" AS "userPhone"
-       FROM core_auth.hni_profiles hp
-       JOIN core_auth.users u ON u.id = hp."userId"
-       WHERE hp.id = $1 LIMIT 1`,
-      [profileId]
-    );
-    if (existing.rows.length === 0) {
+    const cur = await db.orm.core_auth.HNIProfile
+      .where({ id: profileId })
+      .include('user')
+      .first();
+    if (!cur) {
       throw new AppError('Pengajuan verifikasi HNI tidak ditemukan.', 404);
     }
-    const cur = existing.rows[0];
+
     const finalId = String(payload.hniMemberId || cur.hniMemberId || '').trim();
     const finalName = String(payload.hniMemberName || cur.hniMemberName || '').trim();
     const finalRank = String(payload.rank || cur.rank || 'AB').trim();
     const finalRankMkt = String(payload.rankMarketing || cur.rankMarketing || finalRank).trim();
     const finalUpline = String(payload.uplineName || cur.uplineName || '').trim();
 
-    await pool.query(
-      `UPDATE core_auth.hni_profiles
-       SET "hniMemberId" = $2,
-           "hniMemberName" = $3,
-           "uplineName" = $4,
-           rank = $5,
-           "rankMarketing" = $6,
-           "isVerified" = true,
-           verification_status = 'VERIFIED',
-           verification_notes = $7,
-           "updatedAt" = NOW()
-       WHERE id = $1`,
-      [profileId, finalId, finalName, finalUpline, finalRank, finalRankMkt, payload.notes || null]
-    );
+    await db.orm.core_auth.HNIProfile.where({ id: profileId }).update({
+      hniMemberId: finalId,
+      hniMemberName: finalName,
+      uplineName: finalUpline,
+      rank: finalRank,
+      rankMarketing: finalRankMkt,
+      isVerified: true,
+      verificationStatus: 'VERIFIED' as any,
+      verificationNotes: payload.notes || null,
+    });
 
-    await pool.query(
-      `UPDATE core_auth.users SET "userType" = 'agen', "updatedAt" = NOW() WHERE id = $1 AND LOWER(COALESCE("userType", '')) NOT IN ('owner','admin','staff','kasir','gudang','manager')`,
-      [cur.userId]
-    ).catch(() => {});
+    if (
+      cur.user &&
+      !['owner', 'admin', 'staff', 'kasir', 'gudang', 'manager'].includes(
+        String(cur.user.userType || '').toLowerCase()
+      )
+    ) {
+      await db.orm.core_auth.User
+        .where({ id: cur.userId })
+        .update({ userType: 'agen' })
+        .catch(() => {});
+    }
 
-    // Upsert ke store.agents agar langsung tersimpan di DB lokal Tijarah
-    const phone = cur.submitted_phone || cur.userPhone || '-';
-    await pool.query(
-      `INSERT INTO store.agents (id, name, hni_id, phone, rank, tier, status, role, source_channel, linked_user_id, is_registered_user)
-       VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', 'AGEN_HNI', 'VERIFICATION_APPROVAL', $7, true)
-       ON CONFLICT (hni_id) DO UPDATE SET
-         name = EXCLUDED.name,
-         phone = COALESCE(NULLIF(EXCLUDED.phone, '-'), store.agents.phone),
-         rank = EXCLUDED.rank,
-         linked_user_id = EXCLUDED.linked_user_id,
-         is_registered_user = true,
-         status = 'ACTIVE'`,
-      [
-        `AGT-${finalId.replace(/[^a-zA-Z0-9_-]/g, '')}`,
-        finalName,
-        finalId,
-        phone,
-        finalRank,
-        'AB',
-        cur.userId,
-      ]
-    ).catch(() => {});
+    const phone = cur.submittedPhone || cur.user?.phoneNumber || '-';
+    try {
+      const existingAgent = await db.orm.store.Agent.where({ hniId: finalId }).first();
+      if (existingAgent) {
+        await db.orm.store.Agent.where({ id: existingAgent.id }).update({
+          name: finalName,
+          phone: phone !== '-' ? phone : existingAgent.phone,
+          rank: finalRank,
+          linkedUserId: cur.userId,
+          isRegisteredUser: true,
+          status: 'ACTIVE',
+          updatedAt: new Date().toISOString(),
+        });
+      } else {
+        await db.orm.store.Agent.create({
+          id: `AGT-${finalId.replace(/[^a-zA-Z0-9_-]/g, '')}`,
+          name: finalName,
+          hniId: finalId,
+          phone,
+          rank: finalRank,
+          tier: 'AB',
+          status: 'ACTIVE',
+          role: 'AGEN_HNI',
+          sourceChannel: 'VERIFICATION_APPROVAL',
+          linkedUserId: cur.userId,
+          isRegisteredUser: true,
+        });
+      }
+    } catch {
+      // ignore sync error
+    }
 
     await notificationsService.createNotification({
       userId: cur.userId,
@@ -4459,14 +4327,10 @@ export const storeService = {
     const { ensureHniVerificationColumns } = await import('../profile/profile.service');
     await ensureHniVerificationColumns();
 
-    const existing = await pool.query(
-      `SELECT hp.* FROM core_auth.hni_profiles hp WHERE hp.id = $1 LIMIT 1`,
-      [profileId]
-    );
-    if (existing.rows.length === 0) {
+    const cur = await db.orm.core_auth.HNIProfile.where({ id: profileId }).first();
+    if (!cur) {
       throw new AppError('Pengajuan verifikasi HNI tidak ditemukan.', 404);
     }
-    const cur = existing.rows[0];
     const notes = String(payload.notes || '').trim();
     if (!notes) {
       throw new AppError('Catatan alasan penolakan wajib diisi agar pelanggan mengetahui tindak lanjutnya.', 400);
@@ -4474,42 +4338,49 @@ export const storeService = {
 
     const candidates = Array.isArray(payload.candidatesToRegister) ? payload.candidatesToRegister : [];
 
-    await pool.query(
-      `UPDATE core_auth.hni_profiles
-       SET "isVerified" = false,
-           verification_status = 'REJECTED',
-           verification_notes = $2,
-           verification_candidates = $3::jsonb,
-           "updatedAt" = NOW()
-       WHERE id = $1`,
-      [profileId, notes, JSON.stringify(candidates)]
-    );
+    await db.orm.core_auth.HNIProfile.where({ id: profileId }).update({
+      isVerified: false,
+      verificationStatus: 'REJECTED' as any,
+      verificationNotes: notes,
+      verificationCandidates: candidates,
+    });
 
-    // Simpan kandidat No. ID temuan HSIS (mis. 2 No. ID berbeda) ke DB lokal store.agents
-    // sehingga pelanggan tinggal memilih di Profile dan tidak perlu verifikasi 2 kali
     let registeredCount = 0;
     for (const cand of candidates) {
       const cid = String(cand.hniMemberId || '').trim();
       const cname = String(cand.hniMemberName || '').trim();
       if (!cid || !cname) continue;
-      await pool.query(
-        `INSERT INTO store.agents (id, name, hni_id, phone, rank, tier, status, role, source_channel, is_registered_user)
-         VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', 'AGEN_HNI', 'HSIS_VERIFICATION', false)
-         ON CONFLICT (hni_id) DO UPDATE SET
-           name = EXCLUDED.name,
-           phone = COALESCE(NULLIF(EXCLUDED.phone, '-'), store.agents.phone),
-           rank = EXCLUDED.rank,
-           tier = EXCLUDED.tier,
-           status = 'ACTIVE'`,
-        [
-          `AGT-HSIS-${cid.replace(/[^a-zA-Z0-9_-]/g, '')}`,
-          cname,
-          cid,
-          String(cand.phone || '-').trim() || '-',
-          String(cand.rank || 'A').trim(),
-          String(cand.tier || 'AB').trim(),
-        ]
-      ).catch(() => {});
+      const candPhone = String(cand.phone || '-').trim() || '-';
+      const candRank = String(cand.rank || 'A').trim();
+      const candTier = String(cand.tier || 'AB').trim();
+      try {
+        const existingAgent = await db.orm.store.Agent.where({ hniId: cid }).first();
+        if (existingAgent) {
+          await db.orm.store.Agent.where({ id: existingAgent.id }).update({
+            name: cname,
+            phone: candPhone !== '-' ? candPhone : existingAgent.phone,
+            rank: candRank,
+            tier: candTier,
+            status: 'ACTIVE',
+            updatedAt: new Date().toISOString(),
+          });
+        } else {
+          await db.orm.store.Agent.create({
+            id: `AGT-HSIS-${cid.replace(/[^a-zA-Z0-9_-]/g, '')}`,
+            name: cname,
+            hniId: cid,
+            phone: candPhone,
+            rank: candRank,
+            tier: candTier,
+            status: 'ACTIVE',
+            role: 'AGEN_HNI',
+            sourceChannel: 'HSIS_VERIFICATION',
+            isRegisteredUser: false,
+          });
+        }
+      } catch {
+        // ignore sync error
+      }
       registeredCount++;
     }
 

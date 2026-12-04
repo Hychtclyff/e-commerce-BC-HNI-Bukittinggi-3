@@ -1,5 +1,6 @@
 import crypto from 'crypto';
-import { pool } from '@/prisma/db';
+import { all, and } from '@prisma/orm-postgres/orm-client';
+import { db, pool } from '@/prisma/db';
 import { AppError } from '@/utils/AppError';
 import { logStoreActivity } from '@/utils/auditLog';
 
@@ -169,45 +170,53 @@ export const stockMovementService = {
     limit?: number;
     movementType?: string;
     hsisSyncStatus?: string;
+    productId?: string;
   }) {
     const page = Math.max(1, Number(options?.page || 1));
     const limit = Math.min(100, Math.max(1, Number(options?.limit || 30)));
     const offset = (page - 1) * limit;
 
-    const conditions: string[] = [];
-    const params: any[] = [];
+    const baseQuery = db.orm.store.StockMovement.where((m) => {
+      const conditions: ReturnType<typeof m.movementType.eq>[] = [];
+      if (options?.movementType && options.movementType !== 'ALL') {
+        conditions.push(m.movementType.eq(options.movementType));
+      }
+      if (options?.hsisSyncStatus && options.hsisSyncStatus !== 'ALL') {
+        conditions.push(m.hsisSyncStatus.eq(options.hsisSyncStatus));
+      }
+      if (options?.productId && options.productId !== 'ALL') {
+        conditions.push(m.productId.eq(options.productId));
+      }
+      return conditions.length > 0 ? and(...conditions) : all();
+    });
 
-    if (options?.movementType && options.movementType !== 'ALL') {
-      params.push(options.movementType);
-      conditions.push(`movement_type = $${params.length}`);
-    }
-    if (options?.hsisSyncStatus && options.hsisSyncStatus !== 'ALL') {
-      params.push(options.hsisSyncStatus);
-      conditions.push(`hsis_sync_status = $${params.length}`);
-    }
+    const [rows, countResult] = await Promise.all([
+      baseQuery
+        .select(
+          'id',
+          'productId',
+          'productName',
+          'movementType',
+          'qty',
+          'targetProductId',
+          'addedChildQty',
+          'recipientOrDebtor',
+          'notes',
+          'hsisSyncStatus',
+          'hsisInvoiceId',
+          'actorEmail',
+          'createdAt'
+        )
+        .orderBy((m) => m.createdAt.desc())
+        .limit(limit)
+        .offset(offset)
+        .all(),
+      baseQuery.aggregate((a) => ({ cnt: a.count() })),
+    ]);
 
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const limitIdx = params.length + 1;
-    const offsetIdx = params.length + 2;
-
-    const res = await pool.query(
-      `SELECT id, product_id AS "productId", product_name AS "productName",
-              movement_type AS "movementType", qty, target_product_id AS "targetProductId",
-              added_child_qty AS "addedChildQty", recipient_or_debtor AS "recipientOrDebtor",
-              notes, hsis_sync_status AS "hsisSyncStatus", hsis_invoice_id AS "hsisInvoiceId",
-              actor_email AS "actorEmail", created_at AS "createdAt",
-              COUNT(*) OVER()::int AS _total_count
-       FROM store.stock_movements
-       ${whereClause}
-       ORDER BY created_at DESC
-       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
-      [...params, limit, offset]
-    );
-
-    const rows = res.rows || [];
-    const totalItems = rows.length > 0 ? Number(rows[0]._total_count) || 0 : 0;
+    const totalItems = Number(countResult?.cnt || 0);
     return {
-      data: rows.map(({ _total_count, ...rest }) => rest),
+      data: rows,
       meta: {
         page,
         limit,
@@ -218,17 +227,22 @@ export const stockMovementService = {
   },
 
   async markHsisPosted(movementId: string, hsisInvoiceId?: string) {
-    const res = await pool.query(
-      `UPDATE store.stock_movements
-       SET hsis_sync_status = 'POSTED',
-           hsis_invoice_id = COALESCE($2, hsis_invoice_id)
-       WHERE id = $1
-       RETURNING id, hsis_sync_status AS "hsisSyncStatus", hsis_invoice_id AS "hsisInvoiceId"`,
-      [movementId, hsisInvoiceId?.trim() || null]
-    );
-    if ((res.rowCount ?? 0) === 0) {
+    const trimmedInvoiceId = hsisInvoiceId?.trim() || null;
+    const updateData: { hsisSyncStatus: string; hsisInvoiceId?: string } = {
+      hsisSyncStatus: 'POSTED',
+    };
+    if (trimmedInvoiceId) {
+      updateData.hsisInvoiceId = trimmedInvoiceId;
+    }
+
+    const updated = await db.orm.store.StockMovement
+      .where({ id: movementId })
+      .select('id', 'hsisSyncStatus', 'hsisInvoiceId')
+      .update(updateData);
+
+    if (!updated) {
       throw new AppError('Catatan mutasi stok tidak ditemukan.', 404);
     }
-    return res.rows[0];
+    return updated;
   },
 };

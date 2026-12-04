@@ -1,42 +1,57 @@
 import crypto from 'crypto';
-import { pool } from '@/prisma/db';
+import { all, and, or } from '@prisma/orm-postgres/orm-client';
+import { db, pool } from '@/prisma/db';
 import { AppError } from '@/utils/AppError';
 import { logStoreActivity } from '@/utils/auditLog';
 
 export const erpExtensionsService = {
-  // ── 1. CASHIER SHIFT MANAGEMENT ─────────────────────────────────────────
+  // Cashier shift management
   async getCurrentShift(cashierId?: string) {
-    const res = await pool.query(
-      `SELECT id, cashier_id AS "cashierId", cashier_name AS "cashierName",
-              device_id AS "deviceId", opening_cash AS "openingCash",
-              closing_cash AS "closingCash", expected_cash AS "expectedCash",
-              cash_difference AS "cashDifference", total_cash_sales AS "totalCashSales",
-              total_non_cash_sales AS "totalNonCashSales", total_transactions AS "totalTransactions",
-              status, notes, opened_at AS "openedAt", closed_at AS "closedAt"
-       FROM store.cashier_shifts
-       WHERE status = 'OPEN'
-         ${cashierId ? 'AND cashier_id = $1' : ''}
-       ORDER BY opened_at DESC
-       LIMIT 1`,
-      cashierId ? [cashierId] : []
-    );
-    return res.rows[0] || null;
+    return db.orm.store.CashierShift
+      .where((s) => (cashierId ? and(s.status.eq('OPEN'), s.cashierId.eq(cashierId)) : s.status.eq('OPEN')))
+      .select(
+        'id',
+        'cashierId',
+        'cashierName',
+        'deviceId',
+        'openingCash',
+        'closingCash',
+        'expectedCash',
+        'cashDifference',
+        'totalCashSales',
+        'totalNonCashSales',
+        'totalTransactions',
+        'status',
+        'notes',
+        'openedAt',
+        'closedAt'
+      )
+      .orderBy((s) => s.openedAt.desc())
+      .first();
   },
 
   async getShifts(limit = 30) {
-    const res = await pool.query(
-      `SELECT id, cashier_id AS "cashierId", cashier_name AS "cashierName",
-              device_id AS "deviceId", opening_cash AS "openingCash",
-              closing_cash AS "closingCash", expected_cash AS "expectedCash",
-              cash_difference AS "cashDifference", total_cash_sales AS "totalCashSales",
-              total_non_cash_sales AS "totalNonCashSales", total_transactions AS "totalTransactions",
-              status, notes, opened_at AS "openedAt", closed_at AS "closedAt"
-       FROM store.cashier_shifts
-       ORDER BY opened_at DESC
-       LIMIT $1`,
-      [limit]
-    );
-    return res.rows;
+    return db.orm.store.CashierShift
+      .select(
+        'id',
+        'cashierId',
+        'cashierName',
+        'deviceId',
+        'openingCash',
+        'closingCash',
+        'expectedCash',
+        'cashDifference',
+        'totalCashSales',
+        'totalNonCashSales',
+        'totalTransactions',
+        'status',
+        'notes',
+        'openedAt',
+        'closedAt'
+      )
+      .orderBy((s) => s.openedAt.desc())
+      .limit(limit)
+      .all();
   },
 
   async openShift(
@@ -48,28 +63,42 @@ export const erpExtensionsService = {
       throw new AppError('Shift kasir Anda masih terbuka. Tutup shift sebelumnya terlebih dahulu.', 400);
     }
 
-    const userRes = await pool.query(
-      `SELECT "fullName", email FROM core_auth.users WHERE id = $1 LIMIT 1`,
-      [actor.id]
-    );
+    const user = await db.orm.core_auth.User
+      .where({ id: actor.id })
+      .select('fullName', 'email')
+      .first();
+
     const cashierName =
       payload.cashierName?.trim() ||
-      userRes.rows[0]?.fullName ||
+      user?.fullName ||
       actor.email ||
       'Kasir Toko';
 
     const openingCash = Math.max(0, Number(payload.openingCash || 0));
     const id = `SHF-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
 
-    const res = await pool.query(
-      `INSERT INTO store.cashier_shifts
-         (id, cashier_id, cashier_name, device_id, opening_cash, expected_cash, status, notes)
-       VALUES ($1, $2, $3, $4, $5, $5, 'OPEN', $6)
-       RETURNING id, cashier_id AS "cashierId", cashier_name AS "cashierName",
-                 device_id AS "deviceId", opening_cash AS "openingCash",
-                 expected_cash AS "expectedCash", status, notes, opened_at AS "openedAt"`,
-      [id, actor.id, cashierName, payload.deviceId || null, openingCash, payload.notes || null]
-    );
+    const created = await db.orm.store.CashierShift
+      .select(
+        'id',
+        'cashierId',
+        'cashierName',
+        'deviceId',
+        'openingCash',
+        'expectedCash',
+        'status',
+        'notes',
+        'openedAt'
+      )
+      .create({
+        id,
+        cashierId: actor.id,
+        cashierName,
+        deviceId: payload.deviceId || null,
+        openingCash,
+        expectedCash: openingCash,
+        status: 'OPEN',
+        notes: payload.notes || null,
+      });
 
     await logStoreActivity({
       actorId: actor.id,
@@ -82,7 +111,7 @@ export const erpExtensionsService = {
       metadata: { openingCash, deviceId: payload.deviceId || null },
     });
 
-    return res.rows[0];
+    return created;
   },
 
   async closeShift(
@@ -90,14 +119,13 @@ export const erpExtensionsService = {
     actor: { id: string; email?: string; staffRole?: string | null },
     payload: { closingCash: number; notes?: string }
   ) {
-    const shiftRes = await pool.query(
-      `SELECT * FROM store.cashier_shifts WHERE id = $1 LIMIT 1`,
-      [shiftId]
-    );
-    if (shiftRes.rows.length === 0) {
+    const shift = await db.orm.store.CashierShift
+      .where({ id: shiftId })
+      .first();
+
+    if (!shift) {
       throw new AppError('Shift kasir tidak ditemukan.', 404);
     }
-    const shift = shiftRes.rows[0];
     if (shift.status === 'CLOSED') {
       throw new AppError('Shift kasir ini sudah ditutup.', 400);
     }
@@ -112,45 +140,45 @@ export const erpExtensionsService = {
        WHERE "createdAt" >= $1
          AND "paymentStatus" = 'PAID'
          AND COALESCE(source_channel, 'ONLINE') IN ('POS', 'OFFLINE', 'KASIR')`,
-      [shift.opened_at]
+      [shift.openedAt]
     );
 
     const totalCashSales = Number(salesRes.rows[0]?.cash_sales || 0);
     const totalNonCashSales = Number(salesRes.rows[0]?.non_cash_sales || 0);
     const totalTransactions = Number(salesRes.rows[0]?.total_tx || 0);
-    const expectedCash = Number(shift.opening_cash || 0) + totalCashSales;
+    const expectedCash = Number(shift.openingCash || 0) + totalCashSales;
     const closingCash = Math.max(0, Number(payload.closingCash || 0));
     const cashDifference = closingCash - expectedCash;
 
-    const updated = await pool.query(
-      `UPDATE store.cashier_shifts
-       SET closing_cash = $1,
-           expected_cash = $2,
-           cash_difference = $3,
-           total_cash_sales = $4,
-           total_non_cash_sales = $5,
-           total_transactions = $6,
-           status = 'CLOSED',
-           notes = COALESCE($7, notes),
-           closed_at = NOW()
-       WHERE id = $8
-       RETURNING id, cashier_id AS "cashierId", cashier_name AS "cashierName",
-                 opening_cash AS "openingCash", closing_cash AS "closingCash",
-                 expected_cash AS "expectedCash", cash_difference AS "cashDifference",
-                 total_cash_sales AS "totalCashSales", total_non_cash_sales AS "totalNonCashSales",
-                 total_transactions AS "totalTransactions", status, notes,
-                 opened_at AS "openedAt", closed_at AS "closedAt"`,
-      [
+    const updated = await db.orm.store.CashierShift
+      .where({ id: shiftId })
+      .select(
+        'id',
+        'cashierId',
+        'cashierName',
+        'openingCash',
+        'closingCash',
+        'expectedCash',
+        'cashDifference',
+        'totalCashSales',
+        'totalNonCashSales',
+        'totalTransactions',
+        'status',
+        'notes',
+        'openedAt',
+        'closedAt'
+      )
+      .update({
         closingCash,
         expectedCash,
         cashDifference,
         totalCashSales,
         totalNonCashSales,
         totalTransactions,
-        payload.notes || null,
-        shiftId,
-      ]
-    );
+        status: 'CLOSED',
+        notes: payload.notes || shift.notes || null,
+        closedAt: new Date().toISOString(),
+      });
 
     await logStoreActivity({
       actorId: actor.id,
@@ -159,22 +187,30 @@ export const erpExtensionsService = {
       action: 'CLOSE_SHIFT',
       module: 'CASHIER',
       entityId: shiftId,
-      summary: `Menutup shift kasir ${shift.cashier_name} (Selisih kas: Rp ${cashDifference.toLocaleString('id-ID')})`,
+      summary: `Menutup shift kasir ${shift.cashierName} (Selisih kas: Rp ${cashDifference.toLocaleString('id-ID')})`,
       metadata: { expectedCash, closingCash, cashDifference, totalTransactions },
     });
 
-    return updated.rows[0];
+    return updated;
   },
 
-  // ── 2. SUPPLIERS & PURCHASING (ACCOUNTS PAYABLE) ────────────────────────
+  // Suppliers and purchasing (accounts payable)
   async getSuppliers() {
-    const res = await pool.query(
-      `SELECT id, code, name, contact_person AS "contactPerson", phone, email, address,
-              notes, is_active AS "isActive", created_at AS "createdAt"
-       FROM store.suppliers
-       ORDER BY created_at DESC`
-    );
-    return res.rows;
+    return db.orm.store.Supplier
+      .select(
+        'id',
+        'code',
+        'name',
+        'contactPerson',
+        'phone',
+        'email',
+        'address',
+        'notes',
+        'isActive',
+        'createdAt'
+      )
+      .orderBy((s) => s.createdAt.desc())
+      .all();
   },
 
   async createSupplier(
@@ -194,22 +230,30 @@ export const erpExtensionsService = {
     }
     const id = `SUP-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
     const code = payload.code?.trim() || `SUP-${Date.now().toString().slice(-4)}`;
-    const res = await pool.query(
-      `INSERT INTO store.suppliers (id, code, name, contact_person, phone, email, address, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, code, name, contact_person AS "contactPerson", phone, email, address,
-                 notes, is_active AS "isActive", created_at AS "createdAt"`,
-      [
+
+    const created = await db.orm.store.Supplier
+      .select(
+        'id',
+        'code',
+        'name',
+        'contactPerson',
+        'phone',
+        'email',
+        'address',
+        'notes',
+        'isActive',
+        'createdAt'
+      )
+      .create({
         id,
         code,
-        payload.name.trim(),
-        payload.contactPerson?.trim() || null,
-        payload.phone?.trim() || null,
-        payload.email?.trim() || null,
-        payload.address?.trim() || null,
-        payload.notes?.trim() || null,
-      ]
-    );
+        name: payload.name.trim(),
+        contactPerson: payload.contactPerson?.trim() || null,
+        phone: payload.phone?.trim() || null,
+        email: payload.email?.trim() || null,
+        address: payload.address?.trim() || null,
+        notes: payload.notes?.trim() || null,
+      });
 
     await logStoreActivity({
       actorId: actor.id,
@@ -221,14 +265,14 @@ export const erpExtensionsService = {
       summary: `Menambahkan supplier baru: ${payload.name.trim()}`,
     });
 
-    return res.rows[0];
+    return created;
   },
 
   async deleteSupplier(
     supplierId: string,
     actor: { id: string; email?: string; staffRole?: string | null }
   ) {
-    await pool.query(`DELETE FROM store.suppliers WHERE id = $1`, [supplierId]);
+    await db.orm.store.Supplier.where({ id: supplierId }).delete();
     await logStoreActivity({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -242,16 +286,47 @@ export const erpExtensionsService = {
   },
 
   async getPurchaseOrders() {
-    const res = await pool.query(
-      `SELECT id, po_number AS "poNumber", supplier_id AS "supplierId", supplier_name AS "supplierName",
-              status, payment_status AS "paymentStatus", subtotal, tax_amount AS "taxAmount",
-              total_amount AS "totalAmount", paid_amount AS "paidAmount", due_date AS "dueDate",
-              items_json AS items, notes, created_by AS "createdBy", received_at AS "receivedAt",
-              created_at AS "createdAt"
-       FROM store.purchase_orders
-       ORDER BY created_at DESC`
-    );
-    return res.rows;
+    const rows = await db.orm.store.PurchaseOrder
+      .select(
+        'id',
+        'poNumber',
+        'supplierId',
+        'supplierName',
+        'status',
+        'paymentStatus',
+        'subtotal',
+        'taxAmount',
+        'totalAmount',
+        'paidAmount',
+        'dueDate',
+        'itemsJson',
+        'items',
+        'notes',
+        'createdBy',
+        'receivedAt',
+        'createdAt'
+      )
+      .orderBy((po) => po.createdAt.desc())
+      .all();
+
+    return rows.map((r) => ({
+      id: r.id,
+      poNumber: r.poNumber,
+      supplierId: r.supplierId,
+      supplierName: r.supplierName,
+      status: r.status,
+      paymentStatus: r.paymentStatus,
+      subtotal: r.subtotal,
+      taxAmount: r.taxAmount,
+      totalAmount: r.totalAmount,
+      paidAmount: r.paidAmount,
+      dueDate: r.dueDate,
+      items: Array.isArray(r.itemsJson) && r.itemsJson.length > 0 ? r.itemsJson : r.items,
+      notes: r.notes,
+      createdBy: r.createdBy,
+      receivedAt: r.receivedAt,
+      createdAt: r.createdAt,
+    }));
   },
 
   async createPurchaseOrder(
@@ -268,11 +343,11 @@ export const erpExtensionsService = {
       throw new AppError('Daftar barang Purchase Order tidak boleh kosong.', 400);
     }
 
-    const supRes = await pool.query(
-      `SELECT id, name FROM store.suppliers WHERE id = $1 LIMIT 1`,
-      [payload.supplierId]
-    );
-    if (supRes.rows.length === 0) {
+    const sup = await db.orm.store.Supplier
+      .where({ id: payload.supplierId })
+      .select('id', 'name')
+      .first();
+    if (!sup) {
       throw new AppError('Supplier tidak ditemukan.', 404);
     }
 
@@ -285,28 +360,22 @@ export const erpExtensionsService = {
     const id = `PO-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
     const poNumber = `PO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    const res = await pool.query(
-      `INSERT INTO store.purchase_orders
-         (id, po_number, supplier_id, supplier_name, status, payment_status, subtotal, tax_amount, total_amount, paid_amount, due_date, items_json, notes, created_by)
-       VALUES ($1, $2, $3, $4, 'ORDERED', 'UNPAID', $5, $6, $7, 0, $8, $9::jsonb, $10, $11)
-       RETURNING id, po_number AS "poNumber", supplier_id AS "supplierId", supplier_name AS "supplierName",
-                 status, payment_status AS "paymentStatus", subtotal, tax_amount AS "taxAmount",
-                 total_amount AS "totalAmount", paid_amount AS "paidAmount", due_date AS "dueDate",
-                 items_json AS items, notes, created_at AS "createdAt"`,
-      [
-        id,
-        poNumber,
-        supRes.rows[0].id,
-        supRes.rows[0].name,
-        subtotal,
-        taxAmount,
-        totalAmount,
-        payload.dueDate ? new Date(payload.dueDate) : null,
-        JSON.stringify(payload.items),
-        payload.notes || null,
-        actor.email || actor.id,
-      ]
-    );
+    const created = await db.orm.store.PurchaseOrder.create({
+      id,
+      poNumber,
+      supplierId: sup.id,
+      supplierName: sup.name,
+      status: 'ORDERED',
+      paymentStatus: 'UNPAID',
+      subtotal,
+      taxAmount,
+      totalAmount,
+      paidAmount: 0,
+      dueDate: payload.dueDate ? new Date(payload.dueDate).toISOString() : null,
+      itemsJson: payload.items,
+      notes: payload.notes || null,
+      createdBy: actor.email || actor.id,
+    });
 
     await logStoreActivity({
       actorId: actor.id,
@@ -315,63 +384,95 @@ export const erpExtensionsService = {
       action: 'CREATE_PO',
       module: 'PURCHASING',
       entityId: id,
-      summary: `Membuat Purchase Order ${poNumber} ke ${supRes.rows[0].name} (Rp ${totalAmount.toLocaleString('id-ID')})`,
+      summary: `Membuat Purchase Order ${poNumber} ke ${sup.name} (Rp ${totalAmount.toLocaleString('id-ID')})`,
     });
 
-    return res.rows[0];
+    return {
+      id: created.id,
+      poNumber: created.poNumber,
+      supplierId: created.supplierId,
+      supplierName: created.supplierName,
+      status: created.status,
+      paymentStatus: created.paymentStatus,
+      subtotal: created.subtotal,
+      taxAmount: created.taxAmount,
+      totalAmount: created.totalAmount,
+      paidAmount: created.paidAmount,
+      dueDate: created.dueDate,
+      items: created.itemsJson,
+      notes: created.notes,
+      createdAt: created.createdAt,
+    };
   },
 
   async receivePurchaseOrder(
     poId: string,
     actor: { id: string; email?: string; staffRole?: string | null }
   ) {
-    const poRes = await pool.query(
-      `SELECT * FROM store.purchase_orders WHERE id = $1 LIMIT 1`,
-      [poId]
-    );
-    if (poRes.rows.length === 0) {
-      throw new AppError('Purchase Order tidak ditemukan.', 404);
-    }
-    const po = poRes.rows[0];
-    if (po.status === 'RECEIVED') {
-      throw new AppError('Purchase Order ini sudah diterima sebelumnya.', 400);
-    }
+    const client = await pool.connect();
+    let poNumber = '';
+    let updatedRow: any;
 
-    const items: Array<{ productId?: string; sku?: string; qty: number }> = Array.isArray(po.items_json)
-      ? po.items_json
-      : [];
+    try {
+      await client.query('BEGIN');
 
-    for (const item of items) {
-      const qty = Number(item.qty || 0);
-      if (qty <= 0) continue;
-      if (item.productId) {
-        await pool.query(
-          `UPDATE products.products
-           SET stock = stock + $1,
-               physical_stock = COALESCE(physical_stock, 0) + $1,
-               "updatedAt" = NOW()
-           WHERE id = $2`,
-          [qty, item.productId]
-        );
-      } else if (item.sku) {
-        await pool.query(
-          `UPDATE products.products
-           SET stock = stock + $1,
-               physical_stock = COALESCE(physical_stock, 0) + $1,
-               "updatedAt" = NOW()
-           WHERE sku = $2`,
-          [qty, item.sku]
-        );
+      const poRes = await client.query(
+        `SELECT id, po_number, status, items_json FROM store.purchase_orders WHERE id = $1 FOR UPDATE`,
+        [poId]
+      );
+      if (poRes.rows.length === 0) {
+        throw new AppError('Purchase Order tidak ditemukan.', 404);
       }
-    }
+      const po = poRes.rows[0];
+      if (po.status === 'RECEIVED') {
+        throw new AppError('Purchase Order ini sudah diterima sebelumnya.', 400);
+      }
+      poNumber = po.po_number;
 
-    const updated = await pool.query(
-      `UPDATE store.purchase_orders
-       SET status = 'RECEIVED', received_at = NOW(), updated_at = NOW()
-       WHERE id = $1
-       RETURNING id, po_number AS "poNumber", status, payment_status AS "paymentStatus", received_at AS "receivedAt"`,
-      [poId]
-    );
+      const items: Array<{ productId?: string; sku?: string; qty: number }> = Array.isArray(po.items_json)
+        ? po.items_json
+        : [];
+
+      for (const item of items) {
+        const qty = Number(item.qty || 0);
+        if (qty <= 0) continue;
+        if (item.productId) {
+          await client.query(
+            `UPDATE products.products
+             SET stock = stock + $1,
+                 physical_stock = COALESCE(physical_stock, 0) + $1,
+                 "updatedAt" = NOW()
+             WHERE id = $2`,
+            [qty, item.productId]
+          );
+        } else if (item.sku) {
+          await client.query(
+            `UPDATE products.products
+             SET stock = stock + $1,
+                 physical_stock = COALESCE(physical_stock, 0) + $1,
+                 "updatedAt" = NOW()
+             WHERE sku = $2`,
+            [qty, item.sku]
+          );
+        }
+      }
+
+      const updated = await client.query(
+        `UPDATE store.purchase_orders
+         SET status = 'RECEIVED', received_at = NOW(), updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, po_number AS "poNumber", status, payment_status AS "paymentStatus", received_at AS "receivedAt"`,
+        [poId]
+      );
+      updatedRow = updated.rows[0];
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
 
     await logStoreActivity({
       actorId: actor.id,
@@ -380,10 +481,10 @@ export const erpExtensionsService = {
       action: 'RECEIVE_PO',
       module: 'PURCHASING',
       entityId: poId,
-      summary: `Menerima barang PO ${po.po_number} dan menambahkan stok ke inventori`,
+      summary: `Menerima barang PO ${poNumber} dan menambahkan stok ke inventori`,
     });
 
-    return updated.rows[0];
+    return updatedRow;
   },
 
   async payPurchaseOrder(
@@ -391,26 +492,25 @@ export const erpExtensionsService = {
     actor: { id: string; email?: string; staffRole?: string | null },
     payload: { amount: number }
   ) {
-    const poRes = await pool.query(
-      `SELECT * FROM store.purchase_orders WHERE id = $1 LIMIT 1`,
-      [poId]
-    );
-    if (poRes.rows.length === 0) {
+    const po = await db.orm.store.PurchaseOrder
+      .where({ id: poId })
+      .first();
+    if (!po) {
       throw new AppError('Purchase Order tidak ditemukan.', 404);
     }
-    const po = poRes.rows[0];
-    const payAmount = Math.max(0, Number(payload.amount || 0));
-    const newPaid = Math.min(Number(po.total_amount), Number(po.paid_amount || 0) + payAmount);
-    const paymentStatus = newPaid >= Number(po.total_amount) ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'UNPAID';
 
-    const updated = await pool.query(
-      `UPDATE store.purchase_orders
-       SET paid_amount = $1, payment_status = $2, updated_at = NOW()
-       WHERE id = $3
-       RETURNING id, po_number AS "poNumber", total_amount AS "totalAmount",
-                 paid_amount AS "paidAmount", payment_status AS "paymentStatus"`,
-      [newPaid, paymentStatus, poId]
-    );
+    const payAmount = Math.max(0, Number(payload.amount || 0));
+    const newPaid = Math.min(Number(po.totalAmount), Number(po.paidAmount || 0) + payAmount);
+    const paymentStatus = newPaid >= Number(po.totalAmount) ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'UNPAID';
+
+    const updated = await db.orm.store.PurchaseOrder
+      .where({ id: poId })
+      .select('id', 'poNumber', 'totalAmount', 'paidAmount', 'paymentStatus')
+      .update({
+        paidAmount: newPaid,
+        paymentStatus,
+        updatedAt: new Date().toISOString(),
+      });
 
     await logStoreActivity({
       actorId: actor.id,
@@ -419,25 +519,49 @@ export const erpExtensionsService = {
       action: 'PAY_PO',
       module: 'PURCHASING',
       entityId: poId,
-      summary: `Membayar hutang PO ${po.po_number} sebesar Rp ${payAmount.toLocaleString('id-ID')} (${paymentStatus})`,
+      summary: `Membayar hutang PO ${po.poNumber} sebesar Rp ${payAmount.toLocaleString('id-ID')} (${paymentStatus})`,
     });
 
-    return updated.rows[0];
+    return updated;
   },
 
-  // ── 3. ORDER RETURNS / REFUNDS (ADMIN) ──────────────────────────────────
+  // Order returns and refunds (admin)
   async getOrderReturns() {
-    const res = await pool.query(
-      `SELECT r.id, r.order_id AS "orderId", r.order_number AS "orderNumber",
-              r.user_id AS "userId", u."fullName" AS "customerName", u.email AS "customerEmail",
-              r.reason, r.description, r.evidence_url AS "evidenceUrl", r.status,
-              r.admin_notes AS "adminNotes", r.refund_amount AS "refundAmount",
-              r.processed_by AS "processedBy", r.created_at AS "createdAt"
-       FROM orders.order_returns r
-       LEFT JOIN core_auth.users u ON u.id = r.user_id
-       ORDER BY r.created_at DESC`
-    );
-    return res.rows;
+    const returns = await db.orm.orders.OrderReturn
+      .select(
+        'id',
+        'orderId',
+        'orderNumber',
+        'userId',
+        'reason',
+        'description',
+        'evidenceUrl',
+        'status',
+        'adminNotes',
+        'refundAmount',
+        'processedBy',
+        'createdAt'
+      )
+      .orderBy((r) => r.createdAt.desc())
+      .all();
+
+    const userIds = Array.from(new Set(returns.map((r) => r.userId).filter(Boolean)));
+    const users = userIds.length > 0
+      ? await db.orm.core_auth.User
+          .where((u) => u.id.in(userIds))
+          .select('id', 'fullName', 'email')
+          .all()
+      : [];
+    const userById = new Map(users.map((u) => [u.id, u]));
+
+    return returns.map((r) => {
+      const u = userById.get(r.userId);
+      return {
+        ...r,
+        customerName: u?.fullName ?? null,
+        customerEmail: u?.email ?? null,
+      };
+    });
   },
 
   async processOrderReturn(
@@ -445,49 +569,37 @@ export const erpExtensionsService = {
     actor: { id: string; email?: string; staffRole?: string | null },
     payload: { status: 'APPROVED' | 'REJECTED' | 'REFUNDED'; adminNotes?: string; refundAmount?: number }
   ) {
-    const retRes = await pool.query(
-      `SELECT * FROM orders.order_returns WHERE id = $1 LIMIT 1`,
-      [returnId]
-    );
-    if (retRes.rows.length === 0) {
+    const ret = await db.orm.orders.OrderReturn
+      .where({ id: returnId })
+      .first();
+    if (!ret) {
       throw new AppError('Pengajuan retur tidak ditemukan.', 404);
     }
-    const ret = retRes.rows[0];
 
-    const updated = await pool.query(
-      `UPDATE orders.order_returns
-       SET status = $1,
-           admin_notes = $2,
-           refund_amount = COALESCE($3, refund_amount),
-           processed_by = $4,
-           updated_at = NOW()
-       WHERE id = $5
-       RETURNING id, order_id AS "orderId", order_number AS "orderNumber", status,
-                 admin_notes AS "adminNotes", refund_amount AS "refundAmount"`,
-      [payload.status, payload.adminNotes || null, payload.refundAmount ?? null, actor.email || actor.id, returnId]
-    );
+    const now = new Date().toISOString();
+    const updated = await db.orm.orders.OrderReturn
+      .where({ id: returnId })
+      .select('id', 'orderId', 'orderNumber', 'status', 'adminNotes', 'refundAmount')
+      .update({
+        status: payload.status,
+        adminNotes: payload.adminNotes || null,
+        refundAmount: payload.refundAmount ?? ret.refundAmount,
+        processedBy: actor.email || actor.id,
+        updatedAt: now,
+      });
 
     if (payload.status === 'APPROVED') {
-      await pool.query(
-        `UPDATE orders.orders
-         SET "orderStatus" = 'RETURN_APPROVED', "updatedAt" = NOW()
-         WHERE id = $1`,
-        [ret.order_id]
-      );
+      await db.orm.orders.Order
+        .where({ id: ret.orderId })
+        .update({ orderStatus: 'RETURN_APPROVED', updatedAt: now });
     } else if (payload.status === 'REJECTED') {
-      await pool.query(
-        `UPDATE orders.orders
-         SET "orderStatus" = 'COMPLETED', "updatedAt" = NOW()
-         WHERE id = $1 AND "orderStatus" = 'RETURN_REQUESTED'`,
-        [ret.order_id]
-      );
+      await db.orm.orders.Order
+        .where((o) => and(o.id.eq(ret.orderId), o.orderStatus.eq('RETURN_REQUESTED')))
+        .update({ orderStatus: 'COMPLETED', updatedAt: now });
     } else if (payload.status === 'REFUNDED') {
-      await pool.query(
-        `UPDATE orders.orders
-         SET "paymentStatus" = 'REFUNDED', "orderStatus" = 'REFUNDED', "updatedAt" = NOW()
-         WHERE id = $1`,
-        [ret.order_id]
-      );
+      await db.orm.orders.Order
+        .where({ id: ret.orderId })
+        .update({ paymentStatus: 'REFUNDED', orderStatus: 'REFUNDED', updatedAt: now });
     }
 
     await logStoreActivity({
@@ -497,56 +609,59 @@ export const erpExtensionsService = {
       action: `RETURN_${payload.status}`,
       module: 'RETURNS',
       entityId: returnId,
-      summary: `Memproses retur pesanan ${ret.order_number} menjadi ${payload.status}`,
+      summary: `Memproses retur pesanan ${ret.orderNumber} menjadi ${payload.status}`,
     });
 
-    return updated.rows[0];
+    return updated;
   },
 
-  // ── 4. AUDIT LOGS ───────────────────────────────────────────────────────
+  // Audit logs
   async getAuditLogs(filters?: { module?: string; action?: string; search?: string; limit?: number }) {
-    const conditions: string[] = ['1=1'];
-    const params: any[] = [];
-    let idx = 1;
-
-    if (filters?.module && filters.module !== 'ALL') {
-      conditions.push(`UPPER(module) = UPPER($${idx++})`);
-      params.push(filters.module);
-    }
-    if (filters?.action && filters.action !== 'ALL') {
-      conditions.push(`UPPER(action) ILIKE $${idx++}`);
-      params.push(`%${filters.action}%`);
-    }
-    if (filters?.search?.trim()) {
-      conditions.push(`(summary ILIKE $${idx} OR actor_email ILIKE $${idx} OR entity_id ILIKE $${idx})`);
-      params.push(`%${filters.search.trim()}%`);
-      idx++;
-    }
-
     const limit = Math.min(Math.max(Number(filters?.limit || 150), 1), 500);
-    params.push(limit);
 
-    const res = await pool.query(
-      `SELECT id, actor_id AS "actorId", actor_email AS "actorEmail", actor_role AS "actorRole",
-              action, module, entity_id AS "entityId", summary, metadata, created_at AS "createdAt"
-       FROM store.audit_logs
-       WHERE ${conditions.join(' AND ')}
-       ORDER BY created_at DESC
-       LIMIT $${idx}`,
-      params
-    );
-    return res.rows;
+    return db.orm.store.AuditLog
+      .where((m) => {
+        const conditions: ReturnType<typeof m.module.eq>[] = [];
+
+        if (filters?.module && filters.module !== 'ALL') {
+          conditions.push(m.module.ilike(filters.module));
+        }
+        if (filters?.action && filters.action !== 'ALL') {
+          conditions.push(m.action.ilike(`%${filters.action}%`));
+        }
+        if (filters?.search?.trim()) {
+          const pattern = `%${filters.search.trim()}%`;
+          conditions.push(
+            or(m.summary.ilike(pattern), m.actorEmail.ilike(pattern), m.entityId.ilike(pattern))
+          );
+        }
+
+        return conditions.length > 0 ? and(...conditions) : all();
+      })
+      .select(
+        'id',
+        'actorId',
+        'actorEmail',
+        'actorRole',
+        'action',
+        'module',
+        'entityId',
+        'summary',
+        'metadata',
+        'createdAt'
+      )
+      .orderBy((m) => m.createdAt.desc())
+      .limit(limit)
+      .all();
   },
 
-  // ── 4b. PRODUCT CATEGORIES & UNITS (MASTER DATA) ────────────────────────
+  // Product categories and units
   async getProductCategories() {
-    const res = await pool.query(
-      `SELECT id, name, slug, description, is_active AS "isActive"
-       FROM products.categories
-       WHERE COALESCE(is_active, true) = true
-       ORDER BY name ASC`
-    );
-    return res.rows;
+    return db.orm.products.Category
+      .where({ isActive: true })
+      .select('id', 'name', 'slug', 'description', 'isActive')
+      .orderBy((c) => c.name.asc())
+      .all();
   },
 
   async createProductCategory(
@@ -557,33 +672,41 @@ export const erpExtensionsService = {
     const name = payload.name.trim();
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
     const id = `CAT-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    const res = await pool.query(
-      `INSERT INTO products.categories (id, name, slug, description)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (name) DO UPDATE SET is_active = true
-       RETURNING id, name, slug, description, is_active AS "isActive"`,
-      [id, name, slug, payload.description || null]
-    );
+
+    const created = await db.orm.products.Category
+      .select('id', 'name', 'slug', 'description', 'isActive')
+      .upsert({
+        conflictOn: { name },
+        create: {
+          id,
+          name,
+          slug,
+          description: payload.description || null,
+        },
+        update: {
+          isActive: true,
+        },
+      });
+
     await logStoreActivity({
       actorId: actor.id,
       actorEmail: actor.email,
       actorRole: actor.staffRole,
       action: 'CREATE_CATEGORY',
       module: 'INVENTORY',
-      entityId: res.rows[0]?.id || id,
+      entityId: created?.id || id,
       summary: `Menambahkan kategori produk: ${name}`,
     });
-    return res.rows[0];
+
+    return created;
   },
 
   async getProductUnits() {
-    const res = await pool.query(
-      `SELECT id, code, name, is_active AS "isActive"
-       FROM products.units
-       WHERE COALESCE(is_active, true) = true
-       ORDER BY code ASC`
-    );
-    return res.rows;
+    return db.orm.products.Unit
+      .where({ isActive: true })
+      .select('id', 'code', 'name', 'isActive')
+      .orderBy((u) => u.code.asc())
+      .all();
   },
 
   async createProductUnit(
@@ -594,39 +717,48 @@ export const erpExtensionsService = {
     const code = payload.code.trim();
     const name = payload.name?.trim() || code;
     const id = `UNT-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    const res = await pool.query(
-      `INSERT INTO products.units (id, code, name)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (code) DO UPDATE SET is_active = true
-       RETURNING id, code, name, is_active AS "isActive"`,
-      [id, code, name]
-    );
+
+    const created = await db.orm.products.Unit
+      .select('id', 'code', 'name', 'isActive')
+      .upsert({
+        conflictOn: { code },
+        create: { id, code, name },
+        update: { isActive: true },
+      });
+
     await logStoreActivity({
       actorId: actor.id,
       actorEmail: actor.email,
       actorRole: actor.staffRole,
       action: 'CREATE_UNIT',
       module: 'INVENTORY',
-      entityId: res.rows[0]?.id || id,
+      entityId: created?.id || id,
       summary: `Menambahkan satuan produk: ${code}`,
     });
-    return res.rows[0];
+
+    return created;
   },
 
-  // ── 5. STORE SETTINGS ───────────────────────────────────────────────────
+  // Store settings
   async getStoreSettings() {
-    const res = await pool.query(
-      `SELECT id, store_name AS "storeName", store_tagline AS "storeTagline",
-              is_open AS "isOpen", tax_rate_percent AS "taxRatePercent",
-              service_fee AS "serviceFee", min_order_amount AS "minOrderAmount",
-              auto_cancel_minutes AS "autoCancelMinutes",
-              manual_bank_accounts AS "manualBankAccounts",
-              updated_by AS "updatedBy", updated_at AS "updatedAt"
-       FROM store.store_settings
-       WHERE id = 'default'
-       LIMIT 1`
-    );
-    return res.rows[0] || {
+    const row = await db.orm.store.StoreSettings
+      .where({ id: 'default' })
+      .select(
+        'id',
+        'storeName',
+        'storeTagline',
+        'isOpen',
+        'taxRatePercent',
+        'serviceFee',
+        'minOrderAmount',
+        'autoCancelMinutes',
+        'manualBankAccounts',
+        'updatedBy',
+        'updatedAt'
+      )
+      .first();
+
+    return row || {
       id: 'default',
       storeName: 'BC HNI Bukittinggi 3',
       storeTagline: 'Pusat Produk Halal & Herbal Terpercaya',
@@ -653,39 +785,59 @@ export const erpExtensionsService = {
     }
   ) {
     const current = await this.getStoreSettings();
-    const res = await pool.query(
-      `INSERT INTO store.store_settings
-         (id, store_name, store_tagline, is_open, tax_rate_percent, service_fee, min_order_amount, auto_cancel_minutes, manual_bank_accounts, updated_by, updated_at)
-       VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, NOW())
-       ON CONFLICT (id) DO UPDATE SET
-         store_name = EXCLUDED.store_name,
-         store_tagline = EXCLUDED.store_tagline,
-         is_open = EXCLUDED.is_open,
-         tax_rate_percent = EXCLUDED.tax_rate_percent,
-         service_fee = EXCLUDED.service_fee,
-         min_order_amount = EXCLUDED.min_order_amount,
-         auto_cancel_minutes = EXCLUDED.auto_cancel_minutes,
-         manual_bank_accounts = EXCLUDED.manual_bank_accounts,
-         updated_by = EXCLUDED.updated_by,
-         updated_at = NOW()
-       RETURNING id, store_name AS "storeName", store_tagline AS "storeTagline",
-                 is_open AS "isOpen", tax_rate_percent AS "taxRatePercent",
-                 service_fee AS "serviceFee", min_order_amount AS "minOrderAmount",
-                 auto_cancel_minutes AS "autoCancelMinutes",
-                 manual_bank_accounts AS "manualBankAccounts",
-                 updated_by AS "updatedBy", updated_at AS "updatedAt"`,
-      [
-        payload.storeName ?? current.storeName,
-        payload.storeTagline ?? current.storeTagline,
-        payload.isOpen ?? current.isOpen,
-        Number(payload.taxRatePercent ?? current.taxRatePercent ?? 0),
-        Number(payload.serviceFee ?? current.serviceFee ?? 0),
-        Number(payload.minOrderAmount ?? current.minOrderAmount ?? 0),
-        Number(payload.autoCancelMinutes ?? current.autoCancelMinutes ?? 1440),
-        JSON.stringify(payload.manualBankAccounts ?? current.manualBankAccounts ?? []),
-        actor.email || actor.id,
-      ]
-    );
+    const storeName = payload.storeName ?? current.storeName;
+    const storeTagline = payload.storeTagline ?? current.storeTagline;
+    const isOpen = payload.isOpen ?? current.isOpen;
+    const taxRatePercent = Number(payload.taxRatePercent ?? current.taxRatePercent ?? 0);
+    const serviceFee = Number(payload.serviceFee ?? current.serviceFee ?? 0);
+    const minOrderAmount = Number(payload.minOrderAmount ?? current.minOrderAmount ?? 0);
+    const autoCancelMinutes = Number(payload.autoCancelMinutes ?? current.autoCancelMinutes ?? 1440);
+    const manualBankAccounts = payload.manualBankAccounts ?? current.manualBankAccounts ?? [];
+    const updatedBy = actor.email || actor.id;
+    const now = new Date().toISOString();
+
+    const updated = await db.orm.store.StoreSettings
+      .select(
+        'id',
+        'storeName',
+        'storeTagline',
+        'isOpen',
+        'taxRatePercent',
+        'serviceFee',
+        'minOrderAmount',
+        'autoCancelMinutes',
+        'manualBankAccounts',
+        'updatedBy',
+        'updatedAt'
+      )
+      .upsert({
+        conflictOn: { id: 'default' },
+        create: {
+          id: 'default',
+          storeName,
+          storeTagline,
+          isOpen,
+          taxRatePercent,
+          serviceFee,
+          minOrderAmount,
+          autoCancelMinutes,
+          manualBankAccounts,
+          updatedBy,
+          updatedAt: now,
+        },
+        update: {
+          storeName,
+          storeTagline,
+          isOpen,
+          taxRatePercent,
+          serviceFee,
+          minOrderAmount,
+          autoCancelMinutes,
+          manualBankAccounts,
+          updatedBy,
+          updatedAt: now,
+        },
+      });
 
     await logStoreActivity({
       actorId: actor.id,
@@ -697,34 +849,45 @@ export const erpExtensionsService = {
       summary: 'Memperbarui konfigurasi pengaturan toko terpusat',
     });
 
-    return res.rows[0];
+    return updated;
   },
 
-  // ── 6. RBAC ROLES & PERMISSIONS ─────────────────────────────────────────
+  // RBAC roles and permissions
   async getRbacRoles() {
-    const rolesRes = await pool.query(
-      `SELECT r.id, r.name, r."displayName", r.description, r."isSystem",
-              COALESCE(
-                (SELECT json_agg(p.code ORDER BY p.code)
-                 FROM core_auth.role_permissions rp
-                 JOIN core_auth.permissions p ON p.id = rp."permissionId"
-                 WHERE rp."roleId" = r.id),
-                '[]'::json
-              ) AS permissions,
-              (SELECT COUNT(*)::int FROM core_auth.user_roles ur WHERE ur."roleId" = r.id) AS "userCount"
-       FROM core_auth.roles r
-       ORDER BY r."isSystem" DESC, r.name ASC`
-    );
-    return rolesRes.rows;
+    const [roles, allPerms] = await Promise.all([
+      db.orm.core_auth.Role
+        .include('permissions')
+        .include('users', (u) => u.count())
+        .orderBy((r) => r.name.asc())
+        .all(),
+      db.orm.core_auth.Permission
+        .select('id', 'code')
+        .all(),
+    ]);
+
+    const permCodeById = new Map(allPerms.map((p) => [p.id, p.code]));
+
+    return roles
+      .sort((a, b) => (b.isSystem ? 1 : 0) - (a.isSystem ? 1 : 0) || a.name.localeCompare(b.name))
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        displayName: r.displayName,
+        description: r.description,
+        isSystem: r.isSystem,
+        permissions: r.permissions
+          .map((rp) => permCodeById.get(rp.permissionId))
+          .filter((code): code is string => Boolean(code))
+          .sort((a, b) => a.localeCompare(b)),
+        userCount: Number(r.users ?? 0),
+      }));
   },
 
   async getRbacPermissions() {
-    const res = await pool.query(
-      `SELECT id, code, "group", description
-       FROM core_auth.permissions
-       ORDER BY "group" ASC, code ASC`
-    );
-    return res.rows;
+    return db.orm.core_auth.Permission
+      .select('id', 'code', 'group', 'description')
+      .orderBy([(p) => p.group.asc(), (p) => p.code.asc()])
+      .all();
   },
 
   async updateRolePermissions(
@@ -732,26 +895,25 @@ export const erpExtensionsService = {
     actor: { id: string; email?: string; staffRole?: string | null },
     permissionCodes: string[]
   ) {
-    const roleRes = await pool.query(
-      `SELECT id, name FROM core_auth.roles WHERE id = $1 LIMIT 1`,
-      [roleId]
-    );
-    if (roleRes.rows.length === 0) {
+    const role = await db.orm.core_auth.Role
+      .where({ id: roleId })
+      .select('id', 'name')
+      .first();
+    if (!role) {
       throw new AppError('Role tidak ditemukan.', 404);
     }
 
-    await pool.query(`DELETE FROM core_auth.role_permissions WHERE "roleId" = $1`, [roleId]);
+    await db.orm.core_auth.RolePermission.where({ roleId }).deleteAll();
 
     if (Array.isArray(permissionCodes) && permissionCodes.length > 0) {
-      const permsRes = await pool.query(
-        `SELECT id, code FROM core_auth.permissions WHERE code = ANY($1::text[])`,
-        [permissionCodes]
-      );
-      for (const p of permsRes.rows) {
-        await pool.query(
-          `INSERT INTO core_auth.role_permissions ("roleId", "permissionId")
-           VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-          [roleId, p.id]
+      const perms = await db.orm.core_auth.Permission
+        .where((p) => p.code.in(permissionCodes))
+        .select('id')
+        .all();
+      const uniquePermIds = Array.from(new Set(perms.map((p) => p.id)));
+      if (uniquePermIds.length > 0) {
+        await db.orm.core_auth.RolePermission.createAll(
+          uniquePermIds.map((permissionId) => ({ roleId, permissionId }))
         );
       }
     }
@@ -763,7 +925,7 @@ export const erpExtensionsService = {
       action: 'UPDATE_ROLE_PERMISSIONS',
       module: 'RBAC',
       entityId: roleId,
-      summary: `Memperbarui ${permissionCodes.length} permission untuk role ${roleRes.rows[0].name}`,
+      summary: `Memperbarui ${permissionCodes.length} permission untuk role ${role.name}`,
     });
 
     return { roleId, permissions: permissionCodes };
@@ -774,24 +936,26 @@ export const erpExtensionsService = {
     actor: { id: string; email?: string; staffRole?: string | null },
     roleName: string
   ) {
-    const roleRes = await pool.query(
-      `SELECT id, name FROM core_auth.roles WHERE LOWER(name) = LOWER($1) LIMIT 1`,
-      [roleName]
-    );
-    if (roleRes.rows.length === 0) {
+    const normalizedRoleName = String(roleName ?? '').toLowerCase();
+    const candidates = normalizedRoleName
+      ? await db.orm.core_auth.Role
+          .where((r) => r.name.ilike(normalizedRoleName))
+          .select('id', 'name')
+          .all()
+      : [];
+    const role = candidates.find((r) => r.name.toLowerCase() === normalizedRoleName) || null;
+    if (!role) {
       throw new AppError('Role tidak ditemukan.', 404);
     }
-    const role = roleRes.rows[0];
 
-    await pool.query(`DELETE FROM core_auth.user_roles WHERE "userId" = $1`, [userId]);
-    await pool.query(
-      `INSERT INTO core_auth.user_roles ("userId", "roleId") VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-      [userId, role.id]
-    );
-    await pool.query(
-      `UPDATE core_auth.users SET "userType" = $1, "updatedAt" = NOW() WHERE id = $2`,
-      [role.name.toUpperCase(), userId]
-    );
+    await db.orm.core_auth.UserRole.where({ userId }).deleteAll();
+    await db.orm.core_auth.UserRole.create({ userId, roleId: role.id });
+    await db.orm.core_auth.User
+      .where({ id: userId })
+      .update({
+        userType: role.name.toUpperCase(),
+        updatedAt: new Date().toISOString(),
+      });
 
     await logStoreActivity({
       actorId: actor.id,
@@ -806,84 +970,68 @@ export const erpExtensionsService = {
     return { userId, role: role.name };
   },
 
-  // ==========================================
-  // 19. MANAJEMEN ASSET LANDING PAGE (HERO & BANNER)
-  // ==========================================
-  async ensureLandingAssetsTable() {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS store.landing_assets (
-        id VARCHAR(64) PRIMARY KEY,
-        page_key VARCHAR(40) NOT NULL,
-        title VARCHAR(160) NOT NULL,
-        subtitle TEXT,
-        cta_label VARCHAR(80),
-        cta_href VARCHAR(200),
-        desktop_url TEXT NOT NULL,
-        mobile_url TEXT,
-        desktop_width INT,
-        desktop_height INT,
-        mobile_width INT,
-        mobile_height INT,
-        alt_text VARCHAR(200),
-        sort_order INT NOT NULL DEFAULT 0,
-        is_active BOOLEAN NOT NULL DEFAULT TRUE,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-    `);
-  },
-
+  // Landing page assets (hero and banner)
   async getPublicLandingAssets(pageKey?: string) {
-    await this.ensureLandingAssetsTable();
-    const params: any[] = [];
-    let clause = 'WHERE is_active = TRUE';
-    if (pageKey) {
-      params.push(String(pageKey).trim());
-      clause += ' AND page_key = $1';
-    }
-    const res = await pool.query(
-      `SELECT id, page_key AS "pageKey", title, subtitle, cta_label AS "ctaLabel", cta_href AS "ctaHref",
-              desktop_url AS "desktopUrl", mobile_url AS "mobileUrl",
-              desktop_width AS "desktopWidth", desktop_height AS "desktopHeight",
-              mobile_width AS "mobileWidth", mobile_height AS "mobileHeight",
-              alt_text AS "altText", sort_order AS "sortOrder", is_active AS "isActive",
-              created_at AS "createdAt", updated_at AS "updatedAt"
-       FROM store.landing_assets
-       ${clause}
-       ORDER BY sort_order ASC, created_at DESC`,
-      params
-    );
-    return res.rows;
+    const trimmedKey = pageKey ? String(pageKey).trim() : '';
+    return db.orm.store.LandingAsset
+      .where((a) => (trimmedKey ? and(a.isActive.eq(true), a.pageKey.eq(trimmedKey)) : a.isActive.eq(true)))
+      .select(
+        'id',
+        'pageKey',
+        'title',
+        'subtitle',
+        'ctaLabel',
+        'ctaHref',
+        'desktopUrl',
+        'mobileUrl',
+        'desktopWidth',
+        'desktopHeight',
+        'mobileWidth',
+        'mobileHeight',
+        'altText',
+        'sortOrder',
+        'isActive',
+        'createdAt',
+        'updatedAt'
+      )
+      .orderBy([(a) => a.sortOrder.asc(), (a) => a.createdAt.desc()])
+      .all();
   },
 
   async getLandingAssets(pageKey?: string) {
-    await this.ensureLandingAssetsTable();
-    const params: any[] = [];
-    let clause = '';
-    if (pageKey) {
-      params.push(String(pageKey).trim());
-      clause = 'WHERE page_key = $1';
-    }
-    const res = await pool.query(
-      `SELECT id, page_key AS "pageKey", title, subtitle, cta_label AS "ctaLabel", cta_href AS "ctaHref",
-              desktop_url AS "desktopUrl", mobile_url AS "mobileUrl",
-              desktop_width AS "desktopWidth", desktop_height AS "desktopHeight",
-              mobile_width AS "mobileWidth", mobile_height AS "mobileHeight",
-              alt_text AS "altText", sort_order AS "sortOrder", is_active AS "isActive",
-              created_at AS "createdAt", updated_at AS "updatedAt"
-       FROM store.landing_assets
-       ${clause}
-       ORDER BY page_key ASC, sort_order ASC, created_at DESC`,
-      params
-    );
-    return res.rows;
+    const trimmedKey = pageKey ? String(pageKey).trim() : '';
+    const base = trimmedKey
+      ? db.orm.store.LandingAsset.where({ pageKey: trimmedKey })
+      : db.orm.store.LandingAsset;
+
+    return base
+      .select(
+        'id',
+        'pageKey',
+        'title',
+        'subtitle',
+        'ctaLabel',
+        'ctaHref',
+        'desktopUrl',
+        'mobileUrl',
+        'desktopWidth',
+        'desktopHeight',
+        'mobileWidth',
+        'mobileHeight',
+        'altText',
+        'sortOrder',
+        'isActive',
+        'createdAt',
+        'updatedAt'
+      )
+      .orderBy([(a) => a.pageKey.asc(), (a) => a.sortOrder.asc(), (a) => a.createdAt.desc()])
+      .all();
   },
 
   async saveLandingAsset(
     payload: any,
     actor: { id: string; email?: string; staffRole?: string | null }
   ) {
-    await this.ensureLandingAssetsTable();
     const pageKey = String(payload?.pageKey || 'home_hero').trim();
     const title = String(payload?.title || '').trim();
     const desktopUrl = String(payload?.desktopUrl || '').trim();
@@ -898,7 +1046,7 @@ export const erpExtensionsService = {
     const mobileWidth = payload?.mobileWidth ? Number(payload.mobileWidth) : null;
     const mobileHeight = payload?.mobileHeight ? Number(payload.mobileHeight) : null;
 
-    // Validasi orientasi & resolusi minimum agar tidak salah landscape vs portrait
+    // Enforce landscape desktop and portrait mobile aspect/resolution constraints
     if (desktopWidth && desktopHeight) {
       if (desktopWidth <= desktopHeight) {
         throw new AppError(
@@ -930,51 +1078,72 @@ export const erpExtensionsService = {
     }
 
     const id = payload?.id ? String(payload.id).trim() : `LND-${Date.now().toString(36).toUpperCase()}`;
-    const res = await pool.query(
-      `INSERT INTO store.landing_assets
-        (id, page_key, title, subtitle, cta_label, cta_href, desktop_url, mobile_url,
-         desktop_width, desktop_height, mobile_width, mobile_height, alt_text, sort_order, is_active, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
-       ON CONFLICT (id) DO UPDATE SET
-         page_key = EXCLUDED.page_key,
-         title = EXCLUDED.title,
-         subtitle = EXCLUDED.subtitle,
-         cta_label = EXCLUDED.cta_label,
-         cta_href = EXCLUDED.cta_href,
-         desktop_url = EXCLUDED.desktop_url,
-         mobile_url = EXCLUDED.mobile_url,
-         desktop_width = EXCLUDED.desktop_width,
-         desktop_height = EXCLUDED.desktop_height,
-         mobile_width = EXCLUDED.mobile_width,
-         mobile_height = EXCLUDED.mobile_height,
-         alt_text = EXCLUDED.alt_text,
-         sort_order = EXCLUDED.sort_order,
-         is_active = EXCLUDED.is_active,
-         updated_at = NOW()
-       RETURNING id, page_key AS "pageKey", title, subtitle, cta_label AS "ctaLabel", cta_href AS "ctaHref",
-                 desktop_url AS "desktopUrl", mobile_url AS "mobileUrl",
-                 desktop_width AS "desktopWidth", desktop_height AS "desktopHeight",
-                 mobile_width AS "mobileWidth", mobile_height AS "mobileHeight",
-                 alt_text AS "altText", sort_order AS "sortOrder", is_active AS "isActive",
-                 created_at AS "createdAt", updated_at AS "updatedAt"`,
-      [
-        id,
-        pageKey,
-        title,
-        payload?.subtitle ? String(payload.subtitle) : null,
-        payload?.ctaLabel ? String(payload.ctaLabel) : null,
-        payload?.ctaHref ? String(payload.ctaHref) : null,
-        desktopUrl,
-        mobileUrl,
-        desktopWidth,
-        desktopHeight,
-        mobileWidth,
-        mobileHeight,
-        payload?.altText ? String(payload.altText) : title,
-        Number(payload?.sortOrder || 0),
-        payload?.isActive !== false,
-      ]
-    );
+    const subtitle = payload?.subtitle ? String(payload.subtitle) : null;
+    const ctaLabel = payload?.ctaLabel ? String(payload.ctaLabel) : null;
+    const ctaHref = payload?.ctaHref ? String(payload.ctaHref) : null;
+    const altText = payload?.altText ? String(payload.altText) : title;
+    const sortOrder = Number(payload?.sortOrder || 0);
+    const isActive = payload?.isActive !== false;
+    const now = new Date().toISOString();
+
+    const saved = await db.orm.store.LandingAsset
+      .select(
+        'id',
+        'pageKey',
+        'title',
+        'subtitle',
+        'ctaLabel',
+        'ctaHref',
+        'desktopUrl',
+        'mobileUrl',
+        'desktopWidth',
+        'desktopHeight',
+        'mobileWidth',
+        'mobileHeight',
+        'altText',
+        'sortOrder',
+        'isActive',
+        'createdAt',
+        'updatedAt'
+      )
+      .upsert({
+        conflictOn: { id },
+        create: {
+          id,
+          pageKey,
+          title,
+          subtitle,
+          ctaLabel,
+          ctaHref,
+          desktopUrl,
+          mobileUrl,
+          desktopWidth,
+          desktopHeight,
+          mobileWidth,
+          mobileHeight,
+          altText,
+          sortOrder,
+          isActive,
+          updatedAt: now,
+        },
+        update: {
+          pageKey,
+          title,
+          subtitle,
+          ctaLabel,
+          ctaHref,
+          desktopUrl,
+          mobileUrl,
+          desktopWidth,
+          desktopHeight,
+          mobileWidth,
+          mobileHeight,
+          altText,
+          sortOrder,
+          isActive,
+          updatedAt: now,
+        },
+      });
 
     await logStoreActivity({
       actorId: actor.id,
@@ -986,16 +1155,18 @@ export const erpExtensionsService = {
       summary: `Menyimpan asset landing page (${pageKey}): ${title}`,
     });
 
-    return res.rows[0];
+    return saved;
   },
 
   async deleteLandingAsset(
     id: string,
     actor: { id: string; email?: string; staffRole?: string | null }
   ) {
-    await this.ensureLandingAssetsTable();
-    const res = await pool.query(`DELETE FROM store.landing_assets WHERE id = $1 RETURNING id`, [id]);
-    if (res.rows.length === 0) {
+    const deleted = await db.orm.store.LandingAsset
+      .where({ id })
+      .select('id')
+      .delete();
+    if (!deleted) {
       throw new AppError('Asset landing page tidak ditemukan.', 404);
     }
     await logStoreActivity({

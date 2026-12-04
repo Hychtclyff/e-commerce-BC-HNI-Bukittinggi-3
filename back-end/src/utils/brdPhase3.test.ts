@@ -1,7 +1,7 @@
 // @ts-ignore - bun:test types provided by bun runtime
-import { describe, it, expect, spyOn, afterEach } from "bun:test";
+import { describe, it, expect, spyOn, beforeEach, afterEach } from "bun:test";
 import axios from "axios";
-import { pool } from "@/prisma/db";
+import { db, pool } from "@/prisma/db";
 import { adminService } from "@/modules/admin/admin.service";
 import { whatsappService } from "@/services/whatsapp.service";
 import { runRestockReminders, sendSeasonalBroadcast } from "@/cron/restockReminder";
@@ -21,6 +21,11 @@ afterEach(() => {
 });
 
 describe("BRD Fase 3: Retention, Restock Cron, Broadcast & Opt-In Unit Tests", () => {
+  beforeEach(() => {
+    const waLogSpy = spyOn(db.orm.store.WaLog, "create").mockResolvedValue({ id: "WA-TEST" } as any);
+    restores.push(() => waLogSpy.mockRestore());
+  });
+
   it("skenario positif & negatif: sendMarketing memakai WA_MARKETING_TOKEN (Nomor B) terpisah dan non-blocking saat error", async () => {
     const cfgSpy = spyOn(adminService, "getConfigValue").mockImplementation(async (key: string, fb = "") => {
       if (key === "WA_PROVIDER") return "FONNTE";

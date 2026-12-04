@@ -231,7 +231,6 @@ export const checkoutService = {
 
       const isAgent = Boolean(
         (user?.hniProfile && user.hniProfile.isVerified) ||
-        (user?.hniProfile && Boolean(user.hniProfile.hniMemberId)) ||
         ["AGENT", "AGEN", "MEMBER", "STOKIS", "DISTRIBUTOR", "LEADER"].includes(
           String(user?.userType || "").toUpperCase()
         )
@@ -239,7 +238,7 @@ export const checkoutService = {
 
       let subtotal = 0;
       let totalTpPoints = 0;
-      const voucherContextItems = [];
+      const voucherContextItems: any[] = [];
 
       for (const item of payload.items) {
         const product = await resolveCheckoutProduct(item);
@@ -361,7 +360,6 @@ export const checkoutService = {
 
       const isAgent = Boolean(
         (user.hniProfile && user.hniProfile.isVerified) ||
-        (user.hniProfile && Boolean(user.hniProfile.hniMemberId)) ||
         ["AGENT", "AGEN", "MEMBER", "STOKIS", "DISTRIBUTOR", "LEADER"].includes(
           String(user.userType || "").toUpperCase()
         )
@@ -430,7 +428,7 @@ export const checkoutService = {
       let discountAmount = 0;
       let appliedVoucherId: string | undefined = undefined;
       if (payload.voucherCode) {
-        const voucherContextItems = [];
+        const voucherContextItems: any[] = [];
         for (const item of processedItems) {
           const p = await db.orm.products.Product.where({ id: item.productId }).first();
           voucherContextItems.push({

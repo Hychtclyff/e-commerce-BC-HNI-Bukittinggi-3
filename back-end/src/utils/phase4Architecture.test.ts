@@ -1,6 +1,6 @@
 // @ts-ignore - bun:test types provided by bun runtime
 import { describe, it, expect, spyOn, afterEach } from "bun:test";
-import { pool } from "@/prisma/db";
+import { db, pool } from "@/prisma/db";
 import { stockMovementService } from "@/modules/store/stockMovement.service";
 import { encryptSecret, decryptSecret, isEncryptedSecret } from "@/utils/secretCrypto";
 import { adminService } from "@/modules/admin/admin.service";
@@ -179,13 +179,16 @@ describe("Fase 4: Dual-Stock Ledger & Secret Encryption Unit Tests", () => {
       expect(decryptSecret("legacy-plaintext-token")).toBe("legacy-plaintext-token");
 
       // Simulasi adminService.getConfigValue mendekripsi secret dari DB secara transparan
-      const poolSpy = spyOn(pool, "query").mockImplementation(async (sql: any) => {
-        if (String(sql).includes("FROM store.system_configs WHERE key = $1")) {
-          return { rows: [{ value: encrypted, isSecret: true }] } as any;
-        }
-        return { rows: [] } as any;
+      const cfgSpy = spyOn(db.orm.store.SystemConfig, "where").mockReturnValue({
+        first: async () => ({ value: encrypted, isSecret: true }),
+      } as any);
+      const assetSpy = spyOn(db.orm.store.SystemAsset, "where").mockReturnValue({
+        first: async () => ({ id: "asset-dummy" }),
+      } as any);
+      restores.push(() => {
+        cfgSpy.mockRestore();
+        assetSpy.mockRestore();
       });
-      restores.push(() => poolSpy.mockRestore());
 
       const resolved = await adminService.getConfigValue("XENDIT_SECRET_KEY_TEST_UNIQUE");
       expect(resolved).toBe(secret);

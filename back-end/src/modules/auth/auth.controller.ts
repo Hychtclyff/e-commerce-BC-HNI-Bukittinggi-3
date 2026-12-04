@@ -28,7 +28,7 @@ export const authController = {
                     phoneNumber: data.phoneNumber,
                     email: data.email,
                     requireOtp: data.requireOtp,
-                    ...(data.appToken ? {
+                    ...('appToken' in data && data.appToken ? {
                         user: data.user,
                         token: data.token,
                         appToken: data.appToken,

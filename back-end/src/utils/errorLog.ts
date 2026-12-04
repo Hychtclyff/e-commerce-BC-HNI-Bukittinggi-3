@@ -1,7 +1,6 @@
 import crypto from "crypto";
-import { pool } from "@/prisma/db";
-
-let errorLogTableEnsured = false;
+import { all, and, or } from "@prisma/orm-postgres/orm-client";
+import { db } from "@/prisma/db";
 
 export interface ErrorLogInput {
   level?: "ERROR" | "WARN" | "FATAL";
@@ -16,33 +15,7 @@ export interface ErrorLogInput {
   metadata?: Record<string, any> | null;
 }
 
-export async function ensureErrorLogTable(): Promise<void> {
-  if (errorLogTableEnsured) return;
-  await pool.query(`CREATE SCHEMA IF NOT EXISTS store`);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS store.error_logs (
-      id VARCHAR(64) PRIMARY KEY,
-      level VARCHAR(16) NOT NULL DEFAULT 'ERROR',
-      source VARCHAR(80) NOT NULL DEFAULT 'API',
-      method VARCHAR(16),
-      path TEXT,
-      status_code INTEGER,
-      message TEXT NOT NULL,
-      stack TEXT,
-      user_id VARCHAR(120),
-      user_email VARCHAR(160),
-      metadata JSONB,
-      resolved BOOLEAN NOT NULL DEFAULT false,
-      resolved_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await pool.query(`
-    CREATE INDEX IF NOT EXISTS idx_error_logs_created_at
-    ON store.error_logs (created_at DESC)
-  `).catch(() => {});
-  errorLogTableEnsured = true;
-}
+export async function ensureErrorLogTable(): Promise<void> {}
 
 /**
  * Records backend/system runtime errors into store.error_logs for Admin Panel inspection.
@@ -50,26 +23,20 @@ export async function ensureErrorLogTable(): Promise<void> {
  */
 export async function logSystemError(input: ErrorLogInput): Promise<void> {
   try {
-    await ensureErrorLogTable();
     const id = `ERR-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
-    await pool.query(
-      `INSERT INTO store.error_logs
-         (id, level, source, method, path, status_code, message, stack, user_id, user_email, metadata)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`,
-      [
-        id,
-        input.level || "ERROR",
-        input.source || "API",
-        input.method || null,
-        input.path || null,
-        input.statusCode ?? null,
-        String(input.message || "Unknown error").slice(0, 2000),
-        input.stack ? String(input.stack).slice(0, 8000) : null,
-        input.userId || null,
-        input.userEmail || null,
-        input.metadata ? JSON.stringify(input.metadata) : null,
-      ]
-    );
+    await db.orm.store.ErrorLog.create({
+      id,
+      level: input.level || "ERROR",
+      source: input.source || "API",
+      method: input.method || null,
+      path: input.path || null,
+      statusCode: input.statusCode ?? null,
+      message: String(input.message || "Unknown error").slice(0, 2000),
+      stack: input.stack ? String(input.stack).slice(0, 8000) : null,
+      userId: input.userId || null,
+      userEmail: input.userEmail || null,
+      metadata: input.metadata ?? null,
+    });
   } catch (err: any) {
     console.warn("[errorLog] Failed to write error log:", err?.message);
   }
@@ -80,56 +47,66 @@ export async function listSystemErrors(opts?: {
   search?: string;
   limit?: number;
 }) {
-  await ensureErrorLogTable();
   const limit = Math.min(Math.max(Number(opts?.limit ?? 100) || 100, 1), 300);
-  const conditions: string[] = [];
-  const params: any[] = [];
+  const search = opts?.search?.trim();
+  const statusFilter =
+    opts?.status === "open" ? false : opts?.status === "resolved" ? true : undefined;
 
-  if (opts?.status === "open") {
-    conditions.push(`resolved = false`);
-  } else if (opts?.status === "resolved") {
-    conditions.push(`resolved = true`);
-  }
-
-  if (opts?.search && opts.search.trim()) {
-    params.push(`%${opts.search.trim()}%`);
-    const idx = params.length;
-    conditions.push(`(message ILIKE $${idx} OR path ILIKE $${idx} OR source ILIKE $${idx})`);
-  }
-
-  params.push(limit);
-  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-
-  const res = await pool.query(
-    `SELECT id, level, source, method, path, status_code AS "statusCode",
-            message, stack, user_id AS "userId", user_email AS "userEmail",
-            metadata, resolved, resolved_at AS "resolvedAt", created_at AS "createdAt"
-     FROM store.error_logs
-     ${whereClause}
-     ORDER BY created_at DESC
-     LIMIT $${params.length}`,
-    params
+  const base = db.orm.store.ErrorLog.select(
+    "id",
+    "level",
+    "source",
+    "method",
+    "path",
+    "statusCode",
+    "message",
+    "stack",
+    "userId",
+    "userEmail",
+    "metadata",
+    "resolved",
+    "resolvedAt",
+    "createdAt"
   );
 
-  return res.rows;
+  if (statusFilter !== undefined || search) {
+    return await base
+      .where((m) => {
+        const statusExpr = statusFilter !== undefined ? m.resolved.eq(statusFilter) : null;
+        const searchExpr = search
+          ? or(
+              m.message.ilike(`%${search}%`),
+              m.path.ilike(`%${search}%`),
+              m.source.ilike(`%${search}%`)
+            )
+          : null;
+        if (statusExpr && searchExpr) return and(statusExpr, searchExpr);
+        return (statusExpr ?? searchExpr)!;
+      })
+      .orderBy((m) => m.createdAt.desc())
+      .limit(limit)
+      .all();
+  }
+
+  return await base
+    .orderBy((m) => m.createdAt.desc())
+    .limit(limit)
+    .all();
 }
 
 export async function setSystemErrorResolved(id: string, resolved: boolean) {
-  await ensureErrorLogTable();
-  const res = await pool.query(
-    `UPDATE store.error_logs
-     SET resolved = $2, resolved_at = CASE WHEN $2 THEN NOW() ELSE NULL END
-     WHERE id = $1
-     RETURNING id, resolved, resolved_at AS "resolvedAt"`,
-    [id, resolved]
-  );
-  return res.rows[0] || null;
+  return await db.orm.store.ErrorLog
+    .where({ id })
+    .select("id", "resolved", "resolvedAt")
+    .update({
+      resolved,
+      resolvedAt: resolved ? new Date().toISOString() : null,
+    });
 }
 
 export async function clearSystemErrors(onlyResolved = true) {
-  await ensureErrorLogTable();
-  const res = onlyResolved
-    ? await pool.query(`DELETE FROM store.error_logs WHERE resolved = true`)
-    : await pool.query(`DELETE FROM store.error_logs`);
-  return { deletedCount: res.rowCount ?? 0 };
+  const deletedCount = onlyResolved
+    ? await db.orm.store.ErrorLog.where({ resolved: true }).deleteAndCount()
+    : await db.orm.store.ErrorLog.where(all()).deleteAndCount();
+  return { deletedCount };
 }

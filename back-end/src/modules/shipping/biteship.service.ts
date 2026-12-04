@@ -1,5 +1,6 @@
 import axios from "axios";
-import { pool } from "@/prisma/db";
+import { or } from "@prisma/orm-postgres/orm-client";
+import { db, pool } from "@/prisma/db";
 import { env } from "@/config/env";
 import { AppError } from "@/utils/AppError";
 import { paymentEvents } from "../payments/paymentEvents";
@@ -36,19 +37,6 @@ async function getOriginPostalCode(): Promise<number> {
     env.STORE_ORIGIN_POSTAL_CODE || "26111"
   );
   return Number(val) || 26111;
-}
-
-export async function ensureBiteshipOrderColumns() {
-  await pool
-    .query(
-      `ALTER TABLE orders.orders
-       ADD COLUMN IF NOT EXISTS biteship_order_id VARCHAR(120),
-       ADD COLUMN IF NOT EXISTS biteship_status VARCHAR(60),
-       ADD COLUMN IF NOT EXISTS biteship_tracking_url TEXT,
-       ADD COLUMN IF NOT EXISTS biteship_price NUMERIC(12,2),
-       ADD COLUMN IF NOT EXISTS biteship_history JSONB NOT NULL DEFAULT '[]'::jsonb`
-    )
-    .catch(() => {});
 }
 
 export interface BiteshipRatesInput {
@@ -119,22 +107,26 @@ export const biteshipService = {
       let itemName = String(item.name || "Produk Tijarah");
 
       if ((unitWeight <= 0 || unitValue <= 0) && (item.productId || item.sku)) {
-        const prodRes = await pool
-          .query(
-            `SELECT name, "normalPrice", "agentPrice", COALESCE(weight_grams, 250) AS "weightGrams"
-             FROM products.products
-             WHERE id = $1 OR ($2::text IS NOT NULL AND sku = $2)
-             LIMIT 1`,
-            [item.productId || "", item.sku || null]
-          )
-          .catch(() => ({ rows: [] as any[] }));
-        if (prodRes.rows[0]) {
-          itemName = prodRes.rows[0].name || itemName;
+        const product = await db.orm.products.Product
+          .where((p) => {
+            if (item.productId && item.sku) {
+              return or(p.id.eq(item.productId), p.sku.eq(item.sku));
+            }
+            if (item.productId) {
+              return p.id.eq(item.productId);
+            }
+            return p.sku.eq(item.sku!);
+          })
+          .select("name", "normalPrice", "agentPrice", "weightGrams")
+          .first()
+          .catch(() => null);
+        if (product) {
+          itemName = product.name || itemName;
           if (unitWeight <= 0) {
-            unitWeight = Number(prodRes.rows[0].weightGrams || 250);
+            unitWeight = Number(product.weightGrams || 250);
           }
           if (unitValue <= 0) {
-            unitValue = Number(prodRes.rows[0].normalPrice || prodRes.rows[0].agentPrice || 50000);
+            unitValue = Number(product.normalPrice || product.agentPrice || 50000);
           }
         }
       }
@@ -278,20 +270,13 @@ export const biteshipService = {
     },
     actor?: { userId?: string; fullName?: string }
   ) {
-    await ensureBiteshipOrderColumns();
-
-    const orderRes = await pool.query(
-      `SELECT o.*, u."fullName" AS "userFullName", u."phoneNumber" AS "userPhone", u.email AS "userEmail"
-       FROM orders.orders o
-       LEFT JOIN core_auth.users u ON u.id = o."userId"
-       WHERE o.id = $1
-       LIMIT 1`,
-      [orderId]
-    );
-    if (orderRes.rows.length === 0) {
+    const order = await db.orm.orders.Order
+      .where({ id: orderId })
+      .include("items")
+      .first();
+    if (!order) {
       throw new AppError("Pesanan tidak ditemukan.", 404);
     }
-    const order = orderRes.rows[0];
 
     if (
       order.paymentStatus !== "PAID" &&
@@ -304,10 +289,15 @@ export const biteshipService = {
       );
     }
 
-    const itemsRes = await pool.query(
-      `SELECT "productName", qty, "unitPrice" FROM orders.order_items WHERE "orderId" = $1`,
-      [orderId]
-    );
+    const user = order.userId
+      ? await db.orm.core_auth.User
+          .where({ id: order.userId })
+          .select("fullName", "phoneNumber", "email")
+          .first()
+          .catch(() => null)
+      : null;
+
+    const orderItems = order.items || [];
 
     const shouldUseBiteship =
       payload.useBiteship === true ||
@@ -340,8 +330,8 @@ export const biteshipService = {
       const destPostal = postalMatch ? Number(postalMatch[1]) : originPostal;
 
       const biteshipItems =
-        itemsRes.rows.length > 0
-          ? itemsRes.rows.map((it) => ({
+        orderItems.length > 0
+          ? orderItems.map((it) => ({
               name: String(it.productName || "Produk Herbal HNI"),
               value: Math.max(1000, Number(it.unitPrice || 50000)),
               weight: 250,
@@ -356,24 +346,27 @@ export const biteshipService = {
               },
             ];
 
-      const storeInfoRes = await pool
-        .query(`SELECT store_name, phone, address FROM store.settings LIMIT 1`)
-        .catch(() => ({ rows: [] as any[] }));
-      const storeSettings = storeInfoRes.rows[0] || {};
+      const [storeSettings, contactSettings] = await Promise.all([
+        db.orm.store.StoreSettings.where({ id: "default" }).first().catch(() => null),
+        db.orm.store.ContactSettings.first().catch(() => null),
+      ]);
+      const storeName = contactSettings?.storeName || storeSettings?.storeName;
+      const storePhone = contactSettings?.phone || contactSettings?.whatsapp;
+      const storeAddress = contactSettings?.address;
 
       try {
         const res = await axios.post(
           `${BITESHIP_BASE_URL}/orders`,
           {
-            shipper_contact_name: storeSettings.store_name || "BC HNI 3 Bukittinggi",
-            shipper_contact_phone: storeSettings.phone || "081267000003",
+            shipper_contact_name: storeName || "BC HNI 3 Bukittinggi",
+            shipper_contact_phone: storePhone || "081267000003",
             shipper_organization: "Tijarah BC HNI 3 Bukittinggi",
-            origin_contact_name: storeSettings.store_name || "Gudang BC HNI 3 Bukittinggi",
-            origin_contact_phone: storeSettings.phone || "081267000003",
-            origin_address: storeSettings.address || "Jl. Raya Bukittinggi - Payakumbuh KM 4, Bukittinggi",
+            origin_contact_name: storeName || "Gudang BC HNI 3 Bukittinggi",
+            origin_contact_phone: storePhone || "081267000003",
+            origin_address: storeAddress || "Jl. Raya Bukittinggi - Payakumbuh KM 4, Bukittinggi",
             origin_postal_code: originPostal,
-            destination_contact_name: order.recipientName || order.userFullName || "Pelanggan",
-            destination_contact_phone: order.recipientPhone || order.userPhone || "08123456789",
+            destination_contact_name: order.recipientName || user?.fullName || "Pelanggan",
+            destination_contact_phone: order.recipientPhone || user?.phoneNumber || "08123456789",
             destination_address: addrText || "Alamat Pengiriman Pelanggan",
             destination_postal_code: destPostal,
             courier_company: courierCompany,
@@ -494,25 +487,26 @@ export const biteshipService = {
    * GET /api/v1/shipping/orders/:id/tracking
    */
   async getOrderTracking(orderId: string) {
-    await ensureBiteshipOrderColumns();
-    const orderRes = await pool.query(
-      `SELECT id, "orderNumber", "orderStatus", "shippingCourier", "trackingNumber",
-              biteship_order_id AS "biteshipOrderId",
-              biteship_status AS "biteshipStatus",
-              biteship_tracking_url AS "biteshipTrackingUrl",
-              biteship_price AS "biteshipPrice",
-              COALESCE(biteship_history, '[]'::jsonb) AS "biteshipHistory"
-       FROM orders.orders
-       WHERE id = $1 OR "orderNumber" = $1 OR slug = $1
-       LIMIT 1`,
-      [orderId]
-    );
-    if (orderRes.rows.length === 0) {
+    const order = await db.orm.orders.Order
+      .where((o) => or(o.id.eq(orderId), o.orderNumber.eq(orderId), o.slug.eq(orderId)))
+      .select(
+        "id",
+        "orderNumber",
+        "orderStatus",
+        "shippingCourier",
+        "trackingNumber",
+        "biteshipOrderId",
+        "biteshipStatus",
+        "biteshipTrackingUrl",
+        "biteshipPrice",
+        "biteshipHistory"
+      )
+      .first();
+    if (!order) {
       throw new AppError("Pesanan tidak ditemukan.", 404);
     }
-    const order = orderRes.rows[0];
     let liveHistory: any[] = Array.isArray(order.biteshipHistory) ? order.biteshipHistory : [];
-    let liveStatus = order.biteshipStatus || null;
+    let liveStatus: string | null = order.biteshipStatus || null;
     let trackingUrl = order.biteshipTrackingUrl || null;
 
     let liveWaybill = order.trackingNumber || null;
@@ -548,24 +542,15 @@ export const biteshipService = {
           trackingUrl !== order.biteshipTrackingUrl ||
           nextOrderStatus !== order.orderStatus
         ) {
-          await pool.query(
-            `UPDATE orders.orders
-             SET biteship_status = $2,
-                 "trackingNumber" = COALESCE($3, "trackingNumber"),
-                 biteship_tracking_url = COALESCE($4, biteship_tracking_url),
-                 biteship_history = $5::jsonb,
-                 "orderStatus" = $6,
-                 "updatedAt" = NOW()
-             WHERE id = $1`,
-            [
-              order.id,
-              liveStatus,
-              liveWaybill,
-              trackingUrl,
-              JSON.stringify(liveHistory),
-              nextOrderStatus,
-            ]
-          );
+          await db.orm.orders.Order
+            .where({ id: order.id })
+            .update({
+              biteshipStatus: liveStatus as any,
+              ...(liveWaybill != null ? { trackingNumber: liveWaybill } : {}),
+              ...(trackingUrl != null ? { biteshipTrackingUrl: trackingUrl } : {}),
+              biteshipHistory: liveHistory,
+              orderStatus: nextOrderStatus,
+            });
         }
       } catch {
         // Return stored history cleanly if Biteship API times out
@@ -587,28 +572,34 @@ export const biteshipService = {
   },
 
   async listBiteshipOrders() {
-    await ensureBiteshipOrderColumns();
-    const res = await pool.query(
-      `SELECT id, "orderNumber", "orderStatus", "shippingCourier", "trackingNumber",
-              biteship_order_id AS "biteshipOrderId",
-              biteship_status AS "biteshipStatus",
-              biteship_tracking_url AS "biteshipTrackingUrl",
-              biteship_price AS "biteshipPrice",
-              "createdAt", "updatedAt"
-       FROM orders.orders
-       WHERE biteship_order_id IS NOT NULL
-       ORDER BY "updatedAt" DESC
-       LIMIT 100`
-    );
-    return res.rows;
+    const orders = await db.orm.orders.Order
+      .where((o) => o.biteshipOrderId.isNotNull())
+      .select(
+        "id",
+        "orderNumber",
+        "orderStatus",
+        "shippingCourier",
+        "trackingNumber",
+        "biteshipOrderId",
+        "biteshipStatus",
+        "biteshipTrackingUrl",
+        "biteshipPrice",
+        "createdAt",
+        "updatedAt"
+      )
+      .orderBy((o) => o.updatedAt.desc())
+      .limit(100)
+      .all();
+    return orders.map((o) => ({
+      ...o,
+      biteshipPrice: o.biteshipPrice != null ? Number(o.biteshipPrice) : null,
+    }));
   },
 
   /**
    * POST /api/v1/webhooks/biteship (Webhook Status & Price Update Real-Time)
    */
   async handleWebhook(payload: any) {
-    await ensureBiteshipOrderColumns();
-
     // Biteship ping / verification check
     if (!payload || (!payload.order_id && !payload.courier_waybill_id && !payload.status && !payload.event)) {
       return { ok: true, message: "Biteship webhook active" };
@@ -629,24 +620,42 @@ export const biteshipService = {
         ? Number(payload.courier_price)
         : null;
 
-    const orderRes = await pool.query(
-      `SELECT id, "userId", "orderNumber", slug, "orderStatus", "paymentStatus", "shippingCost"
-       FROM orders.orders
-       WHERE ($1::text IS NOT NULL AND biteship_order_id = $1)
-          OR ($2::text IS NOT NULL AND "trackingNumber" = $2)
-       LIMIT 1`,
-      [biteshipOrderId, waybillId]
-    );
+    const order =
+      biteshipOrderId || waybillId
+        ? await db.orm.orders.Order
+            .where((o) => {
+              if (biteshipOrderId && waybillId) {
+                return or(
+                  o.biteshipOrderId.eq(biteshipOrderId as any),
+                  o.trackingNumber.eq(waybillId)
+                );
+              }
+              if (biteshipOrderId) {
+                return o.biteshipOrderId.eq(biteshipOrderId as any);
+              }
+              return o.trackingNumber.eq(waybillId!);
+            })
+            .select(
+              "id",
+              "userId",
+              "orderNumber",
+              "slug",
+              "orderStatus",
+              "paymentStatus",
+              "shippingCost",
+              "recipientPhone",
+              "recipientName"
+            )
+            .first()
+        : null;
 
-    if (orderRes.rows.length === 0) {
+    if (!order) {
       return {
         ok: true,
         matched: false,
         message: "Order tidak ditemukan untuk webhook Biteship ini.",
       };
     }
-
-    const order = orderRes.rows[0];
     let nextOrderStatus = order.orderStatus;
     if (["confirmed", "allocated", "picking_up", "picked", "dropping_off"].includes(rawStatus)) {
       nextOrderStatus = "SHIPPED";
@@ -749,21 +758,16 @@ export const biteshipService = {
     if (env.NODE_ENV === "production") {
       throw new AppError("Simulasi Biteship hanya tersedia di mode non-production.", 403);
     }
-    await ensureBiteshipOrderColumns();
 
-    const orderRes = await pool.query(
-      `SELECT id, "orderNumber", "trackingNumber", biteship_order_id, biteship_status
-       FROM orders.orders
-       WHERE id = $1 OR "orderNumber" = $1 OR slug = $1
-       LIMIT 1`,
-      [orderId]
-    );
-    if (orderRes.rows.length === 0) {
+    const order = await db.orm.orders.Order
+      .where((o) => or(o.id.eq(orderId), o.orderNumber.eq(orderId), o.slug.eq(orderId)))
+      .select("id", "orderNumber", "trackingNumber", "biteshipOrderId", "biteshipStatus")
+      .first();
+    if (!order) {
       throw new AppError("Pesanan tidak ditemukan.", 404);
     }
-    const order = orderRes.rows[0];
     const sequence = ["confirmed", "allocated", "picking_up", "picked", "dropping_off", "delivered"];
-    const current = String(order.biteship_status || "").toLowerCase();
+    const current = String(order.biteshipStatus || "").toLowerCase();
     const curIdx = sequence.indexOf(current);
     const nextStatus =
       targetStatus && targetStatus.trim()
@@ -774,15 +778,17 @@ export const biteshipService = {
             ? "delivered"
             : "confirmed";
 
-    let bsOrderId = order.biteship_order_id;
+    let bsOrderId: string | null = order.biteshipOrderId;
     let waybill = order.trackingNumber;
     if (!bsOrderId && !waybill) {
       bsOrderId = `SIM-BS-${order.id.slice(0, 8).toUpperCase()}`;
       waybill = `SIM-RESI-${Date.now().toString().slice(-6)}`;
-      await pool.query(
-        `UPDATE orders.orders SET biteship_order_id = $2, "trackingNumber" = $3 WHERE id = $1`,
-        [order.id, bsOrderId, waybill]
-      );
+      await db.orm.orders.Order
+        .where({ id: order.id })
+        .update({
+          biteshipOrderId: bsOrderId as any,
+          trackingNumber: waybill,
+        });
     }
 
     return this.handleWebhook({

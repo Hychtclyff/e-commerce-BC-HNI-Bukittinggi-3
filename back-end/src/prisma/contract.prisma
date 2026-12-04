@@ -10,9 +10,13 @@ namespace core_auth {
     passwordHash  String?
     userType      String   @default("CUSTOMER")
     isActive      Boolean? @default(true)
-    isDeleted     Boolean? @default(false)
-    deletedAt     TimestamptzString?
-    createdAt     TimestamptzString @default(now())
+    isDeleted         Boolean?           @default(false)
+    deletedAt         TimestamptzString?
+    avatarUrl         String?
+    position          VarChar(100)?
+    waMarketingOptIn  Boolean            @default(true) @map("wa_marketing_opt_in")
+    lastMarketingWaAt TimestamptzString? @map("last_marketing_wa_at")
+    createdAt         TimestamptzString  @default(now())
     updatedAt     temporal.updatedAtString()
 
     hniProfile    HNIProfile?
@@ -34,7 +38,13 @@ namespace core_auth {
     uplineName    String?
     rank          String?  
     rankMarketing String?  
-    isVerified    Boolean  @default(false) // by admin, to activate user
+    isVerified             Boolean  @default(false) // by admin, to activate user
+    totalPointsTP          Int      @default(0)
+    pendingWaNotified      Boolean  @default(false) @map("pending_wa_notified")
+    submittedPhone         VarChar(40)? @map("submitted_phone")
+    verificationStatus     VarChar(30)? @default("VERIFIED") @map("verification_status")
+    verificationNotes      String?  @map("verification_notes")
+    verificationCandidates Jsonb    @default(dbgenerated("'[]'::jsonb")) @map("verification_candidates")
 
     createdAt     TimestamptzString @default(now())
     updatedAt     temporal.updatedAtString()
@@ -115,6 +125,18 @@ namespace core_auth {
 
     @@map("addresses")
     @@index([userId])
+  }
+
+  model PasswordReset {
+    id        String             @id
+    userId    String             @map("user_id")
+    email     String
+    tokenHash String             @map("token_hash")
+    expiresAt TimestamptzString  @map("expires_at")
+    usedAt    TimestamptzString? @map("used_at")
+    createdAt TimestamptzString  @default(now()) @map("created_at")
+
+    @@map("password_resets")
   }
 }
 
@@ -246,6 +268,9 @@ namespace products {
     rewardPoints         Int      @default(0)     @map("reward_points")
     physicalStock        Int      @default(0)     @map("physical_stock")
     pointStock           Int      @default(0)     @map("point_stock")
+    unit                 VarChar(40)? @default("Pcs")
+    weightGrams          Int      @default(250)   @map("weight_grams")
+    restockCycleDays     Int?     @map("restock_cycle_days")
     createdAt            TimestamptzString @default(now())
     updatedAt            temporal.updatedAtString()
 
@@ -253,6 +278,46 @@ namespace products {
     @@index([sku])
     @@index([category])
     @@index([parentProductId])
+  }
+
+  model Review {
+    id                 String            @id
+    productId          String            @map("product_id")
+    knowledgeId        String?           @map("knowledge_id")
+    userId             String?           @map("user_id")
+    orderId            String?           @map("order_id")
+    userName           String            @map("user_name")
+    authorRole         String?           @map("author_role")
+    source             String            @default("CUSTOMER")
+    rating             Int
+    comment            String?
+    isVerifiedPurchase Boolean           @default(false) @map("is_verified_purchase")
+    createdAt          TimestamptzString @default(now()) @map("created_at")
+    updatedAt          TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("reviews")
+    @@check(expression: "rating >= 1 AND rating <= 5", name: "chk_reviews_rating_range")
+  }
+
+  model Category {
+    id          String            @id
+    name        String            @unique
+    slug        String            @unique
+    description String?
+    isActive    Boolean           @default(true) @map("is_active")
+    createdAt   TimestamptzString @default(now()) @map("created_at")
+
+    @@map("categories")
+  }
+
+  model Unit {
+    id        String            @id
+    code      String            @unique
+    name      String
+    isActive  Boolean           @default(true) @map("is_active")
+    createdAt TimestamptzString @default(now()) @map("created_at")
+
+    @@map("units")
   }
 }
 
@@ -293,9 +358,26 @@ namespace orders {
     hsisPostedAt        TimestamptzString?
     invoiceId           String?  @unique @map("invoice_id")
     sourceChannel       String   @default("ONLINE") @map("source_channel") // ONLINE | OFFLINE_HSIS
-    hsisMemberId        String?  @map("hsis_member_id")
-    hsisCustomerName    String?  @map("hsis_customer_name")
-    hsisSaleType        String?  @map("hsis_sale_type") // MLM
+    hsisMemberId          String?            @map("hsis_member_id")
+    hsisCustomerName      String?            @map("hsis_customer_name")
+    hsisSaleType          String?            @map("hsis_sale_type") // MLM
+    actedByUserId         String?            @map("acted_by_user_id")
+    actedByName           String?            @map("acted_by_name")
+    actedBySignatureCode  String?            @map("acted_by_signature_code")
+    cashReceived          Float?             @map("cash_received")
+    refundBankName        String?            @map("refund_bank_name")
+    refundAccountNumber   String?            @map("refund_account_number")
+    refundAccountName     String?            @map("refund_account_name")
+    refundProofUrl        String?            @map("refund_proof_url")
+    printStatus           VarChar(20)        @default("NOT_PRINTED") @map("print_status")
+    printedAt             TimestamptzString? @map("printed_at")
+    refundConfirmedByUser Boolean            @default(false) @map("refund_confirmed_by_user")
+    refundConfirmedAt     TimestamptzString? @map("refund_confirmed_at")
+    biteshipOrderId       VarChar(120)?      @map("biteship_order_id")
+    biteshipStatus        VarChar(60)?       @map("biteship_status")
+    biteshipTrackingUrl   String?            @map("biteship_tracking_url")
+    biteshipPrice         Numeric(12, 2)?    @map("biteship_price")
+    biteshipHistory       Jsonb              @default(dbgenerated("'[]'::jsonb")) @map("biteship_history")
 
     createdAt           TimestamptzString @default(now())
     updatedAt           temporal.updatedAtString()
@@ -330,6 +412,24 @@ namespace orders {
     @@map("order_items")
     @@index([orderId])
   }
+
+  model OrderReturn {
+    id           String            @id
+    orderId      String            @map("order_id")
+    orderNumber  String            @map("order_number")
+    userId       String            @map("user_id")
+    reason       String
+    description  String
+    evidenceUrl  String?           @map("evidence_url")
+    status       String            @default("PENDING")
+    adminNotes   String?           @map("admin_notes")
+    refundAmount Float             @default(0) @map("refund_amount")
+    processedBy  String?           @map("processed_by")
+    createdAt    TimestamptzString @default(now()) @map("created_at")
+    updatedAt    TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("order_returns")
+  }
 }
 
 namespace notifications {
@@ -348,5 +448,542 @@ namespace notifications {
     @@index([userId, isRead])
     @@index([category])
     @@index([createdAt])
+  }
+}
+
+namespace store {
+  model Agent {
+    id                String             @id
+    name              String
+    hniId             String?            @map("hni_id")
+    phone             String?
+    email             String?
+    rank              String?            @default("AB")
+    tier              String?            @default("BC_3")
+    status            String?            @default("ACTIVE")
+    role              String?            @default("AGEN_HNI")
+    sourceChannel     String             @default("TIJARAH") @map("source_channel")
+    isRegisteredUser  Boolean            @default(false) @map("is_registered_user")
+    linkedUserId      String?            @map("linked_user_id")
+    totalOrders       Int                @default(0) @map("total_orders")
+    totalSpent        Float              @default(0) @map("total_spent")
+    totalTpPoints     Int                @default(0) @map("total_tp_points")
+    lastTransactionAt TimestamptzString? @map("last_transaction_at")
+    lastLogin         TimestamptzString? @map("last_login")
+    passwordHash      String?            @map("password_hash")
+    createdAt         TimestamptzString  @default(now()) @map("created_at")
+    updatedAt         TimestamptzString  @default(now()) @map("updated_at")
+
+    @@map("agents")
+    @@index([linkedUserId], name: "idx_store_agents_linked_user_id")
+  }
+
+  model Device {
+    id             String             @id
+    name           String
+    type           String?
+    deviceType     String?            @map("device_type")
+    model          String?
+    paperWidth     String?            @default("80mm") @map("paper_width")
+    connectionType String?            @default("USB") @map("connection_type")
+    ipAddress      String?            @map("ip_address")
+    port           Int?               @default(9100)
+    location       String?            @default("Meja Kasir")
+    status         String?            @default("OFFLINE")
+    isDefault      Boolean?           @default(false) @map("is_default")
+    lastPing       TimestamptzString? @map("last_ping")
+    createdAt      TimestamptzString  @default(now()) @map("created_at")
+    updatedAt      TimestamptzString  @default(now()) @map("updated_at")
+
+    @@map("devices")
+  }
+
+  model DeliveryMethod {
+    id                String            @id
+    name              String
+    code              String
+    type              String?           @default("TRAVEL_EXPEDITION")
+    verificationFlow  String?           @default("USER_VERIFY_DIRECT") @map("verification_flow")
+    description       String?
+    isActive          Boolean           @default(true) @map("is_active")
+    estimatedTime     String?           @map("estimated_time")
+    estimatedDays     String?           @map("estimated_days")
+    baseCost          Float             @default(0) @map("base_cost")
+    baseFee           Float             @default(0) @map("base_fee")
+    destinationArea   String?           @map("destination_area")
+    pricingMode       String            @default("FLAT") @map("pricing_mode")
+    zoneRates         Jsonb             @default(dbgenerated("'[]'::jsonb")) @map("zone_rates")
+    providerCode      String?           @map("provider_code")
+    deliveryCategory  String            @default("SHIPPING_AGGREGATOR") @map("delivery_category")
+    originPoolName    String?           @map("origin_pool_name")
+    originPoolAddress String?           @map("origin_pool_address")
+    poolStops         Jsonb             @default(dbgenerated("'[]'::jsonb")) @map("pool_stops")
+    travelFeeMode     String            @default("PREPAID") @map("travel_fee_mode")
+    createdAt         TimestamptzString @default(now()) @map("created_at")
+    updatedAt         TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("delivery_methods")
+  }
+
+  model News {
+    id               String             @id
+    title            String
+    titleEn          String?            @map("title_en")
+    slug             String?
+    summary          String?
+    summaryEn        String?            @map("summary_en")
+    content          String?
+    contentEn        String?            @map("content_en")
+    category         String?            @default("INFO")
+    tags             String[]           @default([])
+    taggedProductIds Jsonb              @default(dbgenerated("'[]'::jsonb")) @map("tagged_product_ids")
+    thumbnailUrl     String?            @map("thumbnail_url")
+    status           String?            @default("PUBLISHED")
+    authorName       String?            @map("author_name")
+    publishedAt      TimestamptzString? @default(now()) @map("published_at")
+    createdAt        TimestamptzString  @default(now()) @map("created_at")
+    updatedAt        TimestamptzString  @default(now()) @map("updated_at")
+
+    @@map("news")
+  }
+
+  model Merchant {
+    id              String            @id
+    name            String
+    code            String?
+    type            String?           @default("BRANCH")
+    phone           String?
+    address         String?
+    picName         String?           @map("pic_name")
+    status          String?           @default("ACTIVE")
+    profitShareRate Float?            @default(10) @map("profit_share_rate")
+    createdAt       TimestamptzString @default(now()) @map("created_at")
+    updatedAt       TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("merchants")
+  }
+
+  model NonHniProduct {
+    id         String            @id
+    merchantId String?           @map("merchant_id")
+    name       String
+    sku        String?
+    category   String?
+    price      Float             @default(0)
+    stock      Int               @default(0)
+    unit       String?           @default("PCS")
+    createdAt  TimestamptzString @default(now()) @map("created_at")
+    updatedAt  TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("non_hni_products")
+  }
+
+  model StockMovement {
+    id                String            @id
+    productId         String            @map("product_id")
+    productName       String            @map("product_name")
+    movementType      String            @map("movement_type")
+    qty               Int
+    targetProductId   String?           @map("target_product_id")
+    addedChildQty     Int               @default(0) @map("added_child_qty")
+    recipientOrDebtor String?           @map("recipient_or_debtor")
+    notes             String?
+    hsisSyncStatus    String            @default("NOT_APPLICABLE") @map("hsis_sync_status")
+    hsisInvoiceId     String?           @map("hsis_invoice_id")
+    actorId           String?           @map("actor_id")
+    actorEmail        String?           @map("actor_email")
+    createdAt         TimestamptzString @default(now()) @map("created_at")
+
+    @@map("stock_movements")
+  }
+
+  model WaLog {
+    id               String            @id
+    channel          String            @default("TRANSACTIONAL")
+    provider         String            @default("MOCK")
+    targetPhone      String            @map("target_phone")
+    redirectedToTest Boolean           @default(false) @map("redirected_to_test")
+    status           String            @default("SENT")
+    message          String
+    errorReason      String?           @map("error_reason")
+    createdAt        TimestamptzString @default(now()) @map("created_at")
+
+    @@map("wa_logs")
+  }
+
+  model Esignature {
+    id               String            @id
+    userId           String?           @map("user_id")
+    staffId          String?           @map("staff_id")
+    title            String?
+    signerName       String            @map("signer_name")
+    signerRole       String?           @map("signer_role")
+    verificationCode String?           @map("verification_code")
+    payloadHash      String?           @map("payload_hash")
+    signatureImage   String?           @map("signature_image")
+    status           String?           @default("ACTIVE")
+    createdAt        TimestamptzString @default(now()) @map("created_at")
+
+    @@map("esignatures")
+  }
+
+  model ProductKnowledge {
+    id              String            @id
+    productId       String?           @map("product_id")
+    name            String
+    hniCode         String?           @map("hni_code")
+    category        String?
+    benefits        String[]          @default([])
+    composition     String[]          @default([])
+    bpomNumber      String?           @map("bpom_number")
+    halalStatus     String?           @map("halal_status")
+    usageGuidelines String?           @map("usage_guidelines")
+    imageUrl        String?           @map("image_url")
+    galleryUrls     String[]          @default([]) @map("gallery_urls")
+    createdAt       TimestamptzString @default(now()) @map("created_at")
+    updatedAt       TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("product_knowledge")
+  }
+
+  model ProductTestimonial {
+    id         String            @id
+    productId  String            @map("product_id")
+    authorName String            @map("author_name")
+    authorRank String?           @map("author_rank")
+    rating     Int               @default(5)
+    comment    String?
+    createdAt  TimestamptzString @default(now()) @map("created_at")
+
+    @@map("product_testimonials")
+  }
+
+  model HsisEndpoint {
+    id            String            @id
+    name          String
+    route         String
+    method        String            @default("GET")
+    description   String?
+    controller    String
+    handlerAction String            @map("handler_action")
+    headers       Jsonb?            @default(dbgenerated("'{}'::jsonb"))
+    isActive      Boolean           @default(true) @map("is_active")
+    createdAt     TimestamptzString @default(now()) @map("created_at")
+    updatedAt     TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("hsis_endpoints")
+  }
+
+  model StockPointReconciliation {
+    id                  String            @id
+    productId           String            @map("product_id")
+    physicalStockBefore Int               @default(0) @map("physical_stock_before")
+    pointStockBefore    Int               @default(0) @map("point_stock_before")
+    adjustedPoint       Int               @default(0) @map("adjusted_point")
+    reason              String?
+    notes               String?
+    createdAt           TimestamptzString @default(now()) @map("created_at")
+
+    @@map("stock_point_reconciliations")
+  }
+
+  model ContactMessage {
+    id         String           @id
+    name       String
+    email      String?
+    phone      String?
+    subject    String
+    message    String
+    status     String?          @default("NEW")
+    adminNotes String?          @map("admin_notes")
+    createdAt  TimestampString? @default(now()) @map("created_at")
+    updatedAt  TimestampString? @default(now()) @map("updated_at")
+
+    @@map("contact_messages")
+  }
+
+  model ContactSettings {
+    id               String           @id
+    storeName        String           @map("store_name")
+    whatsapp         String?
+    phone            String?
+    email            String?
+    address          String?
+    operationalHours String?          @map("operational_hours")
+    updatedAt        TimestampString? @default(now()) @map("updated_at")
+
+    @@map("contact_settings")
+  }
+
+  model HsisSession {
+    id              String           @id
+    tokenEncrypted  String           @map("token_encrypted")
+    cookieEncrypted String?          @map("cookie_encrypted")
+    tokenPreview    String?          @map("token_preview")
+    sourceMethod    String?          @default("MANUAL_TOKEN") @map("source_method")
+    status          String?          @default("ACTIVE")
+    expiresAt       TimestampString? @map("expires_at")
+    lastVerifiedAt  TimestampString? @map("last_verified_at")
+    updatedAt       TimestampString? @default(now()) @map("updated_at")
+
+    @@map("hsis_sessions")
+  }
+
+  model MediaAsset {
+    id          String            @id
+    fileName    String
+    mimeType    String
+    sizeBytes   Int
+    category    String            @default("GENERAL")
+    bucket      String
+    storagePath String
+    publicUrl   String?
+    isPrivate   Boolean           @default(false)
+    entityId    String?
+    uploadedBy  String?
+    createdAt   TimestamptzString @default(now())
+
+    @@map("media_assets")
+  }
+
+  model CashierShift {
+    id                String             @id
+    cashierId         String             @map("cashier_id")
+    cashierName       String             @map("cashier_name")
+    deviceId          String?            @map("device_id")
+    openingCash       Float              @default(0) @map("opening_cash")
+    closingCash       Float?             @map("closing_cash")
+    expectedCash      Float              @default(0) @map("expected_cash")
+    cashDifference    Float              @default(0) @map("cash_difference")
+    totalCashSales    Float              @default(0) @map("total_cash_sales")
+    totalNonCashSales Float              @default(0) @map("total_non_cash_sales")
+    totalTransactions Int                @default(0) @map("total_transactions")
+    status            String             @default("OPEN")
+    notes             String?
+    openedAt          TimestamptzString  @default(now()) @map("opened_at")
+    closedAt          TimestamptzString? @map("closed_at")
+
+    @@map("cashier_shifts")
+  }
+
+  model Supplier {
+    id            String            @id
+    code          String
+    name          String
+    contactPerson String?           @map("contact_person")
+    phone         String?
+    email         String?
+    address       String?
+    notes         String?
+    isActive      Boolean           @default(true) @map("is_active")
+    createdAt     TimestamptzString @default(now()) @map("created_at")
+    updatedAt     TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("suppliers")
+  }
+
+  model PurchaseOrder {
+    id            String             @id
+    poNumber      String             @map("po_number")
+    supplierId    String?            @map("supplier_id")
+    supplierName  String?            @map("supplier_name")
+    supplier      String?
+    totalItems    Int                @default(0) @map("total_items")
+    status        String             @default("ORDERED")
+    paymentStatus String             @default("UNPAID") @map("payment_status")
+    subtotal      Float              @default(0)
+    taxAmount     Float              @default(0) @map("tax_amount")
+    totalAmount   Float              @default(0) @map("total_amount")
+    paidAmount    Float              @default(0) @map("paid_amount")
+    dueDate       TimestamptzString? @map("due_date")
+    items         Jsonb              @default(dbgenerated("'[]'::jsonb"))
+    itemsJson     Jsonb              @default(dbgenerated("'[]'::jsonb")) @map("items_json")
+    notes         String?
+    createdBy     String?            @map("created_by")
+    receivedAt    TimestamptzString? @map("received_at")
+    createdAt     TimestamptzString  @default(now()) @map("created_at")
+    updatedAt     TimestamptzString  @default(now()) @map("updated_at")
+
+    @@map("purchase_orders")
+  }
+
+  model AuditLog {
+    id         String            @id
+    actorId    String?           @map("actor_id")
+    actorEmail String?           @map("actor_email")
+    actorRole  String?           @map("actor_role")
+    action     String
+    module     String
+    entityId   String?           @map("entity_id")
+    summary    String
+    metadata   Jsonb?
+    createdAt  TimestamptzString @default(now()) @map("created_at")
+
+    @@map("audit_logs")
+  }
+
+  model StoreSettings {
+    id                 String            @id
+    storeName          String            @default("BC HNI Bukittinggi 3") @map("store_name")
+    storeTagline       String?           @map("store_tagline")
+    isOpen             Boolean           @default(true) @map("is_open")
+    taxRatePercent     Float             @default(0) @map("tax_rate_percent")
+    serviceFee         Float             @default(0) @map("service_fee")
+    minOrderAmount     Float             @default(0) @map("min_order_amount")
+    autoCancelMinutes  Int               @default(1440) @map("auto_cancel_minutes")
+    manualBankAccounts Jsonb             @default(dbgenerated("'[]'::jsonb")) @map("manual_bank_accounts")
+    updatedBy          String?           @map("updated_by")
+    updatedAt          TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("store_settings")
+  }
+
+  model SystemConfig {
+    key         String            @id
+    category    String            @default("GENERAL")
+    label       String
+    value       String            @default("")
+    isSecret    Boolean           @default(false) @map("is_secret")
+    description String?
+    updatedAt   TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("system_configs")
+  }
+
+  model SystemAsset {
+    id        Uuid              @id @default(dbgenerated("gen_random_uuid()"))
+    assetKey  String            @unique @map("asset_key")
+    category  String            @default("BRAND")
+    label     String
+    imageUrl  String            @default("") @map("image_url")
+    altText   String?           @map("alt_text")
+    isActive  Boolean           @default(true) @map("is_active")
+    updatedAt TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("system_assets")
+  }
+
+  model AdminServiceSubscription {
+    id              String            @id
+    name            String
+    category        String            @default("LIBRARY_OTHER")
+    planName        String            @default("Free Tier") @map("plan_name")
+    billingCycle    String            @default("MONTHLY") @map("billing_cycle")
+    currency        String            @default("IDR")
+    costAmount      Numeric(12, 2)    @default(0) @map("cost_amount")
+    status          String            @default("ACTIVE")
+    nextBillingDate DateString?       @map("next_billing_date")
+    billingUrl      String?           @map("billing_url")
+    notes           String?
+    createdAt       TimestamptzString @default(now()) @map("created_at")
+    updatedAt       TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("admin_service_subscriptions")
+  }
+
+  model Wishlist {
+    id        String            @id
+    userId    String            @map("user_id")
+    productId String            @map("product_id")
+    createdAt TimestamptzString @default(now()) @map("created_at")
+
+    @@map("wishlists")
+    @@unique([userId, productId])
+  }
+
+  model LandingAsset {
+    id            String            @id
+    pageKey       String            @map("page_key")
+    title         String
+    subtitle      String?
+    ctaLabel      String?           @map("cta_label")
+    ctaHref       String?           @map("cta_href")
+    desktopUrl    String            @map("desktop_url")
+    mobileUrl     String?           @map("mobile_url")
+    desktopWidth  Int?              @map("desktop_width")
+    desktopHeight Int?              @map("desktop_height")
+    mobileWidth   Int?              @map("mobile_width")
+    mobileHeight  Int?              @map("mobile_height")
+    altText       String?           @map("alt_text")
+    sortOrder     Int               @default(0) @map("sort_order")
+    isActive      Boolean           @default(true) @map("is_active")
+    createdAt     TimestamptzString @default(now()) @map("created_at")
+    updatedAt     TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("landing_assets")
+  }
+
+  model ErrorLog {
+    id         String             @id
+    level      String             @default("ERROR")
+    source     String             @default("API")
+    method     String?
+    path       String?
+    statusCode Int?               @map("status_code")
+    message    String
+    stack      String?
+    userId     String?            @map("user_id")
+    userEmail  String?            @map("user_email")
+    metadata   Jsonb?
+    resolved   Boolean            @default(false)
+    resolvedAt TimestamptzString? @map("resolved_at")
+    createdAt  TimestamptzString  @default(now()) @map("created_at")
+
+    @@map("error_logs")
+    @@index([createdAt], name: "idx_error_logs_created_at")
+  }
+
+  model DevTestSchema {
+    id             String            @id
+    code           String
+    module         String
+    title          String
+    endpoint       String?
+    expectedResult String?           @map("expected_result")
+    status         String            @default("UNTESTED")
+    isNewRequest   Boolean           @default(false) @map("is_new_request")
+    createdAt      TimestamptzString @default(now()) @map("created_at")
+    updatedAt      TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("dev_test_schemas")
+  }
+
+  model DevBugNote {
+    id                 String            @id
+    schemaId           String?           @map("schema_id")
+    schemaCode         String?           @map("schema_code")
+    schemaTitle        String?           @map("schema_title")
+    title              String
+    severity           String            @default("MEDIUM")
+    status             String            @default("OPEN")
+    noteType           String            @default("BUG") @map("note_type")
+    currentUrl         String?           @map("current_url")
+    stepsOrNote        String            @map("steps_or_note")
+    expectedBehavior   String?           @map("expected_behavior")
+    actualBehavior     String?           @map("actual_behavior")
+    logsJson           Jsonb?            @map("logs_json")
+    verificationStatus String            @default("PENDING_TEST") @map("verification_status")
+    verificationNote   String?           @map("verification_note")
+    rootCause          String?           @map("root_cause")
+    solution           String?
+    parentBugId        String?           @map("parent_bug_id")
+    errorFlow          String?           @map("error_flow")
+    createdAt          TimestamptzString @default(now()) @map("created_at")
+    updatedAt          TimestamptzString @default(now()) @map("updated_at")
+
+    @@map("dev_bug_notes")
+  }
+
+  model DevPlaywrightRecording {
+    id             String            @id
+    name           String
+    schemaId       String?           @map("schema_id")
+    startUrl       String?           @map("start_url")
+    stepsJson      Jsonb             @default(dbgenerated("'[]'::jsonb")) @map("steps_json")
+    apiHitsJson    Jsonb             @default(dbgenerated("'[]'::jsonb")) @map("api_hits_json")
+    playwrightSpec String            @map("playwright_spec")
+    createdAt      TimestamptzString @default(now()) @map("created_at")
+
+    @@map("dev_playwright_recordings")
   }
 }

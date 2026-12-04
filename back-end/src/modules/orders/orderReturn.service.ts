@@ -1,47 +1,60 @@
 import crypto from 'crypto';
-import { pool } from '@/prisma/db';
+import { or } from '@prisma/orm-postgres/orm-client';
+import { db } from '@/prisma/db';
 import { AppError } from '@/utils/AppError';
 
 export const orderReturnService = {
   async getUserReturns(userId: string) {
-    const res = await pool.query(
-      `SELECT id, order_id AS "orderId", order_number AS "orderNumber", user_id AS "userId",
-              reason, description, evidence_url AS "evidenceUrl", status,
-              admin_notes AS "adminNotes", refund_amount AS "refundAmount",
-              created_at AS "createdAt", updated_at AS "updatedAt"
-       FROM orders.order_returns
-       WHERE user_id = $1
-       ORDER BY created_at DESC`,
-      [userId]
-    );
-    return res.rows;
+    return db.orm.orders.OrderReturn
+      .where({ userId })
+      .select(
+        'id',
+        'orderId',
+        'orderNumber',
+        'userId',
+        'reason',
+        'description',
+        'evidenceUrl',
+        'status',
+        'adminNotes',
+        'refundAmount',
+        'createdAt',
+        'updatedAt'
+      )
+      .orderBy((r) => r.createdAt.desc())
+      .all();
   },
 
   async getOrderReturn(orderIdOrSlug: string, userId: string) {
-    const orderRes = await pool.query(
-      `SELECT id, "userId" FROM orders.orders WHERE id = $1 OR slug = $1 OR "orderNumber" = $1 LIMIT 1`,
-      [orderIdOrSlug]
-    );
-    if (orderRes.rows.length === 0) {
+    const order = await db.orm.orders.Order
+      .where((o) => or(o.id.eq(orderIdOrSlug), o.slug.eq(orderIdOrSlug), o.orderNumber.eq(orderIdOrSlug)))
+      .select('id', 'userId')
+      .first();
+    if (!order) {
       throw new AppError('Pesanan tidak ditemukan.', 404);
     }
-    const order = orderRes.rows[0];
     if (order.userId !== userId) {
       throw new AppError('Anda tidak berhak mengakses pesanan ini.', 403);
     }
 
-    const res = await pool.query(
-      `SELECT id, order_id AS "orderId", order_number AS "orderNumber", user_id AS "userId",
-              reason, description, evidence_url AS "evidenceUrl", status,
-              admin_notes AS "adminNotes", refund_amount AS "refundAmount",
-              created_at AS "createdAt", updated_at AS "updatedAt"
-       FROM orders.order_returns
-       WHERE order_id = $1
-       ORDER BY created_at DESC
-       LIMIT 1`,
-      [order.id]
-    );
-    return res.rows[0] || null;
+    return db.orm.orders.OrderReturn
+      .where({ orderId: order.id })
+      .select(
+        'id',
+        'orderId',
+        'orderNumber',
+        'userId',
+        'reason',
+        'description',
+        'evidenceUrl',
+        'status',
+        'adminNotes',
+        'refundAmount',
+        'createdAt',
+        'updatedAt'
+      )
+      .orderBy((r) => r.createdAt.desc())
+      .first();
   },
 
   async createOrderReturn(
@@ -49,18 +62,14 @@ export const orderReturnService = {
     userId: string,
     payload: { reason: string; description: string; evidenceUrl?: string }
   ) {
-    const orderRes = await pool.query(
-      `SELECT id, "orderNumber", "userId", "orderStatus", "totalAmount"
-       FROM orders.orders
-       WHERE id = $1 OR slug = $1 OR "orderNumber" = $1
-       LIMIT 1`,
-      [orderIdOrSlug]
-    );
-    if (orderRes.rows.length === 0) {
+    const order = await db.orm.orders.Order
+      .where((o) => or(o.id.eq(orderIdOrSlug), o.slug.eq(orderIdOrSlug), o.orderNumber.eq(orderIdOrSlug)))
+      .select('id', 'orderNumber', 'userId', 'orderStatus', 'totalAmount')
+      .first();
+    if (!order) {
       throw new AppError('Pesanan tidak ditemukan.', 404);
     }
 
-    const order = orderRes.rows[0];
     if (order.userId !== userId) {
       throw new AppError('Anda tidak berhak mengajukan retur untuk pesanan ini.', 403);
     }
@@ -77,40 +86,46 @@ export const orderReturnService = {
       throw new AppError('Foto bukti retur wajib diunggah sebelum mengajukan retur.', 400);
     }
 
-    const existing = await pool.query(
-      `SELECT id, status FROM orders.order_returns WHERE order_id = $1 AND status = 'PENDING' LIMIT 1`,
-      [order.id]
-    );
-    if (existing.rows.length > 0) {
+    const existing = await db.orm.orders.OrderReturn
+      .where({ orderId: order.id, status: 'PENDING' })
+      .select('id', 'status')
+      .first();
+    if (existing) {
       throw new AppError('Pengajuan retur untuk pesanan ini sedang menunggu peninjauan.', 400);
     }
 
     const id = `RET-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
-    const inserted = await pool.query(
-      `INSERT INTO orders.order_returns
-         (id, order_id, order_number, user_id, reason, description, evidence_url, status, refund_amount)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING', $8)
-       RETURNING id, order_id AS "orderId", order_number AS "orderNumber", user_id AS "userId",
-                 reason, description, evidence_url AS "evidenceUrl", status,
-                 admin_notes AS "adminNotes", refund_amount AS "refundAmount",
-                 created_at AS "createdAt", updated_at AS "updatedAt"`,
-      [
+    const inserted = await db.orm.orders.OrderReturn
+      .select(
+        'id',
+        'orderId',
+        'orderNumber',
+        'userId',
+        'reason',
+        'description',
+        'evidenceUrl',
+        'status',
+        'adminNotes',
+        'refundAmount',
+        'createdAt',
+        'updatedAt'
+      )
+      .create({
         id,
-        order.id,
-        order.orderNumber,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
         userId,
-        payload.reason.trim(),
-        payload.description.trim(),
-        payload.evidenceUrl?.trim() || null,
-        Number(order.totalAmount || 0),
-      ]
-    );
+        reason: payload.reason.trim(),
+        description: payload.description.trim(),
+        evidenceUrl: payload.evidenceUrl?.trim() || null,
+        status: 'PENDING',
+        refundAmount: Number(order.totalAmount || 0),
+      });
 
-    await pool.query(
-      `UPDATE orders.orders SET "orderStatus" = 'RETURN_REQUESTED', "updatedAt" = NOW() WHERE id = $1`,
-      [order.id]
-    );
+    await db.orm.orders.Order
+      .where({ id: order.id })
+      .update({ orderStatus: 'RETURN_REQUESTED' });
 
-    return inserted.rows[0];
+    return inserted;
   },
 };

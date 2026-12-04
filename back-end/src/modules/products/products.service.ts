@@ -1,10 +1,13 @@
 import { db, pool } from "@/prisma/db";
+import { and, or } from "@prisma/orm-postgres/orm-client";
 import { AppError } from "@/utils/AppError";
 import { SupportedLanguage, t } from "@/i18n";
 import { GetProductsQuery } from "./products.schema";
-import axios from "axios";
 import { axiosClient } from "@/config/axios";
-import { pgNumericColumn } from "@prisma/orm-postgres/target/codecs";
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
 
 export const productsService = {
   async getHighlightProducts(limit = 8) {
@@ -36,56 +39,56 @@ export const productsService = {
 
   async getProducts(query: GetProductsQuery, lang: SupportedLanguage = "id") {
     try {
-      const res = await pool.query(
-        `SELECT 
-                    id, 
-                    sku, 
-                    name, 
-                    category, 
-                    "normalPrice", 
-                    "agentPrice", 
-                    "tpPoints", 
-                    stock, 
-                    "imageUrl", 
-                    description, 
-                    "isActive",
-                    is_separable AS "isSeparable", 
-                    default_breakdown_qty AS "defaultBreakdownQty", 
-                    is_fraction AS "isFraction", 
-                    parent_product_id AS "parentProductId", 
-                    allow_agent_price AS "allowAgentPrice", 
-                    reward_points AS "rewardPoints", 
-                    physical_stock AS "physicalStock", 
-                    point_stock AS "pointStock", 
-                    "createdAt", 
-                    "updatedAt"
-                 FROM products.products
-                 WHERE "isActive" = true AND stock > 0
-                 ORDER BY "createdAt" DESC`,
-      );
+      const hniProducts = await db.orm.products.Product
+        .select(
+          "id",
+          "sku",
+          "name",
+          "category",
+          "normalPrice",
+          "agentPrice",
+          "tpPoints",
+          "stock",
+          "imageUrl",
+          "description",
+          "isActive",
+          "isSeparable",
+          "defaultBreakdownQty",
+          "isFraction",
+          "parentProductId",
+          "allowAgentPrice",
+          "rewardPoints",
+          "physicalStock",
+          "pointStock",
+          "createdAt",
+          "updatedAt"
+        )
+        .where((p) => and(p.isActive.eq(true), p.stock.gt(0)))
+        .orderBy((p) => p.createdAt.desc())
+        .all();
 
-      let products = res.rows;
+      let products: any[] = [...hniProducts];
 
       // Sertakan produk Non-HNI aktif agar muncul di katalog shop (#BUG-C04B24AF)
       try {
-        const nonHniRes = await pool.query(
-          `SELECT id, sku, name, category, price, stock, unit, created_at
-           FROM store.non_hni_products
-           WHERE stock > 0
-           ORDER BY created_at DESC`
-        );
-        const mappedNonHni = nonHniRes.rows.map((nh: any) => ({
+        const nonHniRows = await db.orm.store.NonHniProduct
+          .select("id", "sku", "name", "category", "price", "stock", "unit", "createdAt")
+          .where((nh) => nh.stock.gt(0))
+          .orderBy((nh) => nh.createdAt.desc())
+          .all();
+
+        const mappedNonHni = nonHniRows.map((nh) => ({
           id: nh.id,
           sku: nh.sku,
           name: nh.name,
-          category: nh.category || 'Non-HNI',
+          category: nh.category || "Non-HNI",
           normalPrice: Number(nh.price || 0),
           agentPrice: Number(nh.price || 0),
           tpPoints: 0,
           stock: Number(nh.stock || 0),
-          unit: nh.unit || 'PCS',
-          imageUrl: '/images/products/default.png',
-          description: `Produk Mitra Non-HNI (${nh.unit || 'PCS'})`,
+          unit: nh.unit || "PCS",
+          imageUrl: "/images/products/default.png",
+          description: `Produk Mitra Non-HNI (${nh.unit || "PCS"})`,
           isActive: true,
           isSeparable: false,
           defaultBreakdownQty: null,
@@ -96,8 +99,8 @@ export const productsService = {
           physicalStock: Number(nh.stock || 0),
           pointStock: 0,
           isNonHni: true,
-          createdAt: nh.created_at,
-          updatedAt: nh.created_at,
+          createdAt: nh.createdAt,
+          updatedAt: nh.createdAt,
         }));
         products = [...products, ...mappedNonHni];
       } catch {
@@ -132,63 +135,58 @@ export const productsService = {
 
   async getProductById(id: string, lang: SupportedLanguage = "id") {
     try {
-      const res = await pool.query(
-        `SELECT 
-                    id, 
-                    sku, 
-                    name, 
-                    category, 
-                    "normalPrice", 
-                    "agentPrice", 
-                    "tpPoints", 
-                    stock, 
-                    "imageUrl", 
-                    description, 
-                    "isActive",
-                    is_separable AS "isSeparable", 
-                    default_breakdown_qty AS "defaultBreakdownQty", 
-                    is_fraction AS "isFraction", 
-                    parent_product_id AS "parentProductId", 
-                    allow_agent_price AS "allowAgentPrice", 
-                    reward_points AS "rewardPoints", 
-                    physical_stock AS "physicalStock", 
-                    point_stock AS "pointStock", 
-                    "createdAt", 
-                    "updatedAt"
-                 FROM products.products
-                 WHERE id = $1 AND "isActive" = true`,
-        [id],
-      );
+      let product: any = await db.orm.products.Product
+        .select(
+          "id",
+          "sku",
+          "name",
+          "category",
+          "normalPrice",
+          "agentPrice",
+          "tpPoints",
+          "stock",
+          "imageUrl",
+          "description",
+          "isActive",
+          "isSeparable",
+          "defaultBreakdownQty",
+          "isFraction",
+          "parentProductId",
+          "allowAgentPrice",
+          "rewardPoints",
+          "physicalStock",
+          "pointStock",
+          "createdAt",
+          "updatedAt"
+        )
+        .where({ id, isActive: true })
+        .first();
 
-      let product = res.rows[0];
       if (!product) {
         try {
-          const nhRes = await pool.query(
-            `SELECT id, sku, name, category, price, stock, unit, created_at
-             FROM store.non_hni_products
-             WHERE id = $1 LIMIT 1`,
-            [id]
-          );
-          if (nhRes.rows[0]) {
-            const nh = nhRes.rows[0];
+          const nh = await db.orm.store.NonHniProduct
+            .select("id", "sku", "name", "category", "price", "stock", "unit", "createdAt")
+            .where({ id })
+            .first();
+          if (nh) {
             product = {
               id: nh.id,
               sku: nh.sku,
               name: nh.name,
-              category: nh.category || 'Non-HNI',
+              category: nh.category || "Non-HNI",
               normalPrice: Number(nh.price || 0),
               agentPrice: Number(nh.price || 0),
               tpPoints: 0,
               stock: Number(nh.stock || 0),
-              unit: nh.unit || 'PCS',
-              imageUrl: '/images/products/default.png',
-              description: `Produk Mitra Non-HNI (${nh.unit || 'PCS'})`,
+              unit: nh.unit || "PCS",
+              imageUrl: "/images/products/default.png",
+              description: `Produk Mitra Non-HNI (${nh.unit || "PCS"})`,
               isActive: true,
               isSeparable: false,
               allowAgentPrice: false,
               isNonHni: true,
-              createdAt: nh.created_at,
-              updatedAt: nh.created_at,
+              createdAt: nh.createdAt,
+              updatedAt: nh.createdAt,
             };
           }
         } catch {
@@ -202,28 +200,73 @@ export const productsService = {
       // Sinkronkan Khasiat & Komposisi dari store.product_knowledge
       let knowledge: {
         id: string;
-        benefits: string | null;
-        composition: string | null;
+        benefits: readonly string[] | string | null;
+        composition: readonly string[] | string | null;
         bpomNumber: string | null;
         halalStatus: string | null;
         usageGuidelines: string | null;
       } | null = null;
 
       try {
-        const pkRes = await pool.query(
-          `SELECT id, benefits, composition, bpom_number AS "bpomNumber",
-                  halal_status AS "halalStatus", usage_guidelines AS "usageGuidelines"
-           FROM store.product_knowledge
-           WHERE product_id = $1
-              OR ($2::text IS NOT NULL AND product_id = $2)
-              OR ($3::text IS NOT NULL AND LOWER(hni_code) = LOWER($3))
-              OR LOWER(name) = LOWER($4)
-           ORDER BY CASE WHEN product_id = $1 THEN 0 WHEN product_id = $2 THEN 1 ELSE 2 END
-           LIMIT 1`,
-          [product.id, product.parentProductId || null, product.sku || null, product.name || ""]
-        );
-        if (pkRes.rows[0]) {
-          knowledge = pkRes.rows[0];
+        const pkCandidates = await db.orm.store.ProductKnowledge
+          .select(
+            "id",
+            "productId",
+            "name",
+            "hniCode",
+            "benefits",
+            "composition",
+            "bpomNumber",
+            "halalStatus",
+            "usageGuidelines"
+          )
+          .where((pk) => {
+            const clauses = [pk.productId.eq(product.id)];
+            if (product.parentProductId) {
+              clauses.push(pk.productId.eq(product.parentProductId));
+            }
+            if (product.sku) {
+              clauses.push(pk.hniCode.ilike(escapeLikePattern(String(product.sku))));
+            }
+            if (product.name) {
+              clauses.push(pk.name.ilike(escapeLikePattern(String(product.name))));
+            }
+            return or(...clauses);
+          })
+          .all();
+
+        const matched = pkCandidates.filter((pk) => {
+          if (pk.productId === undefined && pk.hniCode === undefined && pk.name === undefined) {
+            return true;
+          }
+          return (
+            pk.productId === product.id ||
+            (product.parentProductId && pk.productId === product.parentProductId) ||
+            (product.sku && pk.hniCode?.toLowerCase() === String(product.sku).toLowerCase()) ||
+            (product.name && pk.name?.toLowerCase() === String(product.name).toLowerCase())
+          );
+        });
+
+        matched.sort((a, b) => {
+          const rank = (pk: typeof a) =>
+            pk.productId === product.id
+              ? 0
+              : product.parentProductId && pk.productId === product.parentProductId
+              ? 1
+              : 2;
+          return rank(a) - rank(b);
+        });
+
+        if (matched[0]) {
+          const top = matched[0];
+          knowledge = {
+            id: top.id,
+            benefits: top.benefits,
+            composition: top.composition,
+            bpomNumber: top.bpomNumber,
+            halalStatus: top.halalStatus,
+            usageGuidelines: top.usageGuidelines,
+          };
         }
       } catch {
         // Abaikan jika tabel product_knowledge belum tersedia
@@ -234,30 +277,63 @@ export const productsService = {
         id: string;
         title: string;
         titleEn: string | null;
-        slug: string;
+        slug: string | null;
         summary: string | null;
         summaryEn: string | null;
-        category: string;
+        category: string | null;
         thumbnailUrl: string | null;
         publishedAt: string | null;
       }> = [];
 
       try {
-        const parentJson = product.parentProductId ? JSON.stringify([product.parentProductId]) : null;
-        const newsRes = await pool.query(
-          `SELECT id, title, title_en AS "titleEn", slug, summary, summary_en AS "summaryEn",
-                  category, thumbnail_url AS "thumbnailUrl", published_at AS "publishedAt"
-           FROM store.news
-           WHERE status = 'PUBLISHED'
-             AND (
-               tagged_product_ids @> $1::jsonb
-               OR ($2::text IS NOT NULL AND tagged_product_ids @> $2::jsonb)
-             )
-           ORDER BY published_at DESC NULLS LAST, created_at DESC
-           LIMIT 4`,
-          [JSON.stringify([product.id]), parentJson]
-        );
-        relatedArticles = newsRes.rows || [];
+        const publishedNews = await db.orm.store.News
+          .select(
+            "id",
+            "title",
+            "titleEn",
+            "slug",
+            "summary",
+            "summaryEn",
+            "category",
+            "thumbnailUrl",
+            "publishedAt",
+            "createdAt",
+            "taggedProductIds"
+          )
+          .where({ status: "PUBLISHED" })
+          .orderBy([(n) => n.publishedAt.desc(), (n) => n.createdAt.desc()])
+          .all();
+
+        const targetIds = new Set<string>([product.id]);
+        if (product.parentProductId) {
+          targetIds.add(product.parentProductId);
+        }
+
+        relatedArticles = publishedNews
+          .filter((n) => {
+            const tagged = Array.isArray(n.taggedProductIds) ? n.taggedProductIds : [];
+            return tagged.some((tid) => typeof tid === "string" && targetIds.has(tid));
+          })
+          .sort((a, b) => {
+            const aPub = a.publishedAt ? new Date(a.publishedAt).getTime() : -Infinity;
+            const bPub = b.publishedAt ? new Date(b.publishedAt).getTime() : -Infinity;
+            if (aPub !== bPub) return bPub - aPub;
+            const aCreated = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const bCreated = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return bCreated - aCreated;
+          })
+          .slice(0, 4)
+          .map((n) => ({
+            id: n.id,
+            title: n.title,
+            titleEn: n.titleEn ?? null,
+            slug: n.slug ?? null,
+            summary: n.summary ?? null,
+            summaryEn: n.summaryEn ?? null,
+            category: n.category ?? null,
+            thumbnailUrl: n.thumbnailUrl ?? null,
+            publishedAt: n.publishedAt ?? null,
+          }));
       } catch {
         // Abaikan jika tabel news belum tersedia
       }
@@ -300,7 +376,7 @@ export const productsService = {
       }
 
       const sku = String(item.pc).trim();
-      const pointStock = Number(item.t ?? 0);
+      const pointStock = Number(item.t ?? item.so ?? 0);
       const totalValue = Number(item.tv ?? 0);
       const totalValuePoints = Number(item.tvp ?? 0);
       const explicitAgentPrice = Number(item.ha ?? item.agentPrice ?? 0);
