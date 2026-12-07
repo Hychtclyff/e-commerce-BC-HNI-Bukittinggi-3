@@ -1,15 +1,15 @@
-FROM oven/bun:1.2-alpine AS base
+FROM oven/bun:1-alpine AS base
 WORKDIR /app
 
 # Install dependencies
 COPY package.json bun.lock* ./
-RUN bun install --frozen-lockfile || bun install
+RUN bun install --frozen-lockfile --ignore-scripts || bun install --ignore-scripts
 
 # Copy application source
 COPY . .
 
-# Emit Prisma 8 contract artifacts (contract.json & contract.d.ts)
-RUN bunx prisma contract emit
+# Emit Prisma 8 contract artifacts if not already present from Git
+RUN bun run contract:emit || test -f src/prisma/contract.json
 
 ENV NODE_ENV=production
 ENV PORT=5000
