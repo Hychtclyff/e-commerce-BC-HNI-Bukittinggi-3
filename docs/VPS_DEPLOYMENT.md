@@ -8,7 +8,7 @@ Panduan memindahkan server development/staging **Tijarah** dari Vercel ke VPS Ub
 
 | Service | Domain | Nginx Upstream | Container Port | Host Binding |
 | --- | --- | --- | --- | --- |
-| **Front-End** (`tijarah-frontend`) | `https://tijarah.qulls.my.id` | `http://127.0.0.1:3001` | `3000` | `127.0.0.1:3001:3000` |
+| **Front-End** (`tijarah-frontend`) | `https://tijarah.qulls.my.id` | `http://127.0.0.1:3001` | `3001` | `127.0.0.1:3001:3001` |
 | **Back-End** (`tijarah-backend`) | `https://api-tijarah.qulls.my.id` | `http://127.0.0.1:5000` | `5000` | `127.0.0.1:5000:5000` |
 | **Database** | Supabase Cloud | — | — | Koneksi outbound dari `tijarah-backend` |
 
@@ -37,6 +37,7 @@ Tambahkan 2 A Record pada DNS `qulls.my.id` menuju IP VPS (`191.222.35.37`):
 2. **Siapkan Environment Variables:**
    ```bash
    cp .env.vps.example .env
+   cp front-end/.env.vps.example front-end/.env
    ```
    Lalu isi `back-end/.env` dengan kredensial Supabase Cloud (`DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWKS_URL`), `JWT_SECRET`, `token_HNI`, Xendit, Biteship, dan SMTP, serta pastikan:
    ```env

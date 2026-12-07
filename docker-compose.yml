@@ -38,17 +38,20 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    env_file:
+      - path: ./front-end/.env
+        required: false
     environment:
       NODE_ENV: ${NODE_ENV:-production}
-      PORT: 3000
+      PORT: 3001
       BACKEND_URL: http://backend:5000
       NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://tijarah.qulls.my.id}
       NEXT_PUBLIC_BE_URL: ${NEXT_PUBLIC_BE_URL:-https://api-tijarah.qulls.my.id/api/v1}
       NEXT_PUBLIC_ENABLE_GOOGLE_AUTH: ${NEXT_PUBLIC_ENABLE_GOOGLE_AUTH:-false}
     ports:
-      - "127.0.0.1:${FE_PORT:-3001}:3000"
+      - "127.0.0.1:${FE_PORT:-3001}:3001"
     healthcheck:
-      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3001/').then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3

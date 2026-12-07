@@ -1,0 +1,126 @@
+name: Tijarah CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: tijarah-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-backend:
+    name: Back-End Typecheck, OpenAPI & Unit Tests
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      JWT_SECRET: ci-test-jwt-secret-key-minimum-32-chars
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: ci-publishable-key
+      SUPABASE_SECRET_KEY: ci-secret-key
+      SUPABASE_JWKS_URL: https://example.supabase.co/auth/v1/.well-known/jwks.json
+      token_HNI: ci-hni-token
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install back-end dependencies
+        working-directory: back-end
+        run: bun install --frozen-lockfile || bun install
+
+      - name: Emit Prisma 8 contract
+        working-directory: back-end
+        run: bun x prisma contract emit
+
+      - name: TypeScript typecheck
+        working-directory: back-end
+        run: bun x tsc --noEmit
+
+      - name: Emit OpenAPI spec
+        working-directory: back-end
+        run: bun run openapi:emit
+
+      - name: Run unit tests (non-DB)
+        working-directory: back-end
+        run: bun test src/modules/checkout/shippingRates.test.ts src/modules/store/hsisSync.test.ts
+
+  ci-frontend:
+    name: Front-End Typecheck & Build
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SITE_URL: https://tijarah.qulls.my.id
+      NEXT_PUBLIC_BE_URL: https://api-tijarah.qulls.my.id/api/v1
+      NEXT_PUBLIC_ENABLE_GOOGLE_AUTH: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install front-end dependencies
+        working-directory: front-end
+        run: bun install --frozen-lockfile || bun install
+
+      - name: TypeScript typecheck
+        working-directory: front-end
+        run: bun x tsc --noEmit
+
+      - name: Build Next.js
+        working-directory: front-end
+        run: bun run build
+
+  deploy:
+    name: Deploy to VPS (tijarah.qulls.my.id)
+    needs: [ci-backend, ci-frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy Tijarah via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+            cd /var/www/tijarah
+            PREV_SHA=$(git rev-parse HEAD)
+            git pull origin main
+            if ! docker compose up -d --build --wait; then
+              echo "Deploy failed! Printing recent logs..."
+              docker compose logs --tail=50 || true
+              echo "Rolling back to $PREV_SHA..."
+              git reset --hard "$PREV_SHA"
+              docker compose up -d --build --wait
+              echo "Rollback to $PREV_SHA complete."
+              exit 1
+            fi
+            docker image prune -f
+
+      - name: Notify Discord
+        if: always()
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK" ]; then
+            echo "DISCORD_WEBHOOK_URL secret is not set, skipping Discord notification."
+            exit 0
+          fi
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ "${{ job.status }}" = "success" ]; then
+            MSG="✅ **Deploy Berhasil:** \`${{ github.repository }}\` (\`${{ github.sha }}\`) live di https://tijarah.qulls.my.id ([Lihat Log]($RUN_URL))"
+          else
+            MSG="❌ **Deploy Gagal:** \`${{ github.repository }}\` (\`${{ github.sha }}\`) gagal deploy ke VPS! ([Lihat Log]($RUN_URL))"
+          fi
+          PAYLOAD=$(jq -n --arg content "$MSG" '{content: $content}')
+          curl -sS -f -H "Content-Type: application/json" -d "$PAYLOAD" "$DISCORD_WEBHOOK"
