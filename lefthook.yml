@@ -1,0 +1,10 @@
+# Tijarah Git Hooks (jalankan: lefthook install)
+pre-commit:
+  parallel: true
+  commands:
+    be-typecheck:
+      glob: "back-end/**/*.{ts,tsx}"
+      run: cd back-end && bun x tsc --noEmit
+    fe-typecheck:
+      glob: "front-end/**/*.{ts,tsx}"
+      run: cd front-end && bun x tsc --noEmit

@@ -14,6 +14,8 @@
     "db:push": "prisma contract emit && prisma db update --no-interactive",
     "db:migrate": "prisma db migrate --no-interactive",
     "db:sync": "bun src/scripts/db-sync.ts",
+    "schema:audit": "bun src/scripts/schema-audit.ts",
+    "openapi:emit": "bun src/scripts/emit-openapi.ts",
     "seed": "bun src/prisma/seed.ts",
     "seed:reset": "bun src/prisma/seed.ts --reset"
   },
@@ -26,6 +28,7 @@
     "@fastify/multipart": "^10.1.9",
     "@fastify/rate-limit": "^11.2.0",
     "@fastify/sensible": "^6.0.5",
+    "@fastify/swagger": "^9.9.5",
     "@fastify/view": "^12.0.0",
     "@prisma/orm-postgres": "^8.0.0-rc.11",
     "@supabase/server": "^1.6.0",

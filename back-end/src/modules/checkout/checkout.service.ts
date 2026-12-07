@@ -19,7 +19,10 @@ import { paymentService } from "../payments/payment.service";
 import { storeService } from "../store/store.service";
 import { paymentEvents } from "../payments/paymentEvents";
 import { biteshipService } from "../shipping/biteship.service";
-import { whatsappService } from "@/services/whatsapp.service";
+import {
+  dispatchOutboxInBackground,
+  enqueueOutboxEvent,
+} from "@/services/outbox.service";
 
 export function generateOrderSlug(orderNumber: string): string {
   return orderNumber
@@ -812,6 +815,16 @@ export const checkoutService = {
           );
         }
 
+        // Catat event email resi ke transactional outbox dalam 1 transaksi atomik
+        await enqueueOutboxEvent(
+          {
+            eventType: "ORDER_RECEIPT_EMAIL",
+            payload: { orderId: order.id, lang },
+            dedupeKey: `order-receipt:${order.id}`,
+          },
+          client,
+        );
+
         await client.query("COMMIT");
       } catch (txErr) {
         await client.query("ROLLBACK").catch(() => {});
@@ -912,13 +925,8 @@ export const checkoutService = {
         });
       }
 
-      // Kirim email resi / konfirmasi pesanan (menggunakan template ERP, aman di dev)
-      try {
-        const { paymentService } = await import("../payments/payment.service");
-        await paymentService.generateReceipt(order.id, lang);
-      } catch (mailErr: any) {
-        console.warn("[checkout] Receipt email dispatch skipped:", mailErr?.message);
-      }
+      // Trigger pengiriman email resi secara asinkron via outbox
+      dispatchOutboxInBackground();
 
       return this.getOrderReceipt(order.id, lang);
     } catch (error: any) {
@@ -937,6 +945,24 @@ export const checkoutService = {
         throw new AppError(t("checkout.order_not_found", {}, lang), 404);
       }
 
+      if (order.orderStatus === "CANCELLED" || order.paymentStatus === "EXPIRED") {
+        throw new AppError(
+          "Pesanan sudah dibatalkan atau melewati batas waktu pembayaran.",
+          400,
+        );
+      }
+
+      if (
+        order.paymentStatus !== "PAID" &&
+        order.dueDate &&
+        new Date(order.dueDate).getTime() < Date.now()
+      ) {
+        throw new AppError(
+          "Batas waktu pembayaran pesanan telah berakhir.",
+          400,
+        );
+      }
+
       await db.orm.orders.Order.where({ id: order.id }).update({
         paymentStatus: "PAID",
         orderStatus: "PROCESSING",
@@ -951,11 +977,26 @@ export const checkoutService = {
         updatedAt: new Date().toISOString(),
       });
 
-      // Generate receipt & trigger email/receipt notification
+      // Enqueue receipt email & WhatsApp owner notification via outbox
       try {
-        await paymentService.generateReceipt(order.id, lang);
-      } catch (e) {
-        console.error("Mock payment receipt generation error:", e);
+        await enqueueOutboxEvent({
+          eventType: "ORDER_RECEIPT_EMAIL",
+          payload: { orderId: order.id, lang },
+          dedupeKey: `order-paid-receipt:${order.id}`,
+        });
+        await enqueueOutboxEvent({
+          eventType: "WHATSAPP_OWNER_ORDER_PAID",
+          payload: {
+            orderNumber: order.orderNumber,
+            customerName: order.recipientName || "Pelanggan Tijarah",
+            courier: order.shippingCourier || order.shippingType || "DELIVERY",
+            totalAmount: Number(order.totalAmount || 0),
+          },
+          dedupeKey: `wa-owner-paid:${order.id}`,
+        });
+        dispatchOutboxInBackground();
+      } catch (outboxErr: any) {
+        console.warn("[checkout] Outbox enqueue warning:", outboxErr?.message);
       }
 
       await notificationsService.createNotification({
@@ -964,13 +1005,6 @@ export const checkoutService = {
         message: `Pembayaran untuk pesanan #${order.orderNumber} telah diterima. Status pesanan kini beralih ke Sedang Dikemas.`,
         category: "ORDER_STATUS",
         referenceId: order.id,
-      });
-
-      void whatsappService.notifyOwnerOrderPaid({
-        orderNumber: order.orderNumber,
-        customerName: order.recipientName || "Pelanggan Tijarah",
-        courier: order.shippingCourier || order.shippingType || "DELIVERY",
-        totalAmount: Number(order.totalAmount || 0),
       });
 
       await notificationsService.createNotification({
@@ -1001,6 +1035,24 @@ export const checkoutService = {
       const order = await findOrderByIdOrSlug(orderId);
       if (!order) {
         throw new AppError(t("checkout.order_not_found", {}, lang), 404);
+      }
+
+      if (order.orderStatus === "CANCELLED" || order.paymentStatus === "EXPIRED") {
+        throw new AppError(
+          "Pesanan sudah dibatalkan atau melewati batas waktu pembayaran.",
+          400,
+        );
+      }
+
+      if (
+        order.paymentStatus !== "PAID" &&
+        order.dueDate &&
+        new Date(order.dueDate).getTime() < Date.now()
+      ) {
+        throw new AppError(
+          "Batas waktu pembayaran pesanan telah berakhir.",
+          400,
+        );
       }
 
       if (

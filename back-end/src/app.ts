@@ -14,7 +14,12 @@ import pointOfView from '@fastify/view';
 import ejs from 'ejs';
 
 
-import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
+import {
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+} from 'fastify-type-provider-zod';
+import fastifySwagger from '@fastify/swagger';
 import { apiRoutes } from './routes';
 import { webhookRoutes } from './modules/shipping/biteship.routes';
 import { getLanguageFromRequest, t } from './i18n';
@@ -22,7 +27,7 @@ import { recordRoute } from './routes/meta.routes';
 import { ensureSchemaColumns } from './utils/schemaGuard';
 import { logSystemError } from './utils/errorLog';
 
-export function buildApp(): FastifyInstance {
+export function buildApp(options?: { skipDb?: boolean }): FastifyInstance {
   const environment = process.env.NODE_ENV || 'production';
   const app = Fastify({
     logger: envToLogger[environment],
@@ -47,8 +52,22 @@ export function buildApp(): FastifyInstance {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
-  // Register Database Plugin
-  app.register(dbPlugin);
+  // OpenAPI / Swagger schema generator (Contract Single Source of Truth)
+  app.register(fastifySwagger, {
+    openapi: {
+      openapi: '3.0.3',
+      info: {
+        title: 'Tijarah API',
+        version: '1.0.0',
+      },
+    },
+    transform: jsonSchemaTransform,
+  });
+
+  // Register Database Plugin (dapat dilewati saat emit OpenAPI offline)
+  if (!options?.skipDb) {
+    app.register(dbPlugin);
+  }
   app.register(sensible);
 
   // Register Security & Core Plugins

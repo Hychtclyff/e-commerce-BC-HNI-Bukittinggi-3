@@ -55,6 +55,18 @@ export async function ensureSchemaColumns(): Promise<void> {
        FROM store.product_testimonials pt
        LEFT JOIN store.product_knowledge pk ON pk.id = pt.product_id
        ON CONFLICT (id) DO NOTHING`,
+      `ALTER TABLE core_auth.users
+        ADD COLUMN IF NOT EXISTS "avatarUrl" TEXT,
+        ADD COLUMN IF NOT EXISTS position VARCHAR(100),
+        ADD COLUMN IF NOT EXISTS wa_marketing_opt_in BOOLEAN NOT NULL DEFAULT true,
+        ADD COLUMN IF NOT EXISTS last_marketing_wa_at TIMESTAMPTZ`,
+      `ALTER TABLE core_auth.hni_profiles
+        ADD COLUMN IF NOT EXISTS "totalPointsTP" INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS pending_wa_notified BOOLEAN NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS submitted_phone VARCHAR(40),
+        ADD COLUMN IF NOT EXISTS verification_status VARCHAR(30) DEFAULT 'VERIFIED',
+        ADD COLUMN IF NOT EXISTS verification_notes TEXT,
+        ADD COLUMN IF NOT EXISTS verification_candidates JSONB NOT NULL DEFAULT '[]'::jsonb`,
       `CREATE UNIQUE INDEX IF NOT EXISTS orders_slug_key ON orders.orders (slug) WHERE slug IS NOT NULL`,
       `CREATE UNIQUE INDEX IF NOT EXISTS orders_invoice_id_key ON orders.orders (invoice_id) WHERE invoice_id IS NOT NULL`,
       `ALTER TABLE store.delivery_methods
@@ -81,6 +93,25 @@ export async function ensureSchemaColumns(): Promise<void> {
         ADD COLUMN IF NOT EXISTS author_role VARCHAR(100),
         ADD COLUMN IF NOT EXISTS source VARCHAR(32) NOT NULL DEFAULT 'CUSTOMER'`,
       `ALTER TABLE products.reviews ALTER COLUMN user_id DROP NOT NULL`,
+      `ALTER TABLE store.devices
+        ADD COLUMN IF NOT EXISTS device_type TEXT`,
+      `CREATE TABLE IF NOT EXISTS store.outbox_events (
+        id TEXT PRIMARY KEY,
+        event_type VARCHAR(80) NOT NULL,
+        dedupe_key VARCHAR(160) UNIQUE,
+        payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+        status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 5,
+        next_run_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_error TEXT,
+        processed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_outbox_events_pending
+        ON store.outbox_events (status, next_run_at)
+        WHERE status = 'PENDING'`,
       `UPDATE orders.orders
         SET slug = LOWER(REGEXP_REPLACE("orderNumber", '[^a-zA-Z0-9]+', '-', 'g'))
         WHERE slug IS NULL AND "orderNumber" IS NOT NULL`,

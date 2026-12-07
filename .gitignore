@@ -47,6 +47,11 @@ coverage/
 Thumbs.db
 .idea/
 .vscode/
+docs/.obsidian/workspace.json
+docs/.obsidian/workspace-mobile.json
+docs/.obsidian/cache
+**/.obsidian/workspace*.json
+**/.obsidian/cache
 *.swp
 *.swo
 tmp/
