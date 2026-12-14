@@ -21,10 +21,14 @@ export async function adminRoutes(route: FastifyInstance) {
     protectedRoute.post("/migrations/run", adminController.runMigration);
     protectedRoute.post("/cache/clear", adminController.clearCache);
     protectedRoute.get("/error-logs", adminController.getErrorLogs);
+    protectedRoute.post("/error-logs/bulk-delete", adminController.bulkDeleteErrorLogs);
+    protectedRoute.post("/error-logs/client", adminController.reportClientError);
     protectedRoute.patch("/error-logs/:id/resolve", adminController.resolveErrorLog);
     protectedRoute.delete("/error-logs", adminController.clearErrorLogs);
     protectedRoute.get("/wa-logs", adminController.getWaLogs);
+    protectedRoute.post("/wa-logs/test", adminController.testWaNotification);
     protectedRoute.delete("/wa-logs", adminController.clearWaLogs);
+    protectedRoute.get("/audit-logs", adminController.getAuditLogs);
     protectedRoute.post("/marketing/restock-run", adminController.runRestockReminders);
     protectedRoute.post("/marketing/broadcast", adminController.sendSeasonalBroadcast);
     protectedRoute.get("/subscriptions", adminController.getSubscriptions);

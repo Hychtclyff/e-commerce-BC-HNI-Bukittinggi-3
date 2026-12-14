@@ -1568,7 +1568,7 @@ export const storeApi = {
     ];
   },
 
-  // ─── Otomasi Python Chrome HSIS Runner ────────────────────────
+  // ─── Otomasi Chrome HSIS Runner & Headless VPS Login ─────────
   async runHsisAutoLogin(username?: string, password?: string): Promise<{ success: boolean; output?: string; session?: any; message?: string }> {
     try {
       const res = await apiClient.post(
@@ -1583,6 +1583,25 @@ export const storeApi = {
         output: err.response?.data?.message || err.message,
       };
     }
+  },
+
+  async startHsisHeadlessLogin(): Promise<{
+    sessionId: string;
+    captchaImageDataUrl: string;
+    expiresInSeconds: number;
+  }> {
+    const res = await apiClient.post("/store/hsis/headless-login/start", {}, { timeout: 30000 });
+    return res.data?.data;
+  },
+
+  async submitHsisHeadlessLogin(payload: {
+    sessionId: string;
+    username: string;
+    password: string;
+    captchaCode: string;
+  }): Promise<{ success: boolean; session?: any; message?: string }> {
+    const res = await apiClient.post("/store/hsis/headless-login/submit", payload, { timeout: 45000 });
+    return res.data?.data || { success: true, message: res.data?.message };
   },
 
   async saveHsisToken(token: string, cookie?: string): Promise<IStoreMutationResult> {

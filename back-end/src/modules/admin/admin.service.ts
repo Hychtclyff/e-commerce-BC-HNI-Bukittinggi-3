@@ -12,7 +12,9 @@ import {
   listSystemErrors,
   setSystemErrorResolved,
   clearSystemErrors,
+  bulkDeleteSystemErrors,
   logSystemError,
+  type ErrorCategory,
 } from "@/utils/errorLog";
 
 let adminTablesEnsured = false;
@@ -554,6 +556,38 @@ export const adminService = {
     const biteshipKey = await this.getConfigValue("BITESHIP_API_KEY", env.BITESHIP_API_KEY || "");
     const xenditKey = await this.getConfigValue("XENDIT_SECRET_KEY", env.XENDIT_SECRET_KEY || "");
     const hsisUrl = await this.getConfigValue("URL_HSIS_API", env.URL_HSIS_API || "");
+    const waProvider = await this.getConfigValue("WA_PROVIDER", "MOCK");
+    const ownerWaPhone = await this.getConfigValue("OWNER_WA_PHONE", "");
+
+    let outboxStats = { pending: 0, processing: 0, failed: 0 };
+    try {
+      const obRes = await pool.query(`
+        SELECT
+          COUNT(*) FILTER (WHERE status = 'PENDING')::int AS pending,
+          COUNT(*) FILTER (WHERE status = 'PROCESSING')::int AS processing,
+          COUNT(*) FILTER (WHERE status = 'FAILED')::int AS failed
+        FROM store.outbox_events
+      `);
+      if (obRes.rows[0]) {
+        outboxStats = {
+          pending: Number(obRes.rows[0].pending || 0),
+          processing: Number(obRes.rows[0].processing || 0),
+          failed: Number(obRes.rows[0].failed || 0),
+        };
+      }
+    } catch {
+      // outbox_events table may not exist yet
+    }
+
+    let openErrorsCount = 0;
+    try {
+      const errRes = await pool.query(
+        `SELECT COUNT(*)::int AS cnt FROM store.error_logs WHERE COALESCE(resolved, false) = false`
+      );
+      openErrorsCount = Number(errRes.rows[0]?.cnt || 0);
+    } catch {
+      // ignore
+    }
 
     const mem = process.memoryUsage();
     return {
@@ -570,10 +604,20 @@ export const adminService = {
         heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
         heapTotalMb: Math.round(mem.heapTotal / 1024 / 1024),
       },
+      outbox: outboxStats,
+      openErrorsCount,
+      workers: {
+        expireOrders: true,
+        printQueue: true,
+        processOutbox: true,
+      },
       integrations: {
         biteshipConfigured: Boolean(biteshipKey),
         xenditConfigured: Boolean(xenditKey),
         hsisConfigured: Boolean(hsisUrl),
+        whatsappProvider: waProvider || "MOCK",
+        ownerWaConfigured: Boolean(ownerWaPhone),
+        smtpConfigured: Boolean(env.SMTP_HOST && env.SMTP_USER),
         originPostalCode: await this.getConfigValue("STORE_ORIGIN_POSTAL_CODE", env.STORE_ORIGIN_POSTAL_CODE || "26111"),
       },
     };
@@ -800,7 +844,12 @@ export const adminService = {
     return { deleted };
   },
 
-  async listErrorLogs(opts?: { status?: "all" | "open" | "resolved"; search?: string; limit?: number }) {
+  async listErrorLogs(opts?: {
+    status?: "all" | "open" | "resolved";
+    category?: "ALL" | ErrorCategory;
+    search?: string;
+    limit?: number;
+  }) {
     return listSystemErrors(opts);
   },
 
@@ -814,6 +863,43 @@ export const adminService = {
 
   async clearErrorLogs(onlyResolved = true) {
     return clearSystemErrors(onlyResolved);
+  },
+
+  async bulkDeleteErrorLogs(ids: string[]) {
+    return bulkDeleteSystemErrors(ids);
+  },
+
+  async listAuditLogs(opts?: { limit?: number; module?: string; search?: string }) {
+    const limit = Math.min(200, Math.max(1, Number(opts?.limit || 100)));
+    const conditions: string[] = [];
+    const params: any[] = [];
+
+    if (opts?.module && opts.module !== "ALL") {
+      params.push(opts.module.toUpperCase());
+      conditions.push(`UPPER(module) = $${params.length}`);
+    }
+    if (opts?.search && opts.search.trim()) {
+      params.push(`%${opts.search.trim()}%`);
+      conditions.push(
+        `(summary ILIKE $${params.length} OR action ILIKE $${params.length} OR COALESCE(actor_email, '') ILIKE $${params.length} OR COALESCE(path, '') ILIKE $${params.length})`
+      );
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    params.push(limit);
+
+    const res = await pool.query(
+      `SELECT id, actor_id AS "actorId", actor_email AS "actorEmail", actor_role AS "actorRole",
+              action, module, entity_id AS "entityId", method, path,
+              before_data AS "beforeData", after_data AS "afterData", payload,
+              summary, metadata, created_at AS "createdAt"
+       FROM store.audit_logs
+       ${whereClause}
+       ORDER BY created_at DESC
+       LIMIT $${params.length}`,
+      params
+    );
+    return res.rows;
   },
 
   async ensureSubscriptionsTable() {

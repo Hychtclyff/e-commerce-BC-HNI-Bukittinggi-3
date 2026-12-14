@@ -896,6 +896,33 @@ export const storeController = {
     }
   },
 
+  async startHsisHeadlessLogin(_req: FastifyRequest, reply: FastifyReply) {
+    try {
+      const data = await storeService.startHsisHeadlessLogin();
+      return responseUtil.success({ reply, message: 'CAPTCHA HSIS berhasil dimuat', data });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
+
+  async submitHsisHeadlessLogin(
+    req: FastifyRequest<{ Body: { sessionId: string; username: string; password: string; captchaCode: string } }>,
+    reply: FastifyReply
+  ) {
+    try {
+      const body = req.body || ({} as any);
+      if (!body.sessionId || !body.username || !body.password || !body.captchaCode) {
+        throw new AppError('Session ID, Username, Password, dan Kode CAPTCHA wajib diisi.', 400);
+      }
+      const data = await storeService.submitHsisHeadlessLogin(body);
+      return responseUtil.success({ reply, message: data.message, data });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
+
   async saveHsisToken(req: FastifyRequest<{ Body: { token: string; cookie?: string } }>, reply: FastifyReply) {
     try {
       const data = await storeService.saveHsisToken(req.body?.token, 'MANUAL_TOKEN', req.body?.cookie);

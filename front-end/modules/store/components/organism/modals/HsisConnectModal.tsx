@@ -5,10 +5,11 @@ import { useLocale } from "next-intl";
 import { TijarahModal } from "@/components/atom/tijarahModal";
 import { TijarahTabs, TijarahTabList, TijarahTab } from "@/components/atom/tijarahTabs";
 import { TijarahTextArea } from "@/components/atom/tijarahTextArea";
+import { TijarahInput } from "@/components/atom/tijarahInput";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { storeApi } from "../../../api/store.api";
 import { showToast } from "@/utils/toast";
-import { ExternalLink, KeyRound, ShieldCheck } from "lucide-react";
+import { ExternalLink, Globe, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 
 export interface IHsisConnectModalProps {
   isOpen: boolean;
@@ -24,11 +25,79 @@ export const HsisConnectModal: React.FC<IHsisConnectModalProps> = ({
   const locale = useLocale();
   const isEn = locale === "en";
 
-  const [tab, setTab] = useState<"interactive" | "manual">("interactive");
+  const [tab, setTab] = useState<"headless" | "interactive" | "manual">("headless");
   const [launchingBrowser, setLaunchingBrowser] = useState(false);
+  const [headlessSessionId, setHeadlessSessionId] = useState("");
+  const [captchaImage, setCaptchaImage] = useState("");
+  const [loadingCaptcha, setLoadingCaptcha] = useState(false);
+  const [submittingHeadless, setSubmittingHeadless] = useState(false);
+  const [hsisUsername, setHsisUsername] = useState("");
+  const [hsisPassword, setHsisPassword] = useState("");
+  const [captchaCode, setCaptchaCode] = useState("");
   const [tokenInput, setTokenInput] = useState("");
   const [cookieInput, setCookieInput] = useState("");
   const [savingManual, setSavingManual] = useState(false);
+
+  const handleLoadHeadlessCaptcha = async () => {
+    setLoadingCaptcha(true);
+    try {
+      const data = await storeApi.startHsisHeadlessLogin();
+      setHeadlessSessionId(data.sessionId);
+      setCaptchaImage(data.captchaImageDataUrl);
+      setCaptchaCode("");
+    } catch (err: any) {
+      showToast.error(
+        isEn ? "Failed to Load CAPTCHA" : "Gagal Memuat CAPTCHA",
+        err?.response?.data?.message || err?.message || "Gagal memuat CAPTCHA HSIS."
+      );
+    } finally {
+      setLoadingCaptcha(false);
+    }
+  };
+
+  const handleSubmitHeadlessLogin = async () => {
+    if (!headlessSessionId) {
+      await handleLoadHeadlessCaptcha();
+      return;
+    }
+    if (!hsisUsername.trim() || !hsisPassword.trim() || !captchaCode.trim()) {
+      showToast.error(
+        isEn ? "Incomplete Form" : "Data Belum Lengkap",
+        isEn
+          ? "Username, Password, and CAPTCHA Code are required."
+          : "Username, Password, dan Kode CAPTCHA wajib diisi."
+      );
+      return;
+    }
+    setSubmittingHeadless(true);
+    try {
+      const res = await storeApi.submitHsisHeadlessLogin({
+        sessionId: headlessSessionId,
+        username: hsisUsername.trim(),
+        password: hsisPassword.trim(),
+        captchaCode: captchaCode.trim(),
+      });
+      showToast.success(
+        isEn ? "HSIS Connected" : "HSIS Terhubung",
+        res.message || "Token HSIS berhasil ditangkap & disimpan."
+      );
+      setHeadlessSessionId("");
+      setCaptchaImage("");
+      setCaptchaCode("");
+      setHsisPassword("");
+      onConnected();
+      onClose();
+    } catch (err: any) {
+      showToast.error(
+        isEn ? "Login Failed" : "Login HSIS Gagal",
+        err?.response?.data?.message || err?.message || "Periksa kembali Password/CAPTCHA lalu muat ulang."
+      );
+      setHeadlessSessionId("");
+      setCaptchaImage("");
+    } finally {
+      setSubmittingHeadless(false);
+    }
+  };
 
   const handleLaunchInteractiveWindow = async () => {
     setLaunchingBrowser(true);
@@ -94,17 +163,37 @@ export const HsisConnectModal: React.FC<IHsisConnectModalProps> = ({
           : "Hubungkan akun HSIS HNI agar sinkronisasi penjualan, cek saldo, dan posting poin TP berjalan otomatis."
       }
       confirmText={
-        tab === "interactive"
-          ? isEn
-            ? "Open HSIS Login Window"
-            : "Buka Window Login HSIS"
-          : isEn
-            ? "Save Token"
-            : "Simpan & Aktifkan Token"
+        tab === "headless"
+          ? headlessSessionId
+            ? isEn
+              ? "Login & Save Token"
+              : "Login & Simpan Token"
+            : isEn
+              ? "Load HSIS CAPTCHA"
+              : "Muat CAPTCHA HSIS"
+          : tab === "interactive"
+            ? isEn
+              ? "Open HSIS Login Window"
+              : "Buka Window Login HSIS"
+            : isEn
+              ? "Save Token"
+              : "Simpan & Aktifkan Token"
       }
       confirmVariant="primary"
-      isConfirmLoading={tab === "interactive" ? launchingBrowser : savingManual}
-      onConfirm={tab === "interactive" ? handleLaunchInteractiveWindow : handleSaveManualToken}
+      isConfirmLoading={
+        tab === "headless"
+          ? loadingCaptcha || submittingHeadless
+          : tab === "interactive"
+            ? launchingBrowser
+            : savingManual
+      }
+      onConfirm={
+        tab === "headless"
+          ? handleSubmitHeadlessLogin
+          : tab === "interactive"
+            ? handleLaunchInteractiveWindow
+            : handleSaveManualToken
+      }
       showCancelButton
       cancelText={isEn ? "Cancel" : "Batal"}
       maxWidth="lg"
@@ -113,26 +202,94 @@ export const HsisConnectModal: React.FC<IHsisConnectModalProps> = ({
         <TijarahTabs
           variant="segmented"
           selectedKey={tab}
-          onSelectionChange={(k) => setTab(k as "interactive" | "manual")}
+          onSelectionChange={(k) => setTab(k as "headless" | "interactive" | "manual")}
           className="w-full"
         >
           <TijarahTabList>
+            <TijarahTab id="headless">
+              <span className="flex items-center gap-1.5 text-xs font-bold">
+                <Globe className="w-3.5 h-3.5" />
+                {isEn ? "Web Login (VPS)" : "Login Web (VPS)"}
+              </span>
+            </TijarahTab>
             <TijarahTab id="interactive">
               <span className="flex items-center gap-1.5 text-xs font-bold">
                 <ExternalLink className="w-3.5 h-3.5" />
-                {isEn ? "Chrome Login Window" : "Window Login HSIS"}
+                {isEn ? "Chrome Window (Local)" : "Window Chrome (Lokal)"}
               </span>
             </TijarahTab>
             <TijarahTab id="manual">
               <span className="flex items-center gap-1.5 text-xs font-bold">
                 <KeyRound className="w-3.5 h-3.5" />
-                {isEn ? "Manual Token (Postman)" : "Tempel Token Manual"}
+                {isEn ? "Manual Token" : "Tempel Token Manual"}
               </span>
             </TijarahTab>
           </TijarahTabList>
         </TijarahTabs>
 
-        {tab === "interactive" ? (
+        {tab === "headless" ? (
+          <div className="space-y-3 text-xs">
+            <div className="p-3 rounded-xl border border-primary-sage/30 bg-primary-sage/5 flex items-center justify-between gap-2">
+              <span className="text-text-muted">
+                {isEn
+                  ? "Login directly via VPS Headless Chromium. Load the CAPTCHA image from HSIS below."
+                  : "Login langsung melalui Headless Chromium di VPS. Klik muat CAPTCHA dari HSIS di bawah."}
+              </span>
+              <TijarahButton
+                type="button"
+                size="sm"
+                tijarahVariant="outline"
+                isLoading={loadingCaptcha}
+                onClick={handleLoadHeadlessCaptcha}
+                className="shrink-0 text-xs font-bold flex items-center gap-1"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{captchaImage ? "Muat Ulang" : "Muat CAPTCHA"}</span>
+              </TijarahButton>
+            </div>
+
+            {captchaImage && (
+              <div className="space-y-3 p-3.5 rounded-xl border border-border-subtle bg-canvas">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={captchaImage}
+                    alt="CAPTCHA HSIS"
+                    className="h-14 rounded-lg border border-border-subtle bg-white object-contain"
+                  />
+                  <span className="text-[11px] text-text-muted">
+                    {isEn
+                      ? "Type the security code shown in the image."
+                      : "Ketik kode keamanan (CAPTCHA) yang tampil pada gambar."}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <TijarahInput
+                    label={isEn ? "HSIS Username*" : "Username / ID HSIS*"}
+                    placeholder="02862037"
+                    value={hsisUsername}
+                    onChange={(e) => setHsisUsername(e.target.value)}
+                    className="text-xs"
+                  />
+                  <TijarahInput
+                    type="password"
+                    label={isEn ? "HSIS Password*" : "Password HSIS*"}
+                    placeholder="••••••••"
+                    value={hsisPassword}
+                    onChange={(e) => setHsisPassword(e.target.value)}
+                    className="text-xs"
+                  />
+                </div>
+                <TijarahInput
+                  label={isEn ? "Security Code (CAPTCHA)*" : "Kode Keamanan (CAPTCHA)*"}
+                  placeholder="Masukkan kode dari gambar..."
+                  value={captchaCode}
+                  onChange={(e) => setCaptchaCode(e.target.value)}
+                  className="text-xs font-mono"
+                />
+              </div>
+            )}
+          </div>
+        ) : tab === "interactive" ? (
           <div className="p-4 rounded-xl border border-primary-sage/30 bg-primary-sage/5 space-y-2.5 text-xs">
             <div className="flex items-center gap-2 font-bold text-text-primary">
               <ShieldCheck className="w-4 h-4 text-primary-sage shrink-0" />

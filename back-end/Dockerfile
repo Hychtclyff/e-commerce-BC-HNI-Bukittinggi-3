@@ -1,6 +1,17 @@
 FROM oven/bun:1-alpine AS base
 WORKDIR /app
 
+# Install Chromium and runtime fonts for headless HSIS auth capture on VPS
+RUN apk add --no-cache \
+    chromium \
+    nss \
+    freetype \
+    harfbuzz \
+    ca-certificates \
+    ttf-freefont
+
+ENV BROWSER_EXECUTABLE_PATH=/usr/bin/chromium-browser
+
 # Install dependencies
 COPY package.json bun.lock* ./
 RUN bun install --frozen-lockfile --ignore-scripts || bun install --ignore-scripts

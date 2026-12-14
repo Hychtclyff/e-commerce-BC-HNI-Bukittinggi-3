@@ -15,7 +15,11 @@ import { logStoreActivity } from '@/utils/auditLog';
 import { xenditService } from '../../config/xendit';
 import { SupportedLanguage, t } from '@/i18n';
 import { axiosClient, setRuntimeHsisAuth, getRuntimeHsisAuth } from '@/config/axios';
-import { captureHsisTokenInteractive } from './hsis/hsisBrowserAuth';
+import {
+  captureHsisTokenInteractive,
+  startHsisHeadlessLoginSession,
+  submitHsisHeadlessLoginSession,
+} from './hsis/hsisBrowserAuth';
 import { storeMetricsService } from './domains/storeMetrics.service';
 import { stockMovementService } from './stockMovement.service';
 
@@ -2544,6 +2548,29 @@ export const storeService = {
       success: true,
       session,
       message: 'Login HSIS via window Chrome berhasil & token aktif tersimpan ke database.',
+    };
+  },
+
+  async startHsisHeadlessLogin() {
+    return startHsisHeadlessLoginSession(180000);
+  },
+
+  async submitHsisHeadlessLogin(payload: {
+    sessionId: string;
+    username: string;
+    password: string;
+    captchaCode: string;
+  }) {
+    const captured = await submitHsisHeadlessLoginSession(payload.sessionId, {
+      username: payload.username,
+      password: payload.password,
+      captchaCode: payload.captchaCode,
+    });
+    const session = await this.saveHsisToken(captured.token, 'HEADLESS_BROWSER', captured.cookie);
+    return {
+      success: true,
+      session,
+      message: 'Login HSIS via Headless VPS berhasil & token aktif tersimpan ke database.',
     };
   },
 

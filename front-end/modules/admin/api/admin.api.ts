@@ -29,10 +29,16 @@ export interface ServerHealthStatus {
   nodeEnv: string;
   database: { connected: boolean; latencyMs: number };
   memory: { rssMb: number; heapUsedMb: number; heapTotalMb: number };
+  outbox?: { pending: number; processing: number; failed: number };
+  openErrorsCount?: number;
+  workers?: { expireOrders: boolean; printQueue: boolean; processOutbox: boolean };
   integrations: {
     biteshipConfigured: boolean;
     xenditConfigured: boolean;
     hsisConfigured: boolean;
+    whatsappProvider?: string;
+    ownerWaConfigured?: boolean;
+    smtpConfigured?: boolean;
     originPostalCode: string;
   };
 }
@@ -62,10 +68,13 @@ export interface MigrationRunResult {
   output: string;
 }
 
+export type ErrorCategory = "SERVER" | "DATABASE" | "FRONTEND" | "EXTERNAL" | "CRON";
+
 export interface SystemErrorLogItem {
   id: string;
   level: "ERROR" | "WARN" | "FATAL";
   source: string;
+  category?: ErrorCategory;
   method?: string | null;
   path?: string | null;
   statusCode?: number | null;
@@ -76,6 +85,24 @@ export interface SystemErrorLogItem {
   metadata?: Record<string, any> | null;
   resolved: boolean;
   resolvedAt?: string | null;
+  createdAt: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actorId?: string | null;
+  actorEmail?: string | null;
+  actorRole?: string | null;
+  action: string;
+  module: string;
+  entityId?: string | null;
+  method?: string | null;
+  path?: string | null;
+  beforeData?: Record<string, any> | null;
+  afterData?: Record<string, any> | null;
+  payload?: Record<string, any> | null;
+  summary: string;
+  metadata?: Record<string, any> | null;
   createdAt: string;
 }
 
@@ -192,11 +219,17 @@ export const adminApi = {
 
   async getErrorLogs(params?: {
     status?: "all" | "open" | "resolved";
+    category?: "ALL" | ErrorCategory;
     search?: string;
     limit?: number;
   }): Promise<SystemErrorLogItem[]> {
     const res = await apiClient.get("/admin/error-logs", { params });
     return Array.isArray(res.data?.data) ? res.data.data : [];
+  },
+
+  async bulkDeleteErrorLogs(ids: string[]): Promise<{ deletedCount: number }> {
+    const res = await apiClient.post("/admin/error-logs/bulk-delete", { ids });
+    return res.data?.data ?? { deletedCount: 0 };
   },
 
   async resolveErrorLog(id: string, resolved: boolean) {
@@ -208,6 +241,24 @@ export const adminApi = {
     const res = await apiClient.delete("/admin/error-logs", {
       params: { all: all ? "true" : "false" },
     });
+    return res.data?.data ?? res.data;
+  },
+
+  async getAuditLogs(params?: {
+    limit?: number;
+    module?: string;
+    search?: string;
+  }): Promise<AuditLogItem[]> {
+    const res = await apiClient.get("/admin/audit-logs", { params });
+    return Array.isArray(res.data?.data) ? res.data.data : [];
+  },
+
+  async testWaNotification(payload: {
+    phone: string;
+    message?: string;
+    channel?: "TRANSACTIONAL" | "MARKETING";
+  }) {
+    const res = await apiClient.post("/admin/wa-logs/test", payload);
     return res.data?.data ?? res.data;
   },
 

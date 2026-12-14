@@ -101,6 +101,12 @@ export async function ensureSchemaColumns(): Promise<void> {
         ADD COLUMN IF NOT EXISTS source_channel TEXT NOT NULL DEFAULT 'TIJARAH',
         ADD COLUMN IF NOT EXISTS is_registered_user BOOLEAN NOT NULL DEFAULT false,
         ADD COLUMN IF NOT EXISTS linked_user_id TEXT`,
+      `ALTER TABLE store.audit_logs
+        ADD COLUMN IF NOT EXISTS method VARCHAR(10),
+        ADD COLUMN IF NOT EXISTS path TEXT,
+        ADD COLUMN IF NOT EXISTS before_data JSONB,
+        ADD COLUMN IF NOT EXISTS after_data JSONB,
+        ADD COLUMN IF NOT EXISTS payload JSONB`,
       `CREATE TABLE IF NOT EXISTS store.outbox_events (
         id TEXT PRIMARY KEY,
         event_type VARCHAR(80) NOT NULL,

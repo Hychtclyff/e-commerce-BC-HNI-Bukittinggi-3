@@ -30,6 +30,10 @@ import {
   CreditCard,
 } from "lucide-react";
 import { AdminSubscriptionsTab } from "./AdminSubscriptionsTab";
+import { AdminErrorLogsTab } from "./AdminErrorLogsTab";
+import { AdminHealthTab } from "./AdminHealthTab";
+import { AdminAuditTab } from "./AdminAuditTab";
+import { AdminWaLogsTab } from "./AdminWaLogsTab";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
 import { TijarahAsyncSelect } from "@/components/atom/TijarahAsyncSelect";
@@ -41,13 +45,13 @@ import {
   SystemConfigItem,
   SystemAssetItem,
   ServerHealthStatus,
-  AdminUserItem,
   MigrationStatusData,
   MigrationRunResult,
   SystemErrorLogItem,
+  AuditLogItem,
 } from "../api/admin.api";
 
-type AdminTab = "assets" | "configs" | "subscriptions" | "users" | "migrations" | "errors" | "wa_logs" | "health" | "audit";
+type AdminTab = "assets" | "configs" | "subscriptions" | "migrations" | "errors" | "wa_logs" | "health" | "audit";
 
 const USER_TYPE_OPTIONS = [
   { id: "OWNER", label: "OWNER (Pemilik)", keywords: "owner pemilik" },
@@ -74,23 +78,19 @@ export function AdminPanelView() {
   const isEn = locale === "en";
   const [activeTab, setActiveTab] = useState<AdminTab>("assets");
   const [loading, setLoading] = useState(true);
-  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
 
   const [assets, setAssets] = useState<SystemAssetItem[]>([]);
   const [configs, setConfigs] = useState<SystemConfigItem[]>([]);
   const [configDraft, setConfigDraft] = useState<Record<string, string>>({});
   const [configCategoryFilter, setConfigCategoryFilter] = useState<string>("ALL");
   const [configSearch, setConfigSearch] = useState("");
-  const [users, setUsers] = useState<AdminUserItem[]>([]);
-  const [userSearch, setUserSearch] = useState("");
   const [health, setHealth] = useState<ServerHealthStatus | null>(null);
   const [migrationStatus, setMigrationStatus] = useState<MigrationStatusData | null>(null);
   const [runningMigration, setRunningMigration] = useState<string | null>(null);
   const [migrationOutput, setMigrationOutput] = useState<MigrationRunResult | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
   const [errorLogs, setErrorLogs] = useState<SystemErrorLogItem[]>([]);
-  const [errorFilter, setErrorFilter] = useState<"all" | "open" | "resolved">("open");
-  const [errorSearch, setErrorSearch] = useState("");
   const [waLogs, setWaLogs] = useState<any[]>([]);
   const [loadingWaLogs, setLoadingWaLogs] = useState(false);
 
@@ -125,14 +125,13 @@ export function AdminPanelView() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [a, c, u, h, logsRes, migRes, errRes] = await Promise.all([
+      const [a, c, h, logsRes, migRes, errRes] = await Promise.all([
         adminApi.getAssets().catch(() => []),
         adminApi.getConfigs().catch(() => []),
-        adminApi.getUsers().catch(() => []),
         adminApi.getHealth().catch(() => null),
-        apiClient.get("/store/audit-logs?limit=50").then((r) => r.data?.data || []).catch(() => []),
+        adminApi.getAuditLogs({ limit: 100 }).catch(() => []),
         adminApi.getMigrationStatus().catch(() => null),
-        adminApi.getErrorLogs({ status: "all", limit: 100 }).catch(() => []),
+        adminApi.getErrorLogs({ status: "all", limit: 150 }).catch(() => []),
       ]);
       setAssets(a);
       setConfigs(c);
@@ -141,7 +140,6 @@ export function AdminPanelView() {
         draft[item.key] = item.value || "";
       });
       setConfigDraft(draft);
-      setUsers(u);
       setHealth(h);
       setAuditLogs(Array.isArray(logsRes) ? logsRes : []);
       setMigrationStatus(migRes);
@@ -200,22 +198,6 @@ export function AdminPanelView() {
     }
   };
 
-  const handleUpdateUser = async (
-    userId: string,
-    patch: { userType?: string; position?: string; isActive?: boolean }
-  ) => {
-    setSavingUserId(userId);
-    try {
-      const updated = await adminApi.updateUser(userId, patch);
-      setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
-      showToast.success("Akses Diperbarui", `Data ${updated.fullName} berhasil disimpan.`);
-    } catch (err: any) {
-      showToast.error("Gagal", err?.message || "Gagal memperbarui akses user.");
-    } finally {
-      setSavingUserId(null);
-    }
-  };
-
   const handleRunMigration = async (mode: "schema_guard" | "rbac_seed" | "db_sync") => {
     setRunningMigration(mode);
     try {
@@ -250,29 +232,6 @@ export function AdminPanelView() {
     }
   };
 
-  const handleResolveError = async (id: string, resolved: boolean) => {
-    try {
-      const updated = await adminApi.resolveErrorLog(id, resolved);
-      setErrorLogs((prev) =>
-        prev.map((e) => (e.id === id ? { ...e, resolved: updated.resolved, resolvedAt: updated.resolvedAt } : e))
-      );
-      showToast.success(resolved ? "Ditandai Selesai" : "Dibuka Kembali");
-    } catch (err: any) {
-      showToast.error("Gagal", err?.message || "Gagal memperbarui status error.");
-    }
-  };
-
-  const handleClearErrors = async (all = false) => {
-    try {
-      const res = await adminApi.clearErrorLogs(all);
-      const next = await adminApi.getErrorLogs({ status: "all", limit: 100 }).catch(() => []);
-      setErrorLogs(next);
-      showToast.success("Log Error Dibersihkan", `${res?.deletedCount ?? 0} log dihapus.`);
-    } catch (err: any) {
-      showToast.error("Gagal", err?.message || "Gagal membersihkan log error.");
-    }
-  };
-
   const openErrorCount = errorLogs.filter((e) => !e.resolved).length;
   const configCategories = ["ALL", ...Array.from(new Set(configs.map((c) => c.category)))];
   const filteredConfigs = configs.filter((c) => {
@@ -280,21 +239,6 @@ export function AdminPanelView() {
     const q = configSearch.trim().toLowerCase();
     if (!q) return true;
     return `${c.key} ${c.label} ${c.category} ${c.description || ""}`.toLowerCase().includes(q);
-  });
-  const filteredErrorLogs = errorLogs.filter((e) => {
-    if (errorFilter === "open" && e.resolved) return false;
-    if (errorFilter === "resolved" && !e.resolved) return false;
-    const q = errorSearch.trim().toLowerCase();
-    if (!q) return true;
-    return `${e.message} ${e.path || ""} ${e.source} ${e.userEmail || ""}`.toLowerCase().includes(q);
-  });
-
-  const filteredUsers = users.filter((u) => {
-    const q = userSearch.trim().toLowerCase();
-    if (!q) return true;
-    return `${u.fullName} ${u.email} ${u.userType} ${u.position || ""}`
-      .toLowerCase()
-      .includes(q);
   });
 
   return (
@@ -349,7 +293,6 @@ export function AdminPanelView() {
             { id: "assets" as const, label: isEn ? "Assets & Logos" : "Asset & Logo", icon: <ImageIcon className="w-4 h-4" /> },
             { id: "configs" as const, label: isEn ? "Centralized API & Config" : "API & Config Terpusat", icon: <KeyRound className="w-4 h-4" /> },
             { id: "subscriptions" as const, label: isEn ? "Paid Services & Subs" : "Langganan & Layanan", icon: <CreditCard className="w-4 h-4" /> },
-            { id: "users" as const, label: isEn ? "Users, Roles & Positions" : "User, Role & Position", icon: <Users className="w-4 h-4" /> },
             { id: "migrations" as const, label: isEn ? "Migrations & DB" : "Migrasi & Sistem", icon: <Database className="w-4 h-4" /> },
             {
               id: "errors" as const,
@@ -640,77 +583,6 @@ export function AdminPanelView() {
         {/* TAB 2b: LANGGANAN & LAYANAN BERBAYAR */}
         {activeTab === "subscriptions" && <AdminSubscriptionsTab isEn={isEn} />}
 
-        {/* TAB 3: USER, ROLE & POSITION */}
-        {activeTab === "users" && (
-          <div className="rounded-2xl border border-border-subtle bg-surface p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-bold text-text-primary">
-                  Manajemen User, Role &amp; Position
-                </h2>
-                <p className="text-xs text-text-muted">
-                  Atur role akses sistem, posisi/jabatan operasional, serta status aktif akun.
-                </p>
-              </div>
-              <input
-                type="text"
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="Cari nama, email, role, atau posisi..."
-                className="w-full sm:w-72 h-9 px-3 rounded-lg border border-border-subtle bg-canvas text-xs"
-              />
-            </div>
-
-            <div className="space-y-2.5">
-              {filteredUsers.map((u) => (
-                <div
-                  key={u.id}
-                  className="p-3.5 rounded-xl border border-border-subtle bg-canvas grid grid-cols-1 lg:grid-cols-12 gap-3 items-center"
-                >
-                  <div className="lg:col-span-4 min-w-0">
-                    <p className="text-xs font-bold text-text-primary truncate">{u.fullName}</p>
-                    <p className="text-[11px] text-text-muted truncate">{u.email}</p>
-                    {u.phoneNumber && (
-                      <p className="text-[10px] text-text-muted font-mono">{u.phoneNumber}</p>
-                    )}
-                  </div>
-                  <div className="lg:col-span-3">
-                    <label className="text-[10px] text-text-muted block mb-1">Role</label>
-                    <TijarahAsyncSelect
-                      value={u.userType}
-                      disabled={savingUserId === u.id}
-                      onChange={(val) => handleUpdateUser(u.id, { userType: val })}
-                      options={USER_TYPE_OPTIONS}
-                    />
-                  </div>
-                  <div className="lg:col-span-3">
-                    <label className="text-[10px] text-text-muted block mb-1">Position / Jabatan</label>
-                    <TijarahAsyncSelect
-                      value={u.position || ""}
-                      placeholder="Pilih jabatan..."
-                      disabled={savingUserId === u.id}
-                      onChange={(val) => handleUpdateUser(u.id, { position: val })}
-                      options={POSITION_OPTIONS}
-                    />
-                  </div>
-                  <div className="lg:col-span-2 flex items-center justify-end gap-2">
-                    <TijarahButton
-                      type="button"
-                      size="sm"
-                      tijarahVariant={u.isActive ? "success" : "danger"}
-                      isLoading={savingUserId === u.id}
-                      onClick={() => handleUpdateUser(u.id, { isActive: !u.isActive })}
-                      className="text-[11px] h-8 px-3 font-bold"
-                    >
-                      {u.isActive ? "Aktif" : "Nonaktif"}
-                    </TijarahButton>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* TAB 4: MIGRASI & KONTROL SISTEM */}
         {activeTab === "migrations" && (
           <div className="space-y-5">
@@ -862,331 +734,28 @@ export function AdminPanelView() {
 
         {/* TAB 5: LOG ERROR SISTEM */}
         {activeTab === "errors" && (
-          <div className="rounded-2xl border border-border-subtle bg-surface p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-bold text-text-primary">
-                  Log Error Sistem &amp; API Backend
-                </h2>
-                <p className="text-xs text-text-muted">
-                  Mencatat error API 5xx, kegagalan integrasi, serta exception runtime secara otomatis.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <TijarahButton
-                  type="button"
-                  size="sm"
-                  tijarahVariant="outline"
-                  onClick={() => handleClearErrors(false)}
-                  className="text-xs font-bold px-3 flex items-center gap-1.5"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Hapus yang Selesai</span>
-                </TijarahButton>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                {(
-                  [
-                    { id: "open", label: `Belum Selesai (${openErrorCount})` },
-                    { id: "resolved", label: "Selesai" },
-                    { id: "all", label: `Semua (${errorLogs.length})` },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setErrorFilter(f.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                      errorFilter === f.id
-                        ? "bg-primary-sage text-white"
-                        : "bg-canvas text-text-muted border border-border-subtle hover:text-text-primary"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-              <input
-                type="text"
-                value={errorSearch}
-                onChange={(e) => setErrorSearch(e.target.value)}
-                placeholder="Cari pesan error, endpoint, atau source..."
-                className="w-full sm:w-72 h-8 px-3 rounded-lg border border-border-subtle bg-canvas text-xs"
-              />
-            </div>
-
-            {filteredErrorLogs.length === 0 ? (
-              <p className="text-xs text-text-muted py-6 text-center">
-                Tidak ada log error pada filter ini. Sistem berjalan normal.
-              </p>
-            ) : (
-              <div className="space-y-2.5 max-h-[560px] overflow-y-auto">
-                {filteredErrorLogs.map((errItem) => {
-                  const isExpanded = expandedErrorId === errItem.id;
-                  return (
-                    <div
-                      key={errItem.id}
-                      className={`p-3.5 rounded-xl border text-xs space-y-2 ${
-                        errItem.resolved
-                          ? "border-border-subtle bg-canvas/60 opacity-75"
-                          : "border-rose-500/30 bg-rose-500/5"
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <TijarahBadge
-                              tijarahVariant={errItem.level === "FATAL" ? "danger" : "warning"}
-                              className="text-[10px]"
-                            >
-                              {errItem.level} {errItem.statusCode ? `• ${errItem.statusCode}` : ""}
-                            </TijarahBadge>
-                            <span className="font-mono text-[10px] font-bold text-text-muted">
-                              {errItem.source}
-                            </span>
-                            {errItem.method && errItem.path && (
-                              <span className="font-mono text-[10px] text-primary-sage">
-                                {errItem.method} {errItem.path}
-                              </span>
-                            )}
-                          </div>
-                          <p className="font-semibold text-text-primary break-words">{errItem.message}</p>
-                          <p className="text-[10px] font-mono text-text-muted">
-                            {errItem.userEmail ? `${errItem.userEmail} • ` : ""}
-                            {new Date(errItem.createdAt).toLocaleString(isEn ? "en-US" : "id-ID")}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {errItem.stack && (
-                            <button
-                              type="button"
-                              onClick={() => setExpandedErrorId(isExpanded ? null : errItem.id)}
-                              className="px-2 py-1 rounded-lg border border-border-subtle bg-surface text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                            >
-                              {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                              <span>Stack</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleResolveError(errItem.id, !errItem.resolved)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
-                              errItem.resolved
-                                ? "bg-surface border border-border-subtle text-text-muted hover:text-text-primary"
-                                : "bg-emerald-600 text-white hover:bg-emerald-700"
-                            }`}
-                          >
-                            {errItem.resolved ? <RotateCcw className="w-3 h-3" /> : <Check className="w-3 h-3" />}
-                            <span>{errItem.resolved ? "Buka Lagi" : "Selesai"}</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {isExpanded && errItem.stack && (
-                        <pre className="p-2.5 rounded-lg bg-slate-950 text-slate-200 text-[10px] font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
-                          {errItem.stack}
-                        </pre>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <AdminErrorLogsTab isEn={isEn} errorLogs={errorLogs} onRefresh={loadAll} />
         )}
 
         {/* TAB 6: HEALTH SERVER */}
         {activeTab === "health" && health && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-5 rounded-2xl border border-border-subtle bg-surface space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-text-muted uppercase">
-                <Server className="w-4 h-4 text-primary-sage" />
-                <span>Runtime Server</span>
-              </div>
-              <div className="flex items-center gap-2">
-                {health.status === "HEALTHY" ? (
-                  <CheckCircle2 className="w-5 h-5 text-status-success" />
-                ) : (
-                  <AlertTriangle className="w-5 h-5 text-status-warning" />
-                )}
-                <span className="text-lg font-black">{health.status}</span>
-              </div>
-              <p className="text-xs text-text-muted">
-                Env: <strong>{health.nodeEnv}</strong> • Uptime: <strong>{health.uptimeSeconds}s</strong>
-              </p>
-              <p className="text-xs text-text-muted">
-                Heap: {health.memory.heapUsedMb}MB / {health.memory.heapTotalMb}MB (RSS {health.memory.rssMb}MB)
-              </p>
-            </div>
-
-            <div className="p-5 rounded-2xl border border-border-subtle bg-surface space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-text-muted uppercase">
-                <Database className="w-4 h-4 text-primary-sage" />
-                <span>Database PostgreSQL</span>
-              </div>
-              <p className="text-lg font-black text-status-success">
-                {health.database.connected ? "TERHUBUNG" : "TERPUTUS"}
-              </p>
-              <p className="text-xs text-text-muted">
-                Latency Query: <strong className="font-mono">{health.database.latencyMs} ms</strong>
-              </p>
-            </div>
-
-            <div className="p-5 rounded-2xl border border-border-subtle bg-surface space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-text-muted uppercase">
-                <KeyRound className="w-4 h-4 text-primary-sage" />
-                <span>Status Integrasi Eksternal</span>
-              </div>
-              <div className="space-y-1.5 text-xs">
-                <p className="flex justify-between">
-                  <span>Biteship API:</span>
-                  <strong>{health.integrations.biteshipConfigured ? (isEn ? "✅ Active" : "✅ Aktif") : (isEn ? "⚠️ Not Set" : "⚠️ Belum Diatur")}</strong>
-                </p>
-                <p className="flex justify-between">
-                  <span>Xendit Payment:</span>
-                  <strong>{health.integrations.xenditConfigured ? (isEn ? "✅ Active" : "✅ Aktif") : (isEn ? "⚠️ Not Set" : "⚠️ Belum Diatur")}</strong>
-                </p>
-                <p className="flex justify-between">
-                  <span>HSIS HNI API:</span>
-                  <strong>{health.integrations.hsisConfigured ? (isEn ? "✅ Active" : "✅ Aktif") : (isEn ? "⚠️ Not Set" : "⚠️ Belum Diatur")}</strong>
-                </p>
-                <p className="flex justify-between">
-                  <span>Origin Postal:</span>
-                  <strong className="font-mono">{health.integrations.originPostalCode}</strong>
-                </p>
-              </div>
-            </div>
-          </div>
+          <AdminHealthTab isEn={isEn} health={health} />
         )}
 
         {/* TAB WA LOGS */}
         {activeTab === "wa_logs" && (
-          <div className="rounded-2xl border border-border-subtle bg-surface p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-text-primary">
-                  {isEn ? "WhatsApp Outbound Logs (MOCK / FONNTE / META)" : "Riwayat Pengiriman WhatsApp (MOCK / FONNTE / META)"}
-                </h2>
-                <p className="text-xs text-text-muted">
-                  {isEn
-                    ? "Latest 50 transactional and marketing WhatsApp messages recorded by the backend."
-                    : "50 pesan WhatsApp transaksional & marketing terbaru yang dicatat server."}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <TijarahButton
-                  type="button"
-                  tijarahVariant="secondary"
-                  size="sm"
-                  isLoading={loadingWaLogs}
-                  onClick={() => void loadWaLogs()}
-                  className="text-xs h-8 px-3"
-                >
-                  <RefreshCw className="w-3.5 h-3.5 mr-1" />
-                  {isEn ? "Refresh" : "Muat Ulang"}
-                </TijarahButton>
-                <TijarahButton
-                  type="button"
-                  tijarahVariant="outline"
-                  size="sm"
-                  onClick={async () => {
-                    await apiClient.delete("/admin/wa-logs");
-                    setWaLogs([]);
-                    showToast.success("Log WA Dibersihkan", "Seluruh riwayat log WA telah dihapus.");
-                  }}
-                  className="text-xs h-8 px-3"
-                >
-                  <Eraser className="w-3.5 h-3.5 mr-1" />
-                  {isEn ? "Clear" : "Bersihkan"}
-                </TijarahButton>
-              </div>
-            </div>
-
-            {waLogs.length === 0 ? (
-              <p className="text-xs text-text-muted py-6 text-center">
-                {isEn ? "No WhatsApp logs recorded yet." : "Belum ada catatan pengiriman WhatsApp."}
-              </p>
-            ) : (
-              <div className="space-y-2 max-h-[520px] overflow-y-auto">
-                {waLogs.map((log: any) => (
-                  <div
-                    key={log.id}
-                    className="p-3 rounded-xl border border-border-subtle bg-canvas text-xs space-y-1.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <TijarahBadge
-                          tijarahVariant={
-                            log.status === "SENT"
-                              ? "success"
-                              : log.status === "FAILED"
-                                ? "danger"
-                                : "warning"
-                          }
-                        >
-                          {log.status} ({log.provider})
-                        </TijarahBadge>
-                        <TijarahBadge tijarahVariant="secondary">{log.channel}</TijarahBadge>
-                        <span className="font-mono font-bold text-text-primary">{log.targetPhone}</span>
-                        {log.redirectedToTest && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary-sage/10 text-primary-sage font-semibold">
-                            DEV_REDIRECT
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[10px] font-mono text-text-muted">
-                        {log.createdAt ? new Date(log.createdAt).toLocaleString(isEn ? "en-US" : "id-ID") : ""}
-                      </span>
-                    </div>
-                    <p className="text-text-primary whitespace-pre-wrap leading-relaxed">{log.message}</p>
-                    {log.errorReason && (
-                      <p className="text-[11px] text-status-danger font-medium">{log.errorReason}</p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <AdminWaLogsTab
+            isEn={isEn}
+            waLogs={waLogs}
+            loadingWaLogs={loadingWaLogs}
+            onReload={loadWaLogs}
+            onCleared={() => setWaLogs([])}
+          />
         )}
 
         {/* TAB 5: AUDIT TRAIL */}
         {activeTab === "audit" && (
-          <div className="rounded-2xl border border-border-subtle bg-surface p-5 space-y-4">
-            <div>
-              <h2 className="text-sm font-bold text-text-primary">
-                {isEn ? "System & Store Activity Audit Trail" : "Audit Aktivitas Sistem & Gerai"}
-              </h2>
-              <p className="text-xs text-text-muted">
-                {isEn
-                  ? "Latest 50 administrative and fulfillment actions recorded by the system."
-                  : "50 aktivitas administratif dan pengiriman terbaru yang tercatat oleh sistem."}
-              </p>
-            </div>
-            {auditLogs.length === 0 ? (
-              <p className="text-xs text-text-muted py-4 text-center">
-                {isEn ? "No audit logs recorded yet." : "Belum ada catatan aktivitas."}
-              </p>
-            ) : (
-              <div className="space-y-2 max-h-[520px] overflow-y-auto">
-                {auditLogs.map((log: any, idx: number) => (
-                  <div key={log.id || idx} className="p-3 rounded-xl border border-border-subtle bg-canvas text-xs flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="font-bold text-text-primary">{log.action || log.event || "ACTION"}</span>
-                      <span className="text-text-muted ml-2">{log.description || log.details || ""}</span>
-                    </div>
-                    <span className="text-[10px] font-mono text-text-muted">
-                      {log.actorName || log.userId || "SYSTEM"} •{" "}
-                      {log.createdAt ? new Date(log.createdAt).toLocaleString(isEn ? "en-US" : "id-ID") : ""}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <AdminAuditTab isEn={isEn} auditLogs={auditLogs} />
         )}
       </main>
     </div>

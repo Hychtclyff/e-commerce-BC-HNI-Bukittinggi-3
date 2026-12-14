@@ -49,8 +49,8 @@ async function persistWaLog(entry: {
       message: entry.message,
       errorReason: entry.errorReason || null,
     });
-  } catch {
-    // non-blocking: jangan pernah gagalkan proses utama
+  } catch (err: any) {
+    console.warn("[whatsappService] Gagal menyimpan wa_logs:", err?.message);
   }
 }
 
@@ -193,8 +193,6 @@ export const whatsappService = {
     itemsSummary?: string;
   }) {
     const ownerPhone = await adminService.getConfigValue("OWNER_WA_PHONE", "");
-    if (!ownerPhone && env.NODE_ENV === "production") return null;
-
     const msg =
       `[TIJARAH BC3] Order Baru LUNAS #${params.orderNumber}\n` +
       `Pembeli: ${params.customerName}\n` +
@@ -202,6 +200,23 @@ export const whatsappService = {
       `Total: Rp ${Number(params.totalAmount || 0).toLocaleString("id-ID")}\n` +
       (params.itemsSummary ? `Item: ${params.itemsSummary}\n` : "") +
       `Segera siapkan barang & sinkronkan ke HSIS.`;
+
+    if (!ownerPhone && env.NODE_ENV === "production") {
+      const providerRaw = await adminService.getConfigValue("WA_PROVIDER", "MOCK");
+      const provider = (["MOCK", "FONNTE", "META_CLOUD"].includes(providerRaw.toUpperCase())
+        ? providerRaw.toUpperCase()
+        : "MOCK") as WaProvider;
+      void persistWaLog({
+        channel: "TRANSACTIONAL",
+        provider,
+        targetPhone: "-",
+        redirectedToTest: false,
+        status: "FAILED",
+        message: msg,
+        errorReason: "OWNER_WA_PHONE belum diisi di Konfigurasi Sistem Admin.",
+      });
+      return null;
+    }
 
     return this.sendTransactional(ownerPhone || "0800000000", msg);
   },
@@ -213,8 +228,6 @@ export const whatsappService = {
     phone?: string | null;
   }) {
     const ownerPhone = await adminService.getConfigValue("OWNER_WA_PHONE", "");
-    if (!ownerPhone && env.NODE_ENV === "production") return null;
-
     const approvalLink = `${env.FRONTEND_URL}/id/store?tab=agents`;
     const msg =
       `[TIJARAH BC3] Pengajuan Verifikasi Agen HNI\n` +
@@ -222,6 +235,23 @@ export const whatsappService = {
       `ID HNI: ${params.hniMemberId}\n` +
       (params.phone ? `No HP: ${params.phone}\n` : "") +
       `Tinjau & Setujui: ${approvalLink}`;
+
+    if (!ownerPhone && env.NODE_ENV === "production") {
+      const providerRaw = await adminService.getConfigValue("WA_PROVIDER", "MOCK");
+      const provider = (["MOCK", "FONNTE", "META_CLOUD"].includes(providerRaw.toUpperCase())
+        ? providerRaw.toUpperCase()
+        : "MOCK") as WaProvider;
+      void persistWaLog({
+        channel: "TRANSACTIONAL",
+        provider,
+        targetPhone: "-",
+        redirectedToTest: false,
+        status: "FAILED",
+        message: msg,
+        errorReason: "OWNER_WA_PHONE belum diisi di Konfigurasi Sistem Admin.",
+      });
+      return null;
+    }
 
     return this.sendTransactional(ownerPhone || "0800000000", msg);
   },

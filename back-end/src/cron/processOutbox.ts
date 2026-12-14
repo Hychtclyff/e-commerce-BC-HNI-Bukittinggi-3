@@ -11,3 +11,13 @@ export async function runOutboxWorker() {
     return { picked: 0, succeeded: 0, failed: 0 };
   }
 }
+
+export function startOutboxCron(intervalMs = 60000): NodeJS.Timeout {
+  console.log(`[processOutbox] Background worker aktif (interval: ${intervalMs / 1000}s)`);
+  setTimeout(() => {
+    void runOutboxWorker();
+  }, 5000);
+  return setInterval(() => {
+    void runOutboxWorker();
+  }, intervalMs);
+}

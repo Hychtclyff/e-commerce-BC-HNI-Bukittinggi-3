@@ -1,6 +1,22 @@
 import React from "react";
+import { Metadata } from "next";
 import { getLocale } from "next-intl/server";
 import { PolicyPageShell } from "@/components/molecules/PolicyPageShell";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getLocale();
+  const isEn = locale === "en";
+  return {
+    title: isEn ? "Frequently Asked Questions | TIJARAH-3" : "Pertanyaan Umum (FAQ) | TIJARAH-3",
+    description: isEn
+      ? "Answers to common questions about HNI product orders, agent pricing, payments, and shipping at BC HNI Bukittinggi 3."
+      : "Jawaban atas pertanyaan yang sering diajukan seputar pemesanan produk HNI, harga agen, pembayaran, dan pengiriman di BC HNI Bukittinggi 3.",
+    alternates: {
+      canonical: `/${locale}/faq`,
+      languages: { id: "/id/faq", en: "/en/faq" },
+    },
+  };
+}
 
 export default async function FaqPage() {
   const locale = await getLocale();

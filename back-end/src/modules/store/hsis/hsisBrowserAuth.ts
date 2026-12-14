@@ -247,3 +247,334 @@ export async function captureHsisTokenInteractive(timeoutMs = 180000): Promise<{
     }
   }
 }
+
+interface HeadlessSession {
+  id: string;
+  proc: ReturnType<typeof spawn>;
+  ws: WebSocket;
+  userDataDir: string;
+  getCapturedToken: () => string | null;
+  getCapturedCookie: () => string | undefined;
+  sendCdp: (method: string, params?: Record<string, any>) => Promise<any>;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const headlessSessions = new Map<string, HeadlessSession>();
+
+function cleanupHeadlessSession(sessionId: string) {
+  const s = headlessSessions.get(sessionId);
+  if (!s) return;
+  headlessSessions.delete(sessionId);
+  clearTimeout(s.timer);
+  try {
+    s.ws.close();
+  } catch {
+    // ignore
+  }
+  try {
+    s.proc.kill();
+  } catch {
+    // ignore
+  }
+  try {
+    fs.rmSync(s.userDataDir, { recursive: true, force: true });
+  } catch {
+    // ignore
+  }
+}
+
+async function captureCaptchaDataUrl(
+  sendCdp: (method: string, params?: Record<string, any>) => Promise<any>
+): Promise<string | null> {
+  // Coba temukan posisi elemen CAPTCHA di DOM atau fallback ke screenshot form login
+  const boxRes = await sendCdp('Runtime.evaluate', {
+    expression: `(() => {
+      const selectors = [
+        'img[src*="captcha" i]',
+        'img[alt*="captcha" i]',
+        'img[id*="captcha" i]',
+        '.captcha img',
+        'canvas[id*="captcha" i]',
+        'form img',
+        'form'
+      ];
+      for (const sel of selectors) {
+        const el = document.querySelector(sel);
+        if (el) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 20 && r.height > 15) {
+            return { x: Math.max(0, r.left), y: Math.max(0, r.top), width: r.width, height: r.height };
+          }
+        }
+      }
+      return null;
+    })()`,
+    returnByValue: true,
+  });
+
+  const clip = boxRes?.result?.value;
+  const shot = await sendCdp(
+    'Page.captureScreenshot',
+    clip
+      ? { format: 'png', clip: { ...clip, scale: 1 } }
+      : { format: 'png' }
+  );
+  if (shot?.data) {
+    return `data:image/png;base64,${shot.data}`;
+  }
+  return null;
+}
+
+/**
+ * Starts a headless Chromium session at https://hsis.hni.net/login/ and returns
+ * a CAPTCHA screenshot so the admin can type the Security Code in the Tijarah UI.
+ */
+export async function startHsisHeadlessLoginSession(timeoutMs = 180000): Promise<{
+  sessionId: string;
+  captchaImageDataUrl: string;
+  expiresInSeconds: number;
+}> {
+  const browserPath = findBrowserExecutable();
+  if (!browserPath) {
+    throw new AppError(
+      'Browser Chromium tidak ditemukan di server. Pastikan Chromium terpasang atau gunakan tab "Tempel Token Manual".',
+      400
+    );
+  }
+
+  // Bersihkan sesi lama agar tidak menumpuk di memori
+  for (const oldId of Array.from(headlessSessions.keys())) {
+    cleanupHeadlessSession(oldId);
+  }
+
+  const cdpPort = 9230 + Math.floor(Math.random() * 50);
+  const userDataDir = path.join(os.tmpdir(), `tijarah_hsis_hl_${Date.now()}`);
+  const proc = spawn(
+    browserPath,
+    [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-dev-shm-usage',
+      '--disable-gpu',
+      `--remote-debugging-port=${cdpPort}`,
+      `--user-data-dir=${userDataDir}`,
+      '--window-size=480,720',
+      HSIS_LOGIN_URL,
+    ],
+    { detached: false, stdio: 'ignore' }
+  );
+
+  const sessionId = `hsis_hl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  let ws: WebSocket | null = null;
+  let capturedToken: string | null = null;
+  let capturedCookie: string | undefined;
+  let cmdId = 1;
+
+  const sendCdp = (method: string, params: Record<string, any> = {}) => {
+    return new Promise<any>((resolve) => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        resolve(null);
+        return;
+      }
+      const id = cmdId++;
+      const handler = (event: MessageEvent) => {
+        try {
+          const msg = JSON.parse(String(event.data));
+          if (msg.id === id) {
+            ws?.removeEventListener('message', handler);
+            resolve(msg.result || null);
+          }
+        } catch {
+          // ignore
+        }
+      };
+      ws.addEventListener('message', handler);
+      ws.send(JSON.stringify({ id, method, params }));
+      setTimeout(() => {
+        ws?.removeEventListener('message', handler);
+        resolve(null);
+      }, 4000);
+    });
+  };
+
+  try {
+    const pages = await fetchCdpTargets(cdpPort);
+    if (pages.length === 0) {
+      throw new AppError('Gagal membuka headless Chromium untuk login HSIS.', 500);
+    }
+
+    ws = new WebSocket(pages[0].webSocketDebuggerUrl as string);
+    await new Promise<void>((resolve, reject) => {
+      if (!ws) return reject(new Error('No WebSocket'));
+      ws.addEventListener('open', () => resolve());
+      ws.addEventListener('error', (err) => reject(err));
+    });
+
+    await sendCdp('Page.enable');
+    await sendCdp('Network.enable');
+
+    ws.addEventListener('message', (event) => {
+      try {
+        const msg = JSON.parse(String(event.data));
+        if (msg.method === 'Network.requestWillBeSent') {
+          const reqUrl = String(msg.params?.request?.url || '');
+          const headers = msg.params?.request?.headers || {};
+          const authHeader = headers.Authorization || headers.authorization;
+          if (
+            authHeader &&
+            typeof authHeader === 'string' &&
+            authHeader.toLowerCase().startsWith('bearer ') &&
+            reqUrl.includes('hni.net')
+          ) {
+            capturedToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+          }
+        }
+      } catch {
+        // ignore
+      }
+    });
+
+    // Tunggu halaman & gambar CAPTCHA termuat
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const readyRes = await sendCdp('Runtime.evaluate', {
+        expression: `document.readyState === 'complete' && Array.from(document.images).every(img => img.complete)`,
+        returnByValue: true,
+      });
+      if (readyRes?.result?.value) break;
+    }
+
+    const captchaImageDataUrl = await captureCaptchaDataUrl(sendCdp);
+    if (!captchaImageDataUrl) {
+      throw new AppError('Gagal mengambil gambar CAPTCHA dari halaman login HSIS.', 500);
+    }
+
+    const timer = setTimeout(() => cleanupHeadlessSession(sessionId), timeoutMs);
+    headlessSessions.set(sessionId, {
+      id: sessionId,
+      proc,
+      ws,
+      userDataDir,
+      getCapturedToken: () => capturedToken,
+      getCapturedCookie: () => capturedCookie,
+      sendCdp,
+      timer,
+    });
+
+    return {
+      sessionId,
+      captchaImageDataUrl,
+      expiresInSeconds: Math.round(timeoutMs / 1000),
+    };
+  } catch (err) {
+    try { ws?.close(); } catch { /* ignore */ }
+    try { proc.kill(); } catch { /* ignore */ }
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    throw err;
+  }
+}
+
+/**
+ * Submits the user-entered HSIS credentials & CAPTCHA code into the active
+ * headless session and captures the resulting Bearer token & cookies.
+ */
+export async function submitHsisHeadlessLoginSession(
+  sessionId: string,
+  payload: { username: string; password: string; captchaCode: string }
+): Promise<{ token: string; cookie?: string }> {
+  const session = headlessSessions.get(sessionId);
+  if (!session) {
+    throw new AppError(
+      'Sesi login HSIS sudah kedaluwarsa. Silakan klik "Muat CAPTCHA HSIS" ulang.',
+      400
+    );
+  }
+
+  try {
+    const safeUser = JSON.stringify(payload.username);
+    const safePass = JSON.stringify(payload.password);
+    const safeCaptcha = JSON.stringify(payload.captchaCode);
+
+    await session.sendCdp('Runtime.evaluate', {
+      expression: `(() => {
+        const setVal = (el, val) => {
+          if (!el) return false;
+          const proto = el.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLElement.prototype;
+          const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+          if (desc && desc.set) desc.set.call(el, val);
+          else el.value = val;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return true;
+        };
+        const inputs = Array.from(document.querySelectorAll('input'));
+        const userEl = inputs.find(i => /user|email|id|login/i.test((i.name || '') + (i.id || '') + (i.placeholder || '')) && i.type !== 'password')
+          || inputs.find(i => i.type === 'text');
+        const passEl = inputs.find(i => i.type === 'password');
+        const capEl = inputs.find(i => /captcha|code|kode|security/i.test((i.name || '') + (i.id || '') + (i.placeholder || '')) && i !== userEl && i !== passEl)
+          || inputs.find(i => i !== userEl && i !== passEl && i.type === 'text');
+
+        setVal(userEl, ${safeUser});
+        setVal(passEl, ${safePass});
+        setVal(capEl, ${safeCaptcha});
+
+        const btn = document.querySelector('button[type="submit"], input[type="submit"], button');
+        if (btn) btn.click();
+        else if (userEl && userEl.form) userEl.form.submit();
+      })()`,
+    });
+
+    let token: string | null = null;
+    let cookie: string | undefined = session.getCapturedCookie();
+
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 1200));
+
+      token = session.getCapturedToken();
+      if (!token) {
+        const evalRes = await session.sendCdp('Runtime.evaluate', {
+          expression: `(() => {
+            const href = window.location.href || '';
+            if (href.includes('/login')) return null;
+            const keys = ['token', 'access_token', 'auth_token', 'jwt', 'hsis_token'];
+            for (const k of keys) {
+              const v = localStorage.getItem(k) || sessionStorage.getItem(k);
+              if (v && v.length > 12) return v;
+            }
+            for (let j = 0; j < localStorage.length; j++) {
+              const k = localStorage.key(j);
+              const v = k ? localStorage.getItem(k) : null;
+              if (v && v.startsWith('eyJ') && v.length > 30) return v;
+            }
+            return null;
+          })()`,
+          returnByValue: true,
+        });
+        const val = evalRes?.result?.value;
+        if (typeof val === 'string' && val.trim().length > 12) {
+          token = val.replace(/^Bearer\s+/i, '').trim();
+        }
+      }
+
+      const cookieRes = await session.sendCdp('Network.getCookies', { urls: ['https://hsis.hni.net'] });
+      const cookies = Array.isArray(cookieRes?.cookies) ? cookieRes.cookies : [];
+      if (cookies.length > 0) {
+        cookie = cookies.map((c: any) => `${c.name}=${c.value}`).join('; ');
+      }
+
+      if (token) break;
+    }
+
+    if (!token) {
+      throw new AppError(
+        'Login HSIS gagal atau CAPTCHA/Password tidak sesuai. Silakan muat ulang CAPTCHA dan coba lagi.',
+        400
+      );
+    }
+
+    return { token, cookie };
+  } finally {
+    cleanupHeadlessSession(sessionId);
+  }
+}

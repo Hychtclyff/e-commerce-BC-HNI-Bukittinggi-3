@@ -2,6 +2,7 @@ import app from './app';
 import { env } from './config/env';
 import { startExpiredOrdersCron } from './modules/orders/expireOrders';
 import { startPrintQueueCron } from './modules/orders/printQueue';
+import { startOutboxCron } from './cron/processOutbox';
 import { logSystemError } from './utils/errorLog';
 
 async function start() {
@@ -14,6 +15,8 @@ async function start() {
     startExpiredOrdersCron(600000); // Tiap 10 menit
     // Antrian print otomatis untuk pesanan yang sedang dikemas
     startPrintQueueCron(60000); // Tiap 1 menit
+    // Worker transactional outbox (retry email resi, notifikasi WA, dll.)
+    startOutboxCron(60000); // Tiap 1 menit
   } catch (err) {
     app.log.error(err);
     process.exit(1);

@@ -49,7 +49,7 @@ jobs:
 
       - name: Run unit tests (non-DB)
         working-directory: back-end
-        run: bun test src/modules/checkout/shippingRates.test.ts src/modules/store/hsisSync.test.ts
+        run: bun test src/modules/checkout/shippingRates.test.ts src/modules/store/hsisSync.test.ts src/modules/checkout/checkout.e2e.test.ts src/modules/store/storePointsAndActor.test.ts
 
   ci-frontend:
     name: Front-End Typecheck & Build

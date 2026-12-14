@@ -159,6 +159,8 @@ export async function storeRoutes(route: FastifyInstance) {
 
     // 10. HSIS Interactive Chrome Login & Token Management
     staffRoute.post('/hsis/auto-login', storeController.triggerHsisAutoLogin);
+    staffRoute.post('/hsis/headless-login/start', storeController.startHsisHeadlessLogin);
+    staffRoute.post('/hsis/headless-login/submit', storeController.submitHsisHeadlessLogin);
     staffRoute.post('/hsis/token', storeController.saveHsisToken);
     staffRoute.post('/hsis/test', storeController.testHsisConnection);
 
