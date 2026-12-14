@@ -175,6 +175,7 @@ export async function storeRoutes(route: FastifyInstance) {
     staffRoute.post('/hsis/sync-sales', storeController.syncHsisSales);
     staffRoute.get('/hsis/reconciliation-report', storeController.getHsisReconciliationReport);
     staffRoute.post('/hsis/orders/:orderId/link-invoice', storeController.linkHsisInvoice);
+    staffRoute.post('/hsis/orders/:orderId/sync-lines', storeController.syncHsisOrderLines);
 
     // 10c. Kupon Dinamis, CRUD Voucher & Multi-Select User Conditions (Poin 9)
     staffRoute.get('/vouchers', storeController.getStoreVouchers);

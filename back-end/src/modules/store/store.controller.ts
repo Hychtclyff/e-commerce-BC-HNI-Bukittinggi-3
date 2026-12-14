@@ -1100,16 +1100,37 @@ export const storeController = {
   async syncHsisSales(req: FastifyRequest, reply: FastifyReply) {
     try {
       await storeService.getHsisSession();
-      const body = (req.body || {}) as { custId?: string; hari1?: string; hari2?: string };
-      const query = (req.query || {}) as { custId?: string; hari1?: string; hari2?: string };
+      const body = (req.body || {}) as { custId?: string; hari1?: string; hari2?: string; includeLines?: boolean };
+      const query = (req.query || {}) as { custId?: string; hari1?: string; hari2?: string; includeLines?: string };
       const data = await hsisSyncService.syncHsisSales({
         custId: body.custId ?? query.custId ?? "",
         hari1: body.hari1 ?? query.hari1,
         hari2: body.hari2 ?? query.hari2,
+        includeLines: body.includeLines ?? query.includeLines === "true",
       });
       return responseUtil.success({
         reply,
         message: 'Sinkronisasi penjualan dan rekonsiliasi saldo HSIS selesai',
+        data,
+      });
+    } catch (error: any) {
+      if (error instanceof AppError) return responseUtil.appError(reply, error);
+      throw error;
+    }
+  },
+
+  async syncHsisOrderLines(
+    req: FastifyRequest<{ Params: { orderId: string } }>,
+    reply: FastifyReply
+  ) {
+    try {
+      await storeService.getHsisSession();
+      const data = await hsisSyncService.syncOrderLines(req.params.orderId);
+      return responseUtil.success({
+        reply,
+        message: data.alreadySynced
+          ? 'Detail item HSIS sudah tersedia di database'
+          : 'Detail item HSIS berhasil dimuat dan disimpan',
         data,
       });
     } catch (error: any) {

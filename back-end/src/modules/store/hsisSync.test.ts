@@ -415,4 +415,41 @@ describe("HSIS Integration Sync & Reconciliation", () => {
     expect(() => validateSingleMonthPeriod("2026-11-01", "2026-12-01")).toThrow();
     expect(() => validateSingleMonthPeriod("2026-11-20", "2026-11-10")).toThrow();
   });
+
+  it("supports lazy on-demand syncOrderLines and caches result on subsequent calls", async () => {
+    const offlineOrder = {
+      id: "ord-hsis-lazy-1",
+      orderNumber: "HSIS-B003972611206",
+      userId: "WALKIN_HSIS",
+      invoiceId: "B003972611206",
+      sourceChannel: "OFFLINE_HSIS",
+    };
+    state.orders.push(offlineOrder);
+
+    let linesHitCount = 0;
+    axiosClient.get = mock(async (url: string) => {
+      if (url.includes("B003972611206/lines")) {
+        linesHitCount++;
+        return {
+          data: {
+            data: [
+              { id: 1, pc: "OSP1", pn: "SPIRULINA", tt: "70000.00", vp: "20000.00", qty: 1, up: "70000.00" },
+            ],
+          },
+        };
+      }
+      return { data: { data: [] } };
+    }) as any;
+
+    const first = await hsisSyncService.syncOrderLines(offlineOrder.id);
+    expect(first.alreadySynced).toBe(false);
+    expect(first.items.length).toBe(1);
+    expect(linesHitCount).toBe(1);
+
+    // Second call must return DB cached items without hitting HSIS again
+    const second = await hsisSyncService.syncOrderLines(offlineOrder.id);
+    expect(second.alreadySynced).toBe(true);
+    expect(second.items.length).toBe(1);
+    expect(linesHitCount).toBe(1);
+  });
 });

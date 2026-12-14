@@ -244,14 +244,23 @@ export const hsisSyncService = {
     });
   },
 
-  async syncHsisSales(options?: { custId?: string; hari1?: string; hari2?: string; maxDetailFetch?: number }) {
+  async syncHsisSales(options?: {
+    custId?: string;
+    hari1?: string;
+    hari2?: string;
+    maxDetailFetch?: number;
+    includeLines?: boolean;
+  }) {
     const defaults = getDefaultMonthRange();
     const { hari1, hari2 } = validateSingleMonthPeriod(
       options?.hari1 || defaults.hari1,
       options?.hari2 || defaults.hari2
     );
     const custId = String(options?.custId || "").trim();
-    const batchLimit = Math.min(Math.max(Number(options?.maxDetailFetch ?? 25) || 25, 1), 50);
+    const includeLines = options?.includeLines === true;
+    const batchLimit = includeLines
+      ? Math.min(Math.max(Number(options?.maxDetailFetch ?? 25) || 25, 1), 50)
+      : 500;
 
     return withHsisSyncLock(async () => {
     let saldoSynced = false;
@@ -363,33 +372,35 @@ export const hsisSyncService = {
       const hsisAmount = Number(row.tvs ?? 0);
       const hsisMemberId = String(row.sc || "").trim();
 
-      if (idx > 0 && process.env.NODE_ENV !== "test") {
+      if (includeLines && idx > 0 && process.env.NODE_ENV !== "test") {
         await new Promise((resolve) => setTimeout(resolve, 180));
       }
 
-      // Tarik detail item dari /jualan/:nd/lines
+      // Mode lazy (default): hanya simpan header dari /jualan; /lines baru di-hit saat detail dibuka.
       let lines: HsisJualanLine[] = [];
-      try {
-        const lineRes = await axiosClient.get(`/jualan/${encodeURIComponent(invoiceId)}/lines`, {
-          params: { _dc: Date.now() },
-        });
-        lines = Array.isArray(lineRes.data?.data)
-          ? lineRes.data.data
-          : Array.isArray(lineRes.data)
-            ? lineRes.data
-            : [];
-      } catch (err: any) {
-        const status = err?.response?.status;
-        lineErrors.push({
-          invoiceId,
-          error: err?.message || "Failed to fetch /lines",
-        });
-        if (status === 429 || status === 401 || status === 403) {
-          rateLimitedStop = true;
-          remainingToSyncCount += batchRows.length - idx;
-          break;
+      if (includeLines) {
+        try {
+          const lineRes = await axiosClient.get(`/jualan/${encodeURIComponent(invoiceId)}/lines`, {
+            params: { _dc: Date.now() },
+          });
+          lines = Array.isArray(lineRes.data?.data)
+            ? lineRes.data.data
+            : Array.isArray(lineRes.data)
+              ? lineRes.data
+              : [];
+        } catch (err: any) {
+          const status = err?.response?.status;
+          lineErrors.push({
+            invoiceId,
+            error: err?.message || "Failed to fetch /lines",
+          });
+          if (status === 429 || status === 401 || status === 403) {
+            rateLimitedStop = true;
+            remainingToSyncCount += batchRows.length - idx;
+            break;
+          }
+          continue;
         }
-        continue;
       }
 
       // Resolusi userId dari hni_profiles berdasarkan sc, fallback ke WALKIN_HSIS
@@ -491,6 +502,7 @@ export const hsisSyncService = {
       skippedExistingCount: skippedExisting.length,
       remainingToSyncCount,
       hasMoreToSync: remainingToSyncCount > 0,
+      includeLines,
       batchLimit,
       rateLimitedStop,
       suggestedMatches,
@@ -498,6 +510,91 @@ export const hsisSyncService = {
       report,
     };
     });
+  },
+
+  /**
+   * Lazy / On-Demand Sync: mengambil detail item (/jualan/:nd/lines) hanya
+   * ketika admin membuka detail order HSIS tertentu yang belum memiliki order_items.
+   */
+  async syncOrderLines(orderIdOrInvoiceId: string) {
+    const key = String(orderIdOrInvoiceId || "").trim();
+    if (!key) throw new AppError("Order ID atau Invoice ID HSIS wajib diisi.", 400);
+
+    const order =
+      (await db.orm.orders.Order.where({ id: key }).first()) ||
+      (await db.orm.orders.Order.where({ invoiceId: key }).first());
+
+    if (!order) {
+      throw new AppError("Order tidak ditemukan.", 404);
+    }
+
+    const existingItems = await db.orm.orders.OrderItem.where({ orderId: order.id }).all();
+    if (existingItems.length > 0) {
+      return {
+        orderId: order.id,
+        invoiceId: order.invoiceId || null,
+        alreadySynced: true,
+        items: existingItems,
+      };
+    }
+
+    const invoiceId = String(order.invoiceId || order.hsisReceiptNo || "").trim();
+    if (!invoiceId) {
+      throw new AppError("Order ini belum memiliki Invoice ID HSIS.", 400);
+    }
+
+    let lines: HsisJualanLine[] = [];
+    try {
+      const lineRes = await axiosClient.get(`/jualan/${encodeURIComponent(invoiceId)}/lines`, {
+        params: { _dc: Date.now() },
+      });
+      lines = Array.isArray(lineRes.data?.data)
+        ? lineRes.data.data
+        : Array.isArray(lineRes.data)
+          ? lineRes.data
+          : [];
+    } catch (err: any) {
+      throw new AppError(
+        `Gagal mengambil detail item HSIS (/jualan/${invoiceId}/lines): ${err?.message || "Connection error"}`,
+        502
+      );
+    }
+
+    const createdItems: any[] = [];
+    for (const line of lines) {
+      const sku = String(line.pc || "").trim();
+      const itemQty = Number(line.qty) || 1;
+      const product = sku
+        ? await db.orm.products.Product.where({ sku }).first()
+        : null;
+      const created = await db.orm.orders.OrderItem.create({
+        orderId: order.id,
+        productId: product?.id || sku || "HSIS_ITEM",
+        sku: sku || undefined,
+        productName: String(line.pn || sku || "Produk HSIS"),
+        qty: itemQty,
+        unitPrice: Number(line.up) || 0,
+        tpPoints: Math.round(Number(line.vp) || 0),
+        totalPrice: Number(line.tt) || 0,
+      });
+      createdItems.push(created);
+
+      if (product) {
+        const nextStock = Math.max(0, Number(product.stock ?? 0) - itemQty);
+        const nextPhysical = Math.max(0, Number((product as any).physicalStock ?? product.stock ?? 0) - itemQty);
+        await db.orm.products.Product.where({ id: product.id }).update({
+          stock: nextStock,
+          physicalStock: nextPhysical,
+        });
+      }
+    }
+
+    return {
+      orderId: order.id,
+      invoiceId,
+      alreadySynced: false,
+      items: createdItems,
+    };
   },
 
   async upsertAgentNetworkFromHsis(input: {

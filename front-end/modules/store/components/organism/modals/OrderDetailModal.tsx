@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { TijarahSheet } from "@/components/atom/tijarahSheet";
 import { TijarahButton } from "@/components/atom/tijarahButton";
@@ -58,9 +58,48 @@ export const OrderDetailModal: React.FC<IOrderDetailModalProps> = ({
   const hiddenReceiptRef = useRef<HTMLDivElement | null>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [isSimulatingBiteship, setIsSimulatingBiteship] = useState(false);
+  const [lazyHsisItems, setLazyHsisItems] = useState<StoreOrder["items"] | null>(null);
+  const [isLoadingHsisLines, setIsLoadingHsisLines] = useState(false);
   const queryClient = useQueryClient();
 
+  useEffect(() => {
+    setLazyHsisItems(null);
+    if (!isOpen || !order) return;
+    const isHsisOrder = String(order.orderNumber || "").startsWith("HSIS-");
+    if (!isHsisOrder || (order.items && order.items.length > 0)) return;
+
+    let active = true;
+    setIsLoadingHsisLines(true);
+    storeApi
+      .syncHsisOrderLines(order.id)
+      .then((res) => {
+        if (!active) return;
+        const mapped = (res.items || []).map((it: any) => ({
+          id: String(it.id),
+          productId: String(it.productId || ""),
+          productName: String(it.productName || "Produk HSIS"),
+          quantity: Number(it.qty ?? 1),
+          price: Number(it.unitPrice ?? 0),
+          points: Number(it.tpPoints ?? 0),
+        }));
+        setLazyHsisItems(mapped);
+        void queryClient.invalidateQueries({ queryKey: ["store-orders"] });
+      })
+      .catch(() => {
+        // Non-blocking: admin can still see order header
+      })
+      .finally(() => {
+        if (active) setIsLoadingHsisLines(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, order?.id, order?.orderNumber, order?.items?.length, queryClient]);
+
   if (!order) return null;
+
+  const displayItems = lazyHsisItems ?? order.items ?? [];
 
   const isBiteshipOrder =
     Boolean(order.biteshipOrderId) ||
@@ -90,7 +129,7 @@ export const OrderDetailModal: React.FC<IOrderDetailModalProps> = ({
   const computedSubtotal =
     order.subtotal != null
       ? order.subtotal
-      : order.items.reduce((sum, item) => sum + item.quantity * item.price, 0);
+      : displayItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
   const shippingFee = order.shippingFee ?? 0;
   const discount = order.discount ?? 0;
 
@@ -326,7 +365,10 @@ export const OrderDetailModal: React.FC<IOrderDetailModalProps> = ({
           <div className="px-4 py-2.5 bg-canvas/80 border-b border-border-subtle flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold text-xs text-text-primary flex items-center gap-1.5">
               <ShoppingBag className="w-3.5 h-3.5 text-primary-sage" />
-              Daftar Produk ({order.items.length} Item)
+              Daftar Produk ({displayItems.length} Item)
+              {isLoadingHsisLines && (
+                <span className="text-[10px] text-primary-sage font-normal">(Memuat detail HSIS...)</span>
+              )}
             </span>
             {order.printStatus && (
               <span className="text-[10px] font-semibold text-text-muted">
@@ -347,7 +389,7 @@ export const OrderDetailModal: React.FC<IOrderDetailModalProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-subtle">
-                {order.items.map((line, idx) => (
+                {displayItems.map((line, idx) => (
                   <tr key={idx} className="hover:bg-canvas/30 transition-colors">
                     <td className="py-2.5 px-3 font-semibold text-text-primary">{line.productName}</td>
                     <td className="py-2.5 px-3 text-center font-bold text-text-primary">{line.quantity}</td>

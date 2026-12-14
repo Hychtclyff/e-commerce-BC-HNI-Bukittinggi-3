@@ -2125,6 +2125,23 @@ export const storeApi = {
     return res.data?.data ?? res.data;
   },
 
+  async syncHsisOrderLines(orderId: string): Promise<{
+    alreadySynced: boolean;
+    items: Array<{
+      id: string;
+      productId: string;
+      productName: string;
+      sku?: string;
+      qty: number;
+      unitPrice: number;
+      tpPoints: number;
+      totalPrice: number;
+    }>;
+  }> {
+    const res = await apiClient.post(`/store/hsis/orders/${orderId}/sync-lines`, {});
+    return res.data?.data ?? { alreadySynced: false, items: [] };
+  },
+
   // ─── Cashier Shifts ───────────────────────────────────────────
   async getCurrentShift(): Promise<any> {
     const res = await apiClient.get("/store/shifts/current");
