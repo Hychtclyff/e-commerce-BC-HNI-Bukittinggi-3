@@ -95,6 +95,12 @@ export async function ensureSchemaColumns(): Promise<void> {
       `ALTER TABLE products.reviews ALTER COLUMN user_id DROP NOT NULL`,
       `ALTER TABLE store.devices
         ADD COLUMN IF NOT EXISTS device_type TEXT`,
+      `ALTER TABLE store.agents
+        ADD COLUMN IF NOT EXISTS password_hash TEXT,
+        ADD COLUMN IF NOT EXISTS last_login TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS source_channel TEXT NOT NULL DEFAULT 'TIJARAH',
+        ADD COLUMN IF NOT EXISTS is_registered_user BOOLEAN NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS linked_user_id TEXT`,
       `CREATE TABLE IF NOT EXISTS store.outbox_events (
         id TEXT PRIMARY KEY,
         event_type VARCHAR(80) NOT NULL,
