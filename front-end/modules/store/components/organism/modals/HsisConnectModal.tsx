@@ -196,7 +196,7 @@ export const HsisConnectModal: React.FC<IHsisConnectModalProps> = ({
       }
       showCancelButton
       cancelText={isEn ? "Cancel" : "Batal"}
-      maxWidth="lg"
+      maxWidth="3xl"
     >
       <div className="space-y-4">
         <TijarahTabs
@@ -250,13 +250,15 @@ export const HsisConnectModal: React.FC<IHsisConnectModalProps> = ({
 
             {captchaImage && (
               <div className="space-y-3 p-3.5 rounded-xl border border-border-subtle bg-canvas">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={captchaImage}
-                    alt="CAPTCHA HSIS"
-                    className="h-14 rounded-lg border border-border-subtle bg-white object-contain"
-                  />
-                  <span className="text-[11px] text-text-muted">
+                <div className="space-y-2">
+                  <div className="w-full flex justify-center rounded-xl border border-border-subtle bg-white p-2">
+                    <img
+                      src={captchaImage}
+                      alt="CAPTCHA HSIS"
+                      className="max-h-72 w-full object-contain"
+                    />
+                  </div>
+                  <span className="block text-[11px] text-text-muted">
                     {isEn
                       ? "Type the security code shown in the image."
                       : "Ketik kode keamanan (CAPTCHA) yang tampil pada gambar."}

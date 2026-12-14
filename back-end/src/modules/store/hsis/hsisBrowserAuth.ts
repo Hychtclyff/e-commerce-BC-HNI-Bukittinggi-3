@@ -60,16 +60,18 @@ function findBrowserExecutable(): string | null {
 }
 
 async function fetchCdpTargets(port: number): Promise<any[]> {
-  for (let i = 0; i < 15; i++) {
-    try {
-      const resp = await fetch(`http://127.0.0.1:${port}/json`);
-      if (resp.ok) {
-        const data = (await resp.json()) as any[];
-        const pages = data.filter((t) => t.type === 'page' && t.webSocketDebuggerUrl);
-        if (pages.length > 0) return pages;
+  for (let i = 0; i < 30; i++) {
+    for (const endpoint of [`http://127.0.0.1:${port}/json/list`, `http://127.0.0.1:${port}/json`]) {
+      try {
+        const resp = await fetch(endpoint);
+        if (resp.ok) {
+          const data = (await resp.json()) as any[];
+          const pages = data.filter((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+          if (pages.length > 0) return pages;
+        }
+      } catch {
+        // Browser still starting
       }
-    } catch {
-      // Browser still starting
     }
     await new Promise((r) => setTimeout(r, 500));
   }
@@ -93,11 +95,13 @@ export async function captureHsisTokenInteractive(timeoutMs = 180000): Promise<{
     );
   }
 
+  const cdpPort = CDP_PORT + Math.floor(Math.random() * 50);
   const userDataDir = path.join(os.tmpdir(), `tijarah_hsis_cdp_${Date.now()}`);
   const proc = spawn(
     browserPath,
     [
-      `--remote-debugging-port=${CDP_PORT}`,
+      `--remote-debugging-port=${cdpPort}`,
+      '--remote-allow-origins=*',
       `--user-data-dir=${userDataDir}`,
       `--app=${HSIS_LOGIN_URL}`,
       '--window-size=480,680',
@@ -140,7 +144,7 @@ export async function captureHsisTokenInteractive(timeoutMs = 180000): Promise<{
   };
 
   try {
-    const pages = await fetchCdpTargets(CDP_PORT);
+    const pages = await fetchCdpTargets(cdpPort);
     if (pages.length === 0) {
       throw new AppError('Gagal membuka koneksi Chrome DevTools untuk login HSIS.', 500);
     }
@@ -286,24 +290,36 @@ function cleanupHeadlessSession(sessionId: string) {
 async function captureCaptchaDataUrl(
   sendCdp: (method: string, params?: Record<string, any>) => Promise<any>
 ): Promise<string | null> {
-  // Coba temukan posisi elemen CAPTCHA di DOM atau fallback ke screenshot form login
+  // Coba temukan posisi elemen CAPTCHA (hindari logo) atau fallback ke screenshot form login
   const boxRes = await sendCdp('Runtime.evaluate', {
     expression: `(() => {
+      const isLogo = (el) => {
+        const meta = ((el.getAttribute('src') || '') + ' ' + (el.getAttribute('alt') || '') + ' ' + (el.className || '') + ' ' + (el.id || '')).toLowerCase();
+        return meta.includes('logo');
+      };
       const selectors = [
         'img[src*="captcha" i]',
         'img[alt*="captcha" i]',
         'img[id*="captcha" i]',
         '.captcha img',
         'canvas[id*="captcha" i]',
+        'img[src^="data:image"]',
         'form img',
+        'form canvas',
         'form'
       ];
       for (const sel of selectors) {
-        const el = document.querySelector(sel);
-        if (el) {
+        const els = Array.from(document.querySelectorAll(sel));
+        for (const el of els) {
+          if (el.tagName === 'IMG' && isLogo(el)) continue;
           const r = el.getBoundingClientRect();
-          if (r.width > 20 && r.height > 15) {
-            return { x: Math.max(0, r.left), y: Math.max(0, r.top), width: r.width, height: r.height };
+          if (r.width > 30 && r.height > 15) {
+            return {
+              x: Math.max(0, r.left - 4),
+              y: Math.max(0, r.top - 4),
+              width: r.width + 8,
+              height: r.height + 8,
+            };
           }
         }
       }
@@ -357,6 +373,7 @@ export async function startHsisHeadlessLoginSession(timeoutMs = 180000): Promise
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu',
+      '--remote-allow-origins=*',
       `--remote-debugging-port=${cdpPort}`,
       `--user-data-dir=${userDataDir}`,
       '--window-size=480,720',
@@ -435,11 +452,16 @@ export async function startHsisHeadlessLoginSession(timeoutMs = 180000): Promise
       }
     });
 
-    // Tunggu halaman & gambar CAPTCHA termuat
-    for (let i = 0; i < 12; i++) {
+    // Tunggu SPA / form login & gambar CAPTCHA benar-benar ter-render
+    for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 500));
       const readyRes = await sendCdp('Runtime.evaluate', {
-        expression: `document.readyState === 'complete' && Array.from(document.images).every(img => img.complete)`,
+        expression: `(() => {
+          const hasPass = Boolean(document.querySelector('input[type="password"]'));
+          const imgs = Array.from(document.images);
+          const hasMedia = imgs.some(img => img.complete && img.naturalWidth > 0) || Boolean(document.querySelector('canvas'));
+          return document.readyState === 'complete' && hasPass && hasMedia;
+        })()`,
         returnByValue: true,
       });
       if (readyRes?.result?.value) break;
