@@ -686,10 +686,10 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
                           {order.biteshipStatus && (
                             <span
                               className={`font-sans text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${
-                                formatBiteshipStatus(order.biteshipStatus).tone
+                                formatBiteshipStatus(order.biteshipStatus, isEn).tone
                               }`}
                             >
-                              {formatBiteshipStatus(order.biteshipStatus).label}
+                              {formatBiteshipStatus(order.biteshipStatus, isEn).label}
                             </span>
                           )}
                         </div>

@@ -8,6 +8,7 @@ const intlMiddleware = createIntlMiddleware({
     locales,
     defaultLocale: "id",
     localePrefix: "always",
+    localeDetection: false,
 });
 
 export function extractLocaleAndPath(pathname: string): { locale: string; strippedPath: string } {

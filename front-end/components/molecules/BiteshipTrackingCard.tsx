@@ -36,8 +36,9 @@ const BITESHIP_STATUS_LABELS: Record<string, { labelId: string; labelEn: string;
   on_hold: { labelId: "Ditahan Kurir", labelEn: "On Hold", tone: "bg-amber-50 text-amber-800 border-amber-300" },
   rejected: { labelId: "Ditolak Kurir", labelEn: "Rejected", tone: "bg-rose-50 text-rose-700 border-rose-200" },
   cancelled: { labelId: "Dibatalkan", labelEn: "Cancelled", tone: "bg-rose-50 text-rose-700 border-rose-200" },
-  returned: { labelId: "Dikembalikan", labelEn: "Returned", tone: "bg-rose-50 text-rose-700 border-rose-200" },
-  disposed: { labelId: "Disposed", labelEn: "Disposed", tone: "bg-rose-50 text-rose-700 border-rose-200" },
+  returned: { labelId: "Dikembalikan ke Pengirim", labelEn: "Returned to Sender", tone: "bg-rose-50 text-rose-700 border-rose-200" },
+  return_in_transit: { labelId: "Dalam Proses Pengembalian", labelEn: "Return in Transit", tone: "bg-amber-50 text-amber-800 border-amber-300" },
+  disposed: { labelId: "Paket Dimusnahkan", labelEn: "Disposed", tone: "bg-rose-50 text-rose-700 border-rose-200" },
   courier_not_found: { labelId: "Kurir Tidak Ditemukan", labelEn: "Courier Not Found", tone: "bg-rose-50 text-rose-700 border-rose-200" },
   schedule_failed: { labelId: "Jadwal Pickup Gagal", labelEn: "Pickup Schedule Failed", tone: "bg-rose-50 text-rose-700 border-rose-200" },
 };

@@ -657,11 +657,11 @@ export const biteshipService = {
       };
     }
     let nextOrderStatus = order.orderStatus;
-    if (["confirmed", "allocated", "picking_up", "picked", "dropping_off"].includes(rawStatus)) {
+    if (["confirmed", "allocated", "picking_up", "picked", "dropping_off", "on_hold", "return_in_transit"].includes(rawStatus)) {
       nextOrderStatus = "SHIPPED";
     } else if (rawStatus === "delivered") {
       nextOrderStatus = "DELIVERED";
-    } else if (["cancelled", "rejected", "disposed"].includes(rawStatus)) {
+    } else if (["cancelled", "rejected", "disposed", "returned", "courier_not_found", "schedule_failed"].includes(rawStatus)) {
       nextOrderStatus = "CANCELLED";
     }
 

@@ -206,8 +206,47 @@ export const profileService = {
             const isVerified = hniProfile.isVerified !== undefined ? hniProfile.isVerified : true;
             const verificationStatus = isVerified ? 'VERIFIED' : 'PENDING_VERIFICATION';
             const { submittedPhone, ...ormHniPayload } = hniProfile as any;
+            const cleanHniId = String(hniProfile.hniMemberId || '').trim();
+
+            if (!cleanHniId) {
+                throw new AppError(t('profile.hni_member_id_required', {}, lang), 400);
+            }
+
+            // Pastikan 1 ID HNI tidak digunakan oleh akun user lain (cek leading-zero juga)
+            const duplicateRes = await pool.query(
+                `SELECT "userId"
+                 FROM core_auth.hni_profiles
+                 WHERE "userId" <> $1
+                   AND COALESCE("isDeleted", false) = false
+                   AND ("hniMemberId" = $2 OR LTRIM("hniMemberId", '0') = LTRIM($2, '0'))
+                 LIMIT 1`,
+                [userId, cleanHniId]
+            );
+            if (duplicateRes.rows.length > 0) {
+                throw new AppError(
+                    lang === 'en'
+                        ? `HNI Member ID ${cleanHniId} is already linked to another account.`
+                        : `ID Member HNI ${cleanHniId} sudah terhubung ke akun pengguna lain.`,
+                    409
+                );
+            }
 
             const existingHniProfile = await db.orm.core_auth.HNIProfile.where({ userId }).first();
+            // Pastikan 1 user hanya memiliki 1 ID HNI (tidak bisa ganti jika sudah terverifikasi)
+            if (
+                existingHniProfile &&
+                !existingHniProfile.isDeleted &&
+                existingHniProfile.isVerified &&
+                existingHniProfile.hniMemberId &&
+                existingHniProfile.hniMemberId.replace(/^0+/, '') !== cleanHniId.replace(/^0+/, '')
+            ) {
+                throw new AppError(
+                    lang === 'en'
+                        ? `Your account is already linked to HNI ID ${existingHniProfile.hniMemberId}. Each user can only have 1 HNI ID.`
+                        : `Akun Anda sudah terhubung dengan ID HNI ${existingHniProfile.hniMemberId}. 1 akun hanya boleh memiliki 1 ID Member HNI.`,
+                    400
+                );
+            }
             if (!existingHniProfile) {
                 const createdHniProfile = await db.orm.core_auth.HNIProfile.create({
                     userId,
