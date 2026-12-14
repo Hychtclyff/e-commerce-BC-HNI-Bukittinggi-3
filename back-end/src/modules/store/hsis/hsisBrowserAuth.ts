@@ -290,40 +290,52 @@ function cleanupHeadlessSession(sessionId: string) {
 async function captureCaptchaDataUrl(
   sendCdp: (method: string, params?: Record<string, any>) => Promise<any>
 ): Promise<string | null> {
-  // Coba temukan posisi elemen CAPTCHA (hindari logo) atau fallback ke screenshot form login
+  // Di HSIS (ExtJS), gambar CAPTCHA berada di sebelah <form> (bukan di dalam <form>).
+  // Cari gambar CAPTCHA berukuran kecil di area dialog login atau crop seluruh dialog login (.x-window / top-left).
   const boxRes = await sendCdp('Runtime.evaluate', {
     expression: `(() => {
       const isLogo = (el) => {
         const meta = ((el.getAttribute('src') || '') + ' ' + (el.getAttribute('alt') || '') + ' ' + (el.className || '') + ' ' + (el.id || '')).toLowerCase();
-        return meta.includes('logo');
+        return meta.includes('logo') || meta.includes('bg') || meta.includes('award');
       };
-      const selectors = [
+      // 1. Cari selector CAPTCHA eksplisit
+      const explicit = [
         'img[src*="captcha" i]',
+        'img[src*="secur" i]',
+        'img[src*="code" i]',
         'img[alt*="captcha" i]',
         'img[id*="captcha" i]',
         '.captcha img',
         'canvas[id*="captcha" i]',
-        'img[src^="data:image"]',
-        'form img',
-        'form canvas',
-        'form'
       ];
-      for (const sel of selectors) {
-        const els = Array.from(document.querySelectorAll(sel));
-        for (const el of els) {
-          if (el.tagName === 'IMG' && isLogo(el)) continue;
+      for (const sel of explicit) {
+        const el = document.querySelector(sel);
+        if (el) {
           const r = el.getBoundingClientRect();
-          if (r.width > 30 && r.height > 15) {
-            return {
-              x: Math.max(0, r.left - 4),
-              y: Math.max(0, r.top - 4),
-              width: r.width + 8,
-              height: r.height + 8,
-            };
+          if (r.width >= 40 && r.height >= 20) {
+            return { x: Math.max(0, r.left - 4), y: Math.max(0, r.top - 4), width: r.width + 8, height: r.height + 8 };
           }
         }
       }
-      return null;
+      // 2. Cari gambar kecil di area dialog login kiri atas (bukan background/piala)
+      const smallImgs = Array.from(document.images).filter((img) => {
+        if (!img.complete || img.naturalWidth === 0 || isLogo(img)) return false;
+        const r = img.getBoundingClientRect();
+        return r.left < 600 && r.top < 350 && r.width >= 50 && r.width <= 260 && r.height >= 25 && r.height <= 120;
+      });
+      if (smallImgs.length > 0) {
+        const r = smallImgs[0].getBoundingClientRect();
+        return { x: Math.max(0, r.left - 4), y: Math.max(0, r.top - 4), width: r.width + 8, height: r.height + 8 };
+      }
+      // 3. Fallback ke seluruh kotak dialog login ExtJS (.x-window) atau area kiri atas (460x250)
+      const win = document.querySelector('.x-window');
+      if (win) {
+        const r = win.getBoundingClientRect();
+        if (r.width > 100 && r.height > 80) {
+          return { x: Math.max(0, r.left), y: Math.max(0, r.top), width: r.width, height: r.height };
+        }
+      }
+      return { x: 0, y: 0, width: 460, height: 250 };
     })()`,
     returnByValue: true,
   });
@@ -376,7 +388,7 @@ export async function startHsisHeadlessLoginSession(timeoutMs = 180000): Promise
       '--remote-allow-origins=*',
       `--remote-debugging-port=${cdpPort}`,
       `--user-data-dir=${userDataDir}`,
-      '--window-size=480,720',
+      '--window-size=1024,768',
       HSIS_LOGIN_URL,
     ],
     { detached: false, stdio: 'ignore' }
@@ -452,15 +464,18 @@ export async function startHsisHeadlessLoginSession(timeoutMs = 180000): Promise
       }
     });
 
-    // Tunggu SPA / form login & gambar CAPTCHA benar-benar ter-render
+    // Tunggu form login & gambar kecil CAPTCHA (bukan background) benar-benar ter-render
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 500));
       const readyRes = await sendCdp('Runtime.evaluate', {
         expression: `(() => {
           const hasPass = Boolean(document.querySelector('input[type="password"]'));
-          const imgs = Array.from(document.images);
-          const hasMedia = imgs.some(img => img.complete && img.naturalWidth > 0) || Boolean(document.querySelector('canvas'));
-          return document.readyState === 'complete' && hasPass && hasMedia;
+          const hasSmallCaptcha = Array.from(document.images).some((img) => {
+            if (!img.complete || img.naturalWidth === 0) return false;
+            const r = img.getBoundingClientRect();
+            return r.left < 600 && r.top < 350 && r.width >= 50 && r.width <= 260 && r.height >= 25 && r.height <= 120;
+          }) || Boolean(document.querySelector('canvas'));
+          return document.readyState === 'complete' && hasPass && hasSmallCaptcha;
         })()`,
         returnByValue: true,
       });
