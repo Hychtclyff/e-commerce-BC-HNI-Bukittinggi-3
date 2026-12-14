@@ -814,7 +814,6 @@ export const storeService = {
             `UPDATE products.products
              SET stock = GREATEST(0, COALESCE(stock, 0) - $1),
                  physical_stock = GREATEST(0, COALESCE(physical_stock, stock, 0) - $1),
-                 point_stock = CASE WHEN COALESCE(is_fraction, FALSE) = FALSE THEN GREATEST(0, COALESCE(point_stock, stock, 0) - $1) ELSE point_stock END,
                  "updatedAt" = NOW()
              WHERE id = $2`,
             [item.qty, item.productId]

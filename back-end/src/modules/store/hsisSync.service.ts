@@ -250,6 +250,7 @@ export const hsisSyncService = {
     hari2?: string;
     maxDetailFetch?: number;
     includeLines?: boolean;
+    deductLocalStock?: boolean;
   }) {
     const defaults = getDefaultMonthRange();
     const { hari1, hari2 } = validateSingleMonthPeriod(
@@ -459,8 +460,8 @@ export const hsisSyncService = {
           totalPrice: Number(line.tt) || 0,
         });
 
-        // Sinkronkan stok fisik Tijarah untuk penjualan offline HSIS yang baru diimpor
-        if (product) {
+        // Hanya potong stok fisik lokal jika deductLocalStock=true eksplisit (mencegah double-deduction terhadap saldo awal HSIS)
+        if (options?.deductLocalStock === true && product) {
           const nextStock = Math.max(0, Number(product.stock ?? 0) - itemQty);
           const nextPhysical = Math.max(0, Number((product as any).physicalStock ?? product.stock ?? 0) - itemQty);
           await db.orm.products.Product.where({ id: product.id }).update({
@@ -516,7 +517,7 @@ export const hsisSyncService = {
    * Lazy / On-Demand Sync: mengambil detail item (/jualan/:nd/lines) hanya
    * ketika admin membuka detail order HSIS tertentu yang belum memiliki order_items.
    */
-  async syncOrderLines(orderIdOrInvoiceId: string) {
+  async syncOrderLines(orderIdOrInvoiceId: string, options?: { deductLocalStock?: boolean }) {
     const key = String(orderIdOrInvoiceId || "").trim();
     if (!key) throw new AppError("Order ID atau Invoice ID HSIS wajib diisi.", 400);
 
@@ -579,7 +580,7 @@ export const hsisSyncService = {
       });
       createdItems.push(created);
 
-      if (product) {
+      if (options?.deductLocalStock === true && product) {
         const nextStock = Math.max(0, Number(product.stock ?? 0) - itemQty);
         const nextPhysical = Math.max(0, Number((product as any).physicalStock ?? product.stock ?? 0) - itemQty);
         await db.orm.products.Product.where({ id: product.id }).update({
@@ -717,7 +718,13 @@ export const hsisSyncService = {
 
   async runStockSaldoReconciliation(suggestedMatches: SuggestedMatch[] = []) {
     const allProducts = await db.orm.products.Product.all();
-    const activeProducts = allProducts.filter((p) => p.isActive !== false);
+    // Hanya rekonsiliasi produk HNI induk (produk pecahan/eceran & non-HNI tidak punya saldo 1:1 di HSIS)
+    const activeProducts = allProducts.filter((p: any) => {
+      if (p.isActive === false) return false;
+      if (p.isFraction === true || p.is_fraction === true) return false;
+      const isNonHni = (p.allowAgentPrice === false || p.allow_agent_price === false) && Number(p.tpPoints ?? 0) === 0;
+      return !isNonHni;
+    });
     const pendingOrders = await this.getPendingHsisOrders();
     const offlineOrders = await this.getOfflineHsisOrders();
 

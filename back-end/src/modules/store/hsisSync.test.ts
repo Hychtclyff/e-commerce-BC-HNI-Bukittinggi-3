@@ -441,15 +441,53 @@ describe("HSIS Integration Sync & Reconciliation", () => {
       return { data: { data: [] } };
     }) as any;
 
+    const stockBefore = state.products.find((p) => p.sku === "OSP1")!.stock;
+
     const first = await hsisSyncService.syncOrderLines(offlineOrder.id);
     expect(first.alreadySynced).toBe(false);
     expect(first.items.length).toBe(1);
     expect(linesHitCount).toBe(1);
+    // Local stock must NOT be double-deducted by default when syncing HSIS sales lines
+    expect(state.products.find((p) => p.sku === "OSP1")!.stock).toBe(stockBefore);
 
     // Second call must return DB cached items without hitting HSIS again
     const second = await hsisSyncService.syncOrderLines(offlineOrder.id);
     expect(second.alreadySynced).toBe(true);
     expect(second.items.length).toBe(1);
     expect(linesHitCount).toBe(1);
+  });
+
+  it("excludes fraction and non-HNI products from HSIS stock-saldo reconciliation", async () => {
+    state.products.push(
+      {
+        id: "prod-fraction-1",
+        sku: "OSP1-SAC",
+        name: "Spirulina Sachet Eceran",
+        stock: 40,
+        pointStock: 0,
+        agentPrice: 5000,
+        tpPoints: 0,
+        isActive: true,
+        isFraction: true,
+        allowAgentPrice: false,
+      },
+      {
+        id: "prod-nonhni-1",
+        sku: "BAG-01",
+        name: "Tas Belanja",
+        stock: 15,
+        pointStock: 0,
+        agentPrice: 10000,
+        tpPoints: 0,
+        isActive: true,
+        isFraction: false,
+        allowAgentPrice: false,
+      }
+    );
+
+    const report = await hsisSyncService.runStockSaldoReconciliation();
+    const skus = report.items.map((i) => i.sku);
+    expect(skus).not.toContain("OSP1-SAC");
+    expect(skus).not.toContain("BAG-01");
   });
 });
