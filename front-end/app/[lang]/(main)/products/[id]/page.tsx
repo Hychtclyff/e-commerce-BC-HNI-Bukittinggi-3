@@ -57,18 +57,26 @@ async function getProductById(id: string): Promise<ShopProduct | null> {
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { id } = await params;
+  const { lang, id } = await params;
   const product = await getProductById(id);
 
   if (!product) {
     return {
       title: "Produk Tidak Ditemukan | TIJARAH-3",
+      robots: { index: false, follow: false },
     };
   }
 
   return {
     title: `${product.name} | TIJARAH-3`,
     description: product.description || `Beli ${product.name} dengan harga terjangkau di TIJARAH-3.`,
+    alternates: {
+      canonical: `/${lang}/products/${encodeURIComponent(id)}`,
+      languages: {
+        id: `/id/products/${encodeURIComponent(id)}`,
+        en: `/en/products/${encodeURIComponent(id)}`,
+      },
+    },
     openGraph: {
       title: `${product.name} | TIJARAH-3`,
       description: product.description || `Produk halal & herba HNI resmi di BC HNI Bukittinggi 3.`,

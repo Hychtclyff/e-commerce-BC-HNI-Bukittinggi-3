@@ -93,7 +93,7 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
             set -e
-            cd /var/www/tijarah
+            cd /var/www/e-commerce-BC-HNI-Bukittinggi-3
             PREV_SHA=$(git rev-parse HEAD)
             git pull origin main
             if ! docker compose up -d --build --wait; then
