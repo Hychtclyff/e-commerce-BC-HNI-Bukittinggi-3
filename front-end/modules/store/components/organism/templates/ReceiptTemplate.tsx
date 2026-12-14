@@ -23,12 +23,13 @@ export const ReceiptTemplate: React.FC<IReceiptTemplateProps> = ({
   signatureCode,
 }) => {
   const authUser = useAuthStore((state) => state.user);
+  const authRole = String(authUser?.role || authUser?.userType || "").toUpperCase();
+  const isStaffViewer = ["OWNER", "ADMIN", "STAFF", "KASIR", "MANAGER", "GUDANG"].includes(authRole);
   const activeCashier =
     cashierName ||
     order.actedByName ||
-    authUser?.fullName ||
-    authUser?.name ||
-    "Kasir Toko BC3 Bukittinggi";
+    (isStaffViewer ? authUser?.fullName || authUser?.name : undefined) ||
+    "Petugas Toko BC3 Bukittinggi";
 
   const verificationHash =
     signatureCode ||

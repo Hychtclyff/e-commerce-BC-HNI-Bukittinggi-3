@@ -531,14 +531,26 @@ export const storeApi = {
         invoiceUrl: d?.invoiceUrl || null,
         invoiceId: d?.invoiceId || null,
         createdAt: d?.createdAt || createdAt,
-        items: payload.items.map((it, idx) => ({
-          id: `oit_${idx}_${Date.now()}`,
-          productId: it.productId,
-          productName: it.productName,
-          quantity: it.quantity,
-          price: it.price,
-          points: it.points * it.quantity,
-        })),
+        actedByUserId: d?.actedByUserId || null,
+        actedByName: d?.actedByName || null,
+        actedBySignatureCode: d?.actedBySignatureCode || null,
+        items: Array.isArray(d?.items)
+          ? d.items.map((it: any, idx: number) => ({
+              id: String(it.id || `oit_${idx}_${Date.now()}`),
+              productId: String(it.productId || ""),
+              productName: String(it.productName || ""),
+              quantity: Number(it.quantity ?? it.qty ?? 1),
+              price: Number(it.price ?? it.unitPrice ?? 0),
+              points: Number(it.points ?? 0),
+            }))
+          : payload.items.map((it, idx) => ({
+              id: `oit_${idx}_${Date.now()}`,
+              productId: it.productId,
+              productName: it.productName,
+              quantity: it.quantity,
+              price: it.price,
+              points: it.points,
+            })),
         timeline: [
           {
             status: isXendit ? "PROCESSING" : "COMPLETED",

@@ -285,6 +285,10 @@ export const ordersService = {
                     totalTpPoints: order.totalTpPoints,
                 },
 
+                actedByUserId: order.actedByUserId || null,
+                actedByName: order.actedByName || null,
+                actedBySignatureCode: order.actedBySignatureCode || null,
+
                 timeline: [
                     {
                         status: "WAITING_APPROVAL",
@@ -295,25 +299,31 @@ export const ordersService = {
                     ...(order.orderStatus === "PROCESSING" || order.orderStatus === "SHIPPED" || order.orderStatus === "COMPLETED" ? [{
                         status: "PROCESSING",
                         title: "Disetujui Toko & Sedang Dikemas",
-                        description: "Owner menyetujui pesanan. Stok fisik tersedia dan paket sedang dikemas.",
+                        description: order.actedByName
+                            ? `Disetujui oleh ${order.actedByName}. Stok fisik tersedia dan paket sedang dikemas.`
+                            : "Petugas toko menyetujui pesanan. Stok fisik tersedia dan paket sedang dikemas.",
                         timestamp: order.updatedAt,
                     }] : []),
                     ...(order.orderStatus === "SHIPPED" || order.orderStatus === "COMPLETED" ? [{
                         status: "SHIPPED",
                         title: "Sedang Dikirim / Siap Diambil",
-                        description: "Paket diserahkan ke pengiriman atau siap diambil di toko.",
+                        description: order.actedByName
+                            ? `Diproses oleh ${order.actedByName} — paket diserahkan ke pengiriman atau siap diambil di toko.`
+                            : "Paket diserahkan ke pengiriman atau siap diambil di toko.",
                         timestamp: order.updatedAt,
                     }] : []),
                     ...(order.orderStatus === "COMPLETED" ? [{
                         status: "COMPLETED",
                         title: "Pesanan Selesai",
-                        description: "Paket telah diterima atau selesai diambil.",
+                        description: order.actedByName
+                            ? `Diselesaikan oleh ${order.actedByName}. Paket telah diterima atau selesai diambil.`
+                            : "Paket telah diterima atau selesai diambil.",
                         timestamp: order.updatedAt,
                     }] : []),
                     ...(order.orderStatus === "REJECTED" ? [{
                         status: "REJECTED",
                         title: "Pesanan Ditolak",
-                        description: order.rejectionReason || "Pesanan ditolak oleh toko.",
+                        description: `${order.rejectionReason || "Pesanan ditolak oleh toko."}${order.actedByName ? ` (Oleh: ${order.actedByName})` : ""}`,
                         timestamp: order.updatedAt,
                     }] : []),
                     ...(order.orderStatus === "CANCELLED" ? [{

@@ -546,26 +546,29 @@ export const storeService = {
     return { success: true, message: 'Pesanan diselesaikan' };
   },
 
-  async createPosOrder(payload: {
-    customerName: string;
-    customerPhone?: string;
-    customerType?: 'KONSUMEN' | 'AGEN' | 'STOCKIST';
-    hniMemberId?: string;
-    paymentMethod: string;
-    cashReceived?: number;
-    changeAmount?: number;
-    discountAmount?: number;
-    voucherCode?: string;
-    notes?: string;
-    items: Array<{
-      productId: string;
-      sku?: string;
-      productName: string;
-      quantity: number;
-      price: number;
-      points?: number;
-    }>;
-  }) {
+  async createPosOrder(
+    payload: {
+      customerName: string;
+      customerPhone?: string;
+      customerType?: 'KONSUMEN' | 'AGEN' | 'STOCKIST';
+      hniMemberId?: string;
+      paymentMethod: string;
+      cashReceived?: number;
+      changeAmount?: number;
+      discountAmount?: number;
+      voucherCode?: string;
+      notes?: string;
+      items: Array<{
+        productId: string;
+        sku?: string;
+        productName: string;
+        quantity: number;
+        price: number;
+        points?: number;
+      }>;
+    },
+    actor?: { userId?: string; fullName?: string }
+  ) {
     if (!payload.items || payload.items.length === 0) {
       throw new AppError('Keranjang kasir tidak boleh kosong', 400);
     }
@@ -575,16 +578,68 @@ export const storeService = {
     const randSuffix = Math.floor(1000 + Math.random() * 9000);
     const orderNumber = `POS-${datePart}-${randSuffix}`;
 
-    const subtotal = payload.items.reduce(
-      (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
-      0
-    );
+    // Resolusi aktor kasir/staf agar tidak jatuh ke nama customer di struk
+    let actorSig: { userId: string | null; signerName: string | null; verificationCode: string | null } = {
+      userId: actor?.userId ? String(actor.userId).trim() : null,
+      signerName: actor?.fullName ? String(actor.fullName).trim() : null,
+      verificationCode: null,
+    };
+    if (actor?.userId || actor?.fullName) {
+      try {
+        const sig = await this.requireEmployeeSignature(actor);
+        actorSig = {
+          userId: sig.userId || actorSig.userId,
+          signerName: sig.signerName || actorSig.signerName,
+          verificationCode: sig.verificationCode || null,
+        };
+      } catch {
+        if (actorSig.userId && !actorSig.signerName) {
+          const uRow = await db.orm.core_auth.User.where({ id: actorSig.userId }).select('fullName').first();
+          if (uRow?.fullName) actorSig.signerName = String(uRow.fullName).trim();
+        }
+      }
+    }
+
+    // Resolusi poin TP produk secara deterministik dari DB (tanpa percaya mentah payload klien)
+    const productIds = Array.from(new Set(payload.items.map((it) => it.productId).filter(Boolean)));
+    const dbProductMap = new Map<string, { tpPoints: number; allowAgentPrice: boolean }>();
+    if (productIds.length > 0) {
+      const prodRes = await pool.query(
+        `SELECT id, "tpPoints", allow_agent_price FROM products.products WHERE id = ANY($1::text[])`,
+        [productIds]
+      );
+      for (const r of prodRes.rows || []) {
+        dbProductMap.set(String(r.id), {
+          tpPoints: Number(r.tpPoints ?? 0),
+          allowAgentPrice: r.allow_agent_price !== false,
+        });
+      }
+    }
+
+    const isEligibleForTp = payload.customerType !== 'KONSUMEN';
+    const resolvedItems = payload.items.map((item) => {
+      const qty = Math.max(1, Number(item.quantity || 1));
+      const unitPrice = Number(item.price || 0);
+      const dbProd = item.productId ? dbProductMap.get(String(item.productId)) : undefined;
+      const unitTpPoints = dbProd
+        ? isEligibleForTp && dbProd.allowAgentPrice
+          ? dbProd.tpPoints
+          : 0
+        : isEligibleForTp
+          ? Math.max(0, Number(item.points ?? 0))
+          : 0;
+      return {
+        ...item,
+        qty,
+        unitPrice,
+        unitTpPoints,
+      };
+    });
+
+    const subtotal = resolvedItems.reduce((sum, item) => sum + item.unitPrice * item.qty, 0);
     const discountAmount = Math.max(0, Number(payload.discountAmount || 0));
     const totalAmount = Math.max(0, subtotal - discountAmount);
-    const totalPoints = payload.items.reduce(
-      (sum, item) => sum + Number(item.points || 0) * Number(item.quantity || 1),
-      0
-    );
+    const totalPoints = resolvedItems.reduce((sum, item) => sum + item.unitTpPoints * item.qty, 0);
     const isXenditChannel =
       payload.paymentMethod === 'QRIS' ||
       payload.paymentMethod.startsWith('VA_') ||
@@ -700,12 +755,16 @@ export const storeService = {
           id, "orderNumber", "recipientName", "recipientPhone",
           "orderStatus", "paymentStatus", "paymentMethod",
           subtotal, "shippingCost", "discountAmount", "totalAmount", "totalTpPoints",
-          "shippingAddressText", "shippingCourier", "shippingType", notes, "createdAt", "updatedAt"
+          "shippingAddressText", "shippingCourier", "shippingType", notes,
+          acted_by_user_id, acted_by_name, acted_by_signature_code,
+          "createdAt", "updatedAt"
         ) VALUES (
           $1, $2, $3, $4,
           $12, $5, $6,
           $7, 0, $8, $9, $10,
-          'Transaksi Langsung di Meja Kasir BC 3', 'Walk-In Kasir POS', 'PICKUP', $11, NOW(), NOW()
+          'Transaksi Langsung di Meja Kasir BC 3', 'Walk-In Kasir POS', 'PICKUP', $11,
+          $13, $14, $15,
+          NOW(), NOW()
         )`,
         [
           orderId,
@@ -720,14 +779,14 @@ export const storeService = {
           totalPoints,
           combinedNotes,
           initialOrderStatus,
+          actorSig.userId,
+          actorSig.signerName,
+          actorSig.verificationCode,
         ]
       );
 
-      for (const item of payload.items) {
+      for (const item of resolvedItems) {
         const itemId = `oit_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const qty = Math.max(1, Number(item.quantity || 1));
-        const unitPrice = Number(item.price || 0);
-        const itemPoints = Number(item.points || 0);
 
         await client.query(
           `INSERT INTO orders.order_items (
@@ -739,10 +798,10 @@ export const storeService = {
             item.productId || null,
             item.productName,
             item.sku || '',
-            qty,
-            unitPrice,
-            qty * unitPrice,
-            itemPoints * qty,
+            item.qty,
+            item.unitPrice,
+            item.qty * item.unitPrice,
+            item.unitTpPoints,
           ]
         );
 
@@ -754,7 +813,7 @@ export const storeService = {
                  point_stock = CASE WHEN COALESCE(is_fraction, FALSE) = FALSE THEN GREATEST(0, COALESCE(point_stock, stock, 0) - $1) ELSE point_stock END,
                  "updatedAt" = NOW()
              WHERE id = $2`,
-            [qty, item.productId]
+            [item.qty, item.productId]
           );
         }
       }
@@ -787,13 +846,16 @@ export const storeService = {
       invoiceUrl,
       invoiceId,
       createdAt: new Date().toISOString(),
-      items: payload.items.map((it, idx) => ({
+      actedByUserId: actorSig.userId,
+      actedByName: actorSig.signerName,
+      actedBySignatureCode: actorSig.verificationCode,
+      items: resolvedItems.map((it, idx) => ({
         id: `oit_${idx}_${Date.now()}`,
         productId: it.productId,
         productName: it.productName,
-        quantity: it.quantity,
-        price: it.price,
-        points: (it.points || 0) * it.quantity,
+        quantity: it.qty,
+        price: it.unitPrice,
+        points: it.unitTpPoints,
       })),
     };
   },
@@ -1047,7 +1109,7 @@ export const storeService = {
         allocatedStock: 2,
         price: Number(row.price),
         agentPrice: Number(row.agentPrice) || Number(row.price) * 0.85,
-        points: Number(row.points) || 10,
+        points: Number(row.points ?? 0),
         status: Number(row.stock) <= 0 ? 'OUT_OF_STOCK' : Number(row.stock) <= 10 ? 'LOW_STOCK' : 'AVAILABLE',
         description: row.description,
         imageUrl: row.imageUrl || null,
@@ -1103,7 +1165,7 @@ export const storeService = {
         payload.price,
         payload.allowAgentPrice === false ? payload.price : (payload.agentPrice || payload.price * 0.85),
         initialStock,
-        payload.points || 10,
+        Number(payload.points ?? 0),
         payload.description || '',
         payload.imageUrl || null,
         isSeparable,

@@ -1417,6 +1417,9 @@ export const checkoutService = {
         bankCode,
         qrString,
         createdAt: order.createdAt,
+        actedByUserId: order.actedByUserId || null,
+        actedByName: order.actedByName || null,
+        actedBySignatureCode: order.actedBySignatureCode || null,
         items,
       };
     } catch (error: any) {

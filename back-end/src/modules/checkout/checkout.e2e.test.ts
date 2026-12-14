@@ -495,6 +495,8 @@ describe("Checkout E2E Flow", () => {
     const bySlug = await checkoutService.getOrderReceipt(receipt.slug!);
     expect(bySlug.id).toBe(receipt.id);
     expect(bySlug.orderNumber).toBe(receipt.orderNumber);
+    expect(bySlug.actedByName).toBeNull();
+    expect(bySlug.actedBySignatureCode).toBeNull();
 
     // Simulate payment success via slug
     const paid = await checkoutService.simulateMockPayment(receipt.slug!);

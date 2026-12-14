@@ -12,6 +12,14 @@ import { env } from '@/config/env';
 import { supabase } from '@/plugins/supabase';
 
 async function extractActorFromRequest(req: FastifyRequest): Promise<{ userId?: string; fullName?: string }> {
+  const storeUser = (req as any).storeUser;
+  if (storeUser?.id) {
+    return {
+      userId: String(storeUser.id),
+      fullName: storeUser.fullName || storeUser.name,
+    };
+  }
+
   const reqUser = (req as any).user;
   if (reqUser?.id || reqUser?.userId) {
     return {
@@ -112,7 +120,8 @@ export const storeController = {
 
   async createPosOrder(req: FastifyRequest<{ Body: any }>, reply: FastifyReply) {
     try {
-      const data = await storeService.createPosOrder(req.body as any);
+      const actor = await extractActorFromRequest(req);
+      const data = await storeService.createPosOrder(req.body as any, actor);
       return responseUtil.created({ reply, message: 'Transaksi kasir POS berhasil dicatat', data });
     } catch (error: any) {
       if (error instanceof AppError) return responseUtil.appError(reply, error);

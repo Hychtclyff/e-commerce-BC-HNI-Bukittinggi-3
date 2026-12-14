@@ -90,6 +90,9 @@ export const CheckoutReceiptCard: React.FC<CheckoutReceiptCardProps> = ({
       discountAmount: Number(receipt.discountAmount) || 0,
       totalAmount: Number(receipt.totalAmount) || 0,
       totalPoints: Number(receipt.totalTpPoints) || 0,
+      actedByUserId: r.actedByUserId || null,
+      actedByName: r.actedByName || null,
+      actedBySignatureCode: r.actedBySignatureCode || null,
       createdAt: receipt.createdAt || new Date().toISOString(),
     };
   }, [receipt]);
