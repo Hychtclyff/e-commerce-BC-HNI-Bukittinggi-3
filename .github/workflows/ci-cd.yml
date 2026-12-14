@@ -11,8 +11,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect Changed Services
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Detect paths
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'back-end/**'
+              - 'docker-compose.yml'
+            frontend:
+              - 'front-end/**'
+              - 'docker-compose.yml'
+
   ci-backend:
     name: Back-End Typecheck, OpenAPI & Unit Tests
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     env:
       NODE_ENV: test
@@ -53,6 +77,8 @@ jobs:
 
   ci-frontend:
     name: Front-End Typecheck & Build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     env:
       NEXT_PUBLIC_SITE_URL: https://tijarah.qulls.my.id
@@ -81,27 +107,49 @@ jobs:
 
   deploy:
     name: Deploy to VPS (tijarah.qulls.my.id)
-    needs: [ci-backend, ci-frontend]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [changes, ci-backend, ci-frontend]
+    if: >-
+      always() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true') &&
+      (needs.ci-backend.result == 'success' || needs.ci-backend.result == 'skipped') &&
+      (needs.ci-frontend.result == 'success' || needs.ci-frontend.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve target services
+        id: target
+        run: |
+          SERVICES=""
+          if [ "${{ needs.changes.outputs.backend }}" = "true" ]; then
+            SERVICES="$SERVICES backend"
+          fi
+          if [ "${{ needs.changes.outputs.frontend }}" = "true" ]; then
+            SERVICES="$SERVICES frontend"
+          fi
+          echo "services=$(echo $SERVICES | xargs)" >> "$GITHUB_OUTPUT"
+
       - name: Deploy Tijarah via SSH
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          TARGET_SERVICES: ${{ steps.target.outputs.services }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
+          envs: TARGET_SERVICES
           script: |
             set -e
             cd /var/www/e-commerce-BC-HNI-Bukittinggi-3
             PREV_SHA=$(git rev-parse HEAD)
             git pull origin main
-            if ! docker compose up -d --build --wait; then
+            echo "Deploying services: $TARGET_SERVICES"
+            if ! docker compose up -d --build --wait $TARGET_SERVICES; then
               echo "Deploy failed! Printing recent logs..."
-              docker compose logs --tail=50 || true
+              docker compose logs --tail=50 $TARGET_SERVICES || true
               echo "Rolling back to $PREV_SHA..."
               git reset --hard "$PREV_SHA"
-              docker compose up -d --build --wait
+              docker compose up -d --build --wait $TARGET_SERVICES
               echo "Rollback to $PREV_SHA complete."
               exit 1
             fi
