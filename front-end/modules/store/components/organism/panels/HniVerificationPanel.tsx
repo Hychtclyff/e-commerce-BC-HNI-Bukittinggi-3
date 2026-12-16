@@ -232,12 +232,12 @@ export function HniVerificationPanel({ onChanged }: { onChanged?: () => void }) 
     <div className="space-y-6">
       {/* 1. Pencarian Langsung ke Server HSIS (Owner/Staff Only) */}
       <TijarahCard tijarahVariant="default" className="p-5 border border-border-subtle bg-surface space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-primary-sage/10 text-primary-sage flex items-center justify-center">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-primary-sage/10 text-primary-sage flex items-center justify-center shrink-0">
               <Globe className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-sm font-bold text-text-primary">
                 {isEn ? "Direct HSIS Member Lookup (Staff/Owner)" : "Cek Member Langsung ke HSIS (Khusus Staf/Owner)"}
               </h3>
@@ -254,7 +254,7 @@ export function HniVerificationPanel({ onChanged }: { onChanged?: () => void }) 
             tijarahVariant="outline"
             isLoading={loading}
             onClick={loadVerifications}
-            className="text-xs h-8 px-3 flex items-center gap-1.5"
+            className="text-xs h-8 px-3 flex items-center gap-1.5 shrink-0 self-start sm:self-auto"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>{isEn ? "Refresh" : "Muat Ulang"}</span>

@@ -11,13 +11,11 @@ import { TijarahButton } from "@/components/atom/tijarahButton";
 import { useStoreErp } from "./hooks/useStoreErp";
 import { StoreHeader } from "./components/organism/StoreHeader";
 import { StoreSidebarNav } from "./components/organism/StoreSidebarNav";
-import { CashierShiftBanner } from "./components/molecules/CashierShiftBanner";
 import { RejectOrderModal } from "./components/organism/modals/RejectOrderModal";
 import { ShipOrderModal } from "./components/organism/modals/ShipOrderModal";
 import { ReceiptPrintModal } from "./components/organism/modals/ReceiptPrintModal";
 
 const OverviewPanel = dynamic(() => import("./components/organism/panels/OverviewPanel").then((m) => m.OverviewPanel), { ssr: false });
-const CashierPanel = dynamic(() => import("./components/organism/panels/CashierPanel").then((m) => m.CashierPanel), { ssr: false });
 const InventoryPanel = dynamic(() => import("./components/organism/panels/InventoryPanel").then((m) => m.InventoryPanel), { ssr: false });
 const OrdersPanel = dynamic(() => import("./components/organism/panels/OrdersPanel").then((m) => m.OrdersPanel), { ssr: false });
 const KasbonPanel = dynamic(() => import("./components/organism/panels/KasbonPanel").then((m) => m.KasbonPanel), { ssr: false });
@@ -268,10 +266,10 @@ function StoreDashboardContent() {
     await approveCredit({ id, approvedLimit });
   };
 
-  const handleRejectCredit = async (id: string) => {
+  const handleRejectCredit = async (id: string, reason?: string) => {
     await rejectCredit({
       id,
-      reason: "Dokumen persyaratan keagenan belum memenuhi syarat plafon",
+      reason: reason || "Dokumen persyaratan keagenan belum memenuhi syarat plafon",
     });
   };
 
@@ -343,27 +341,6 @@ function StoreDashboardContent() {
               isAdvancing={isAdvancingOrder}
             />
           )}
-
-          {/* TAB 1.5: MODUL KASIR POS & TASK PICKUP */}
-          {/* {activeTab === "cashier" && (
-            <CashierPanel
-              inventory={inventory}
-              orders={orders}
-              customers={customers}
-              agents={agents}
-              vouchers={vouchers}
-              isLoading={isInventoryLoading || isOrdersLoading}
-              onCreatePosOrder={createPosOrder}
-              onReadyForPickup={(id) => readyForPickup(id)}
-              onVerifyPickupOrder={verifyPickupOrder}
-              onOpenReceiptModal={(ord) => setSelectedOrderForReceipt(ord)}
-              onOpenRejectModal={(ord) => setSelectedOrderForReject(ord)}
-              onRefresh={refetchAll}
-              isCreatingPosOrder={isCreatingPosOrder}
-              isReadyingForPickup={isReadyingForPickup}
-              isVerifyingPickup={isVerifyingPickup}
-            />
-          )} */}
 
           {/* TAB 2: INVENTORY & STOCK + KATALOG NON-HNI */}
           {activeTab === "inventory" && (

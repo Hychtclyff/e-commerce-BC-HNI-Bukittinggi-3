@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import type {
   StoreMetrics,
   StoreOrder,
@@ -74,6 +74,91 @@ export const OverviewPanel: React.FC<IOverviewPanelProps> = ({
     (i) => i.status === "LOW_STOCK" || i.status === "OUT_OF_STOCK"
   );
 
+  // Agregasi data finansial bulanan dari transaksi riil untuk FinancialChart
+  const financialData = useMemo(() => {
+    const validOrders = orders.filter(
+      (o) =>
+        o.status !== "CANCELLED" &&
+        o.status !== "REJECTED" &&
+        (o.paymentStatus === "PAID" || o.status === "COMPLETED")
+    );
+    const byMonth = new Map<string, { label: string; revenue: number; expense: number; profit: number }>();
+
+    for (const o of validOrders) {
+      const dt = o.createdAt ? new Date(o.createdAt) : new Date();
+      if (Number.isNaN(dt.getTime())) continue;
+      const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+      const label = dt.toLocaleDateString("id-ID", { month: "short", year: "2-digit" });
+      const rev = Number(o.totalAmount || 0);
+      const ship = Number(o.shippingFee || 0);
+      const estCogs = Math.round(Math.max(0, rev - ship) * 0.8);
+      const exp = ship + estCogs;
+      const prof = Math.max(0, rev - exp);
+
+      const prev = byMonth.get(key) || { label, revenue: 0, expense: 0, profit: 0 };
+      prev.revenue += rev;
+      prev.expense += exp;
+      prev.profit += prof;
+      byMonth.set(key, prev);
+    }
+
+    return Array.from(byMonth.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-6)
+      .map(([, v]) => ({
+        month: v.label,
+        revenue: v.revenue,
+        expense: v.expense,
+        profit: v.profit,
+      }));
+  }, [orders]);
+
+  const revenueBadgeText = useMemo(() => {
+    if (financialData.length >= 2) {
+      const prev = financialData[financialData.length - 2].revenue;
+      const curr = financialData[financialData.length - 1].revenue;
+      if (prev > 0) {
+        const pct = Math.round(((curr - prev) / prev) * 100);
+        return `${pct >= 0 ? "+" : ""}${pct}% bulan ini`;
+      }
+    }
+    return `${metrics.totalOrders} transaksi`;
+  }, [financialData, metrics.totalOrders]);
+
+  // Agregasi top produk bergerak cepat dari riwayat order & stok riil
+  const fastMovingHerbs = useMemo(() => {
+    const invById = new Map(inventory.map((i) => [i.id, i]));
+    const soldMap = new Map<string, { name: string; qty: number; productId: string }>();
+
+    for (const o of orders) {
+      if (o.status === "CANCELLED" || o.status === "REJECTED") continue;
+      for (const it of o.items || []) {
+        const key = it.productId || it.productName;
+        const prev = soldMap.get(key) || { name: it.productName, qty: 0, productId: it.productId };
+        prev.qty += Number(it.quantity || 1);
+        soldMap.set(key, prev);
+      }
+    }
+
+    return Array.from(soldMap.values())
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 5)
+      .map((entry) => {
+        const inv = invById.get(entry.productId);
+        const stockLeft = inv ? Number(inv.stock || 0) : 0;
+        return {
+          sku: inv?.sku || entry.productId.slice(0, 8).toUpperCase(),
+          name: entry.name,
+          salesQty: entry.qty,
+          velocity: entry.qty >= 10 ? "Tinggi" : "Stabil",
+          growth: `${entry.qty} terjual`,
+          stockLeft,
+          status: stockLeft <= 0 ? "OUT_OF_STOCK" : stockLeft <= 10 ? "LOW_STOCK" : "AVAILABLE",
+          synergyWith: inv?.category || "Herbal HNI",
+        };
+      });
+  }, [orders, inventory]);
+
   return (
     <div className="flex flex-col gap-6 w-full">
       {/* 1. Barisan Kartu Metrik Utama */}
@@ -83,7 +168,7 @@ export const OverviewPanel: React.FC<IOverviewPanelProps> = ({
           value={formatCurrency(metrics.totalRevenue)}
           subtitle={t("metrics.positiveGrowth")}
           icon={<DollarSign className="w-5 h-5" />}
-          badgeText="+12% bulan ini"
+          badgeText={revenueBadgeText}
           badgeVariant="success"
         />
 
@@ -122,14 +207,17 @@ export const OverviewPanel: React.FC<IOverviewPanelProps> = ({
       </div>
 
       {/* 2. Ringkasan Tren Permintaan & Pasar Saat Ini (Point 5) */}
-      <CurrentTrendsWidget onNavigateTab={onNavigateTab} />
+      <CurrentTrendsWidget
+        onNavigateTab={onNavigateTab}
+        fastMovingHerbs={fastMovingHerbs}
+      />
 
       {/* 3. Visualisasi Tren Finansial Cerdas dengan Tooltip & Insight (Poin 15) */}
       <TijarahCard
         tijarahVariant="default"
         className="p-5 sm:p-6 border border-border-subtle mac-glass mac-shadow rounded-2xl"
       >
-        <FinancialChart />
+        <FinancialChart data={financialData} />
       </TijarahCard>
 
       {/* 3. Pesanan Masuk yang Membutuhkan Tindakan Cepat (Tabel Best-Practice) */}

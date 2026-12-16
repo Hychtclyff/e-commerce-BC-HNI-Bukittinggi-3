@@ -18,11 +18,11 @@ export const zPrice = z.coerce
     .number()
     .min(0, { message: "Harga tidak boleh negatif" });
 
-/** Validasi Nomor HP Indonesia (08xx, 628xx, +628xx) */
+/** Validasi Nomor HP Indonesia (08xx: 10-13 digit, 628xx/+628xx: 11-14 digit) */
 export const zIndonesianPhone = z
     .string()
-    .regex(/^(\+62|62|0)8[1-9][0-9]{7,11}$/, {
-        message: "Format nomor telepon Indonesia tidak valid",
+    .regex(/^(\+62|62|0)8[1-9][0-9]{7,10}$/, {
+        message: "Format nomor HP Indonesia tidak valid (harus 08xx/628xx, 10-13 digit)",
     });
 
 // ==========================================

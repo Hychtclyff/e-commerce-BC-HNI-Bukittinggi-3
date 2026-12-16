@@ -37,22 +37,16 @@ export function AuditLogsPanel() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-text-primary flex items-center gap-2">
-            <ShieldAlert className="w-5 h-5 text-primary-sage" />
-            <span>Audit Trail & Log Aktivitas Staf</span>
-          </h2>
-          <p className="text-xs text-text-muted">
-            Rekam jejak aktivitas operasional sensitif seperti buka/tutup shift kasir, PO, retur, dan perubahan pengaturan toko.
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs text-text-muted min-w-0">
+          Rekam jejak aktivitas operasional sensitif seperti buka/tutup shift kasir, PO, retur, dan perubahan pengaturan toko.
+        </p>
         <TijarahButton
           type="button"
           size="sm"
           tijarahVariant="outline"
           onClick={loadLogs}
-          className="text-xs font-bold flex items-center gap-1.5"
+          className="text-xs font-bold flex items-center gap-1.5 shrink-0 self-start sm:self-auto"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
         </TijarahButton>

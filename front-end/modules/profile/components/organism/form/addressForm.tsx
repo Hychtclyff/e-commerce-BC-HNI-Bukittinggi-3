@@ -6,6 +6,7 @@ import { useForm, Controller, Form } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
 import { Truck, MapPin, Loader2, ExternalLink } from "lucide-react";
+import { clampIndonesianPhoneInput } from "@/utils/phone";
 
 const MapAddressPicker = dynamic(
     () => import("@/components/molecules/MapAddressPicker").then((m) => m.MapAddressPicker),
@@ -256,6 +257,9 @@ export const AddressForm: React.FC<AddressFormProps> = ({
                         {...field}
                         id="addr-phone"
                         type="tel"
+                        inputMode="numeric"
+                        maxLength={15}
+                        onChange={(e) => field.onChange(clampIndonesianPhoneInput(e.target.value))}
                         label={t("phone")}
                         placeholder={t("phonePlaceholder")}
                         isInvalid={!!errors.phoneNumber}

@@ -53,23 +53,17 @@ export function ReturnsPanel() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-text-primary flex items-center gap-2">
-            <RotateCcw className="w-5 h-5 text-primary-sage" />
-            <span>Manajemen Retur & Komplain Pesanan</span>
-          </h2>
-          <p className="text-xs text-text-muted">
-            Tinjau pengajuan komplain/retur dari pelanggan dan proses persetujuan atau pengembalian dana.
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs text-text-muted min-w-0">
+          Tinjau pengajuan komplain/retur dari pelanggan dan proses persetujuan atau pengembalian dana.
+        </p>
         <TijarahButton
           type="button"
           size="sm"
           tijarahVariant="outline"
           onClick={loadReturns}
           isDisabled={loading}
-          className="text-xs font-bold flex items-center gap-1.5"
+          className="text-xs font-bold flex items-center gap-1.5 shrink-0 self-start sm:self-auto"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
         </TijarahButton>

@@ -39,7 +39,7 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  const TAB_LABEL_KEYS: Record<string, string> = {
+  const TAB_LABEL_KEYS: Partial<Record<StoreTabType, string>> = {
     overview: "overview",
     inventory: "inventory",
     hsis: "hsisIntegrationTask",
@@ -48,28 +48,28 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
     vouchers: "vouchers",
     templates: "templates",
     devices: "devices",
-    esignature: "esignature",
-    restock: "aiRestock",
-    "stock-movements": "stockMovements",
-    "hni-verifications": "hniVerifications",
-    returns: "returns",
-    "purchase-orders": "purchaseOrders",
-    shipments: "shipments",
-    customers: "customers",
     agents: "agents",
-    "product-knowledge": "productKnowledge",
-    "promo-banners": "promoBanners",
+    restock: "restock",
+    deliveryMethod: "deliveryMethod",
+    esignature: "esignature",
+    productKnowledge: "productKnowledge",
     news: "news",
-    contacts: "contacts",
-    media: "media",
     reports: "reports",
-    "audit-logs": "auditLogs",
-    settings: "settings",
   };
 
-  const activeTitle = TAB_LABEL_KEYS[activeTab]
-    ? tSidebar(TAB_LABEL_KEYS[activeTab] as any)
-    : "TIJARAH STORE ERP";
+  const TAB_DIRECT_LABELS: Partial<Record<StoreTabType, string>> = {
+    contacts: isEn ? "Contact Management" : "Manajemen Kontak",
+    media: isEn ? "Media & PDFs" : "Media & Dokumen PDF",
+    returns: isEn ? "Order Returns" : "Retur & Komplain",
+    auditLogs: isEn ? "Audit Logs" : "Log Audit",
+    settings: isEn ? "Store Settings" : "Pengaturan Toko",
+  };
+
+  const activeTitle = TAB_DIRECT_LABELS[activeTab]
+    ? TAB_DIRECT_LABELS[activeTab]
+    : TAB_LABEL_KEYS[activeTab]
+      ? tSidebar(TAB_LABEL_KEYS[activeTab] as any)
+      : "TIJARAH STORE ERP";
 
   const formattedClock = now
     ? now.toLocaleTimeString(isEn ? "en-GB" : "id-ID", {

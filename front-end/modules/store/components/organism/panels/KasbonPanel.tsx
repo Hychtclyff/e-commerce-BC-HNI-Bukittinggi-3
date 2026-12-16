@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { StoreCreditApplication } from "../../../types/store.types";
 import { TijarahCard } from "@/components/atom/tijarahCard";
 import { TijarahButton } from "@/components/atom/tijarahButton";
@@ -14,7 +14,7 @@ interface KasbonPanelProps {
   applications: StoreCreditApplication[];
   isLoading: boolean;
   onApprove: (id: string, approvedLimit?: number) => void;
-  onReject: (id: string) => void;
+  onReject: (id: string, reason?: string) => void;
   isApproving: boolean;
   isRejecting: boolean;
 }
@@ -28,17 +28,16 @@ export const KasbonPanel: React.FC<KasbonPanelProps> = ({
   isRejecting,
 }) => {
   const t = useTranslations("storeErp.credit");
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
 
   const pendingApps = applications.filter((a) => a.status === "PENDING");
   const processedApps = applications.filter((a) => a.status !== "PENDING");
 
   return (
     <div className="flex flex-col gap-6 w-full">
-      {/* Header Panel */}
-      <div>
-        <h2 className="text-xl font-black text-text-primary tracking-tight">{t("title")}</h2>
-        <p className="text-xs text-text-muted mt-0.5">{t("subtitle")}</p>
-      </div>
+      {/* Subtitle Info */}
+      <p className="text-xs text-text-muted">{t("subtitle")}</p>
 
       {/* Info Accordion Kasbon Toko */}
       <TijarahAccordion
@@ -118,31 +117,75 @@ export const KasbonPanel: React.FC<KasbonPanelProps> = ({
                 </div>
 
                 {/* Tombol Aksi Persetujuan */}
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border-subtle">
-                  <TijarahButton
-                    type="button"
-                    tijarahVariant="danger"
-                    size="sm"
-                    onClick={() => onReject(app.id)}
-                    isLoading={isRejecting}
-                    className="text-xs px-3 h-8 font-bold flex items-center gap-1"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>Tolak</span>
-                  </TijarahButton>
+                {rejectingId === app.id ? (
+                  <div className="space-y-2 pt-2 border-t border-border-subtle">
+                    <input
+                      type="text"
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                      placeholder="Masukkan alasan penolakan (min. 3 karakter)..."
+                      className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-canvas text-xs"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <TijarahButton
+                        type="button"
+                        tijarahVariant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setRejectingId(null);
+                          setRejectReason("");
+                        }}
+                        className="text-xs px-2.5 h-7"
+                      >
+                        Batal
+                      </TijarahButton>
+                      <TijarahButton
+                        type="button"
+                        tijarahVariant="danger"
+                        size="sm"
+                        isLoading={isRejecting}
+                        isDisabled={rejectReason.trim().length < 3}
+                        onClick={() => {
+                          onReject(app.id, rejectReason.trim());
+                          setRejectingId(null);
+                          setRejectReason("");
+                        }}
+                        className="text-xs px-3 h-7 font-bold"
+                      >
+                        Konfirmasi Tolak
+                      </TijarahButton>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-border-subtle">
+                    <TijarahButton
+                      type="button"
+                      tijarahVariant="danger"
+                      size="sm"
+                      onClick={() => {
+                        setRejectingId(app.id);
+                        setRejectReason("");
+                      }}
+                      isLoading={isRejecting}
+                      className="text-xs px-3 h-8 font-bold flex items-center gap-1"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Tolak</span>
+                    </TijarahButton>
 
-                  <TijarahButton
-                    type="button"
-                    tijarahVariant="success"
-                    size="sm"
-                    onClick={() => onApprove(app.id, app.requestedLimit)}
-                    isLoading={isApproving}
-                    className="text-xs px-3.5 h-8 font-bold flex items-center gap-1 shadow-none"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Setujui Plafon</span>
-                  </TijarahButton>
-                </div>
+                    <TijarahButton
+                      type="button"
+                      tijarahVariant="success"
+                      size="sm"
+                      onClick={() => onApprove(app.id, app.requestedLimit)}
+                      isLoading={isApproving}
+                      className="text-xs px-3.5 h-8 font-bold flex items-center gap-1 shadow-none"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Setujui Plafon</span>
+                    </TijarahButton>
+                  </div>
+                )}
               </TijarahCard>
             ))}
           </div>

@@ -217,7 +217,7 @@ export const AgentNetworkPanel: React.FC<IAgentNetworkPanelProps> = ({ onRefresh
     <div className="flex flex-col gap-4 w-full">
       {/* Header */}
       <div className="bg-surface border border-border-subtle rounded-xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h3 className="text-sm sm:text-base font-bold text-text-primary">
             {isEn ? "Transacted Agent & Buyer Network" : "Jaringan Agen & Pembeli Toko"}
           </h3>

@@ -543,13 +543,9 @@ export const NewsPanel: React.FC = () => {
   return (
     <div className="space-y-6 w-full">
       {/* 1. Header Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg sm:text-xl font-black text-text-primary flex items-center gap-2">
-              <Newspaper className="w-5 h-5 text-primary-sage" />
-              Master Berita &amp; Edukasi Herba HNI
-            </h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
             <TijarahBadge tijarahVariant="primary" className="text-[10px] font-bold">
               Katalog Blog Gerai
             </TijarahBadge>
@@ -559,7 +555,7 @@ export const NewsPanel: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           <TijarahButton
             size="sm"
             tijarahVariant="outline"

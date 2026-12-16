@@ -250,18 +250,17 @@ export const DevicesPanel: React.FC<IDevicesPanelProps> = ({
   return (
     <div className="flex flex-col gap-6 w-full">
       {/* Header Panel */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-xl font-black text-text-primary tracking-tight">{t("title")}</h2>
             <TijarahBadge tijarahVariant="primary" className="text-[10px] font-bold">
               TCP Ping &amp; Browser Print
             </TijarahBadge>
           </div>
-          <p className="text-xs text-text-muted mt-0.5">{t("subtitle")}</p>
+          <p className="text-xs text-text-muted mt-1">{t("subtitle")}</p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           {activeSubTab === "devices" ? (
             <>
               <TijarahButton

@@ -377,23 +377,17 @@ export function DeliveryMethodPanel() {
       {!modalOpen ? (
         <>
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base sm:text-lg font-black text-text-primary flex items-center gap-2">
-              <Truck className="w-5 h-5 text-primary-sage" />
-              Manajemen Alur Delivery &amp; Ekspedisi
-            </h2>
-            <TijarahBadge tijarahVariant="primary" className="text-[10px] font-bold">
-              Dynamic Verification Flow
-            </TijarahBadge>
-          </div>
-          <p className="text-xs text-text-muted mt-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0 flex flex-wrap items-center gap-2">
+          <TijarahBadge tijarahVariant="primary" className="text-[10px] font-bold shrink-0">
+            Dynamic Verification Flow
+          </TijarahBadge>
+          <p className="text-xs text-text-muted">
             Konfigurasi alur verifikasi pesanan dinamis: Scan QR Ganda, Verifikasi Pengguna, Serah Terima Kasir, atau PIN Keamanan 6-Digit.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
           <TijarahButton
             size="sm"
             tijarahVariant="outline"

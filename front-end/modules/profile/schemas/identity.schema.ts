@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidIndonesianPhone } from "@/utils/phone";
 
 /**
  * Factory schema identitas profil dengan dukungan terjemahan i18n
@@ -17,14 +18,11 @@ export const getIdentitySchema = (t?: (key: string) => string) =>
             .string()
             .min(1, t ? t("phoneRequired") : "Nomor WhatsApp wajib diisi")
             .refine(
-                (val) => {
-                    const digits = val.replace(/\D/g, "");
-                    return digits.length >= 8 && digits.length <= 15;
-                },
+                (val) => isValidIndonesianPhone(val),
                 {
                     message: t
                         ? t("phoneInvalid")
-                        : "Nomor WhatsApp harus berupa 8-15 digit angka",
+                        : "Nomor WhatsApp harus format Indonesia (08xx, 10-13 digit)",
                 }
             ),
     });

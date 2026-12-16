@@ -314,16 +314,11 @@ export const OrdersPanel: React.FC<IOrdersPanelProps> = ({
 
   return (
     <div className="flex flex-col gap-6 w-full">
-      {/* Header Panel */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-black text-text-primary tracking-tight">
-            {t("title")}
-          </h2>
-          <p className="text-xs text-text-muted mt-0.5">{t("subtitle")}</p>
-        </div>
+      {/* Header Action Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs text-text-muted min-w-0">{t("subtitle")}</p>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {/* Tombol Pemicu Auto-Cancel Order Kedaluwarsa (Poin 11) */}
           <TijarahButton
             type="button"

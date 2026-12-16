@@ -154,22 +154,14 @@ export const ProductKnowledgePanel: React.FC<IProductKnowledgePanelProps> = ({
   return (
     <div className="flex flex-col gap-6 w-full">
       {/* Header Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-border-subtle">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-xl bg-primary-sage/10 text-primary-sage flex items-center justify-center">
-              <BookOpen className="w-4 h-4" />
-            </span>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-text-primary tracking-tight">
-              Benefit, Khasiat &amp; Komposisi Produk
-            </h2>
-          </div>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-border-subtle">
+        <div className="min-w-0">
           <p className="text-xs sm:text-sm text-text-muted">
             Monograf resmi manfaat produk, komposisi bahan aktif, legalitas BPOM/Halal, aturan pakai, dan ulasan mitra.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           <div className="flex items-center bg-canvas border border-border-subtle p-1 rounded-xl text-xs font-bold">
             <button
               type="button"

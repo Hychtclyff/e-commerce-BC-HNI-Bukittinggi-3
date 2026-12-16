@@ -124,22 +124,17 @@ export const ContactsPanel: React.FC = () => {
   return (
     <div className="space-y-6 w-full">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-black text-text-primary tracking-tight">
-            {isEn ? "Contact & Inquiry Management" : "Manajemen Kontak & Pesan Pelanggan"}
-          </h2>
-          <p className="text-xs text-text-muted mt-0.5">
-            {isEn
-              ? "Manage public store contact details and respond to incoming customer inquiries."
-              : "Kelola informasi kontak publik gerai dan tindak lanjuti pesan masuk dari halaman Kontak Kami."}
-          </p>
-        </div>
+        <p className="text-xs text-text-muted min-w-0">
+          {isEn
+            ? "Manage public store contact details and respond to incoming customer inquiries."
+            : "Kelola informasi kontak publik gerai dan tindak lanjuti pesan masuk dari halaman Kontak Kami."}
+        </p>
         <TijarahButton
           type="button"
           tijarahVariant="outline"
           size="sm"
           onClick={loadData}
-          className="text-xs font-bold self-start sm:self-auto"
+          className="text-xs font-bold shrink-0 self-start sm:self-auto"
         >
           <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
           {isEn ? "Refresh" : "Muat Ulang"}

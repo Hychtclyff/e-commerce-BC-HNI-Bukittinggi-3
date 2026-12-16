@@ -29,12 +29,12 @@ export const getRegisterSchema = (t?: (key: string) => string) =>
             .refine(
                 (val) => {
                     const digits = val.replace(/\D/g, "");
-                    return digits.length >= 8 && digits.length <= 11;
+                    return /^8[1-9][0-9]{7,10}$/.test(digits);
                 },
                 {
                     message: t
                         ? t("validation.phoneMinLength")
-                        : "Nomor HP minimal 8 - 11 digit (sebelum kode negara)",
+                        : "Nomor HP Indonesia harus 10-13 digit (diawali 8xxx setelah +62)",
                 }
             ),
         email: z

@@ -137,24 +137,24 @@ export const ProductKnowledgeEditorView: React.FC<ProductKnowledgeEditorViewProp
     <div className="space-y-6 w-full animate-in fade-in duration-200">
       {/* 1. Sticky Navigation Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 bg-surface border border-border-subtle mac-glass mac-shadow rounded-2xl">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <TijarahButton
             type="button"
             heroVariant="outline"
             size="sm"
             onClick={onBack}
-            className="h-9 px-3 text-xs font-bold text-text-primary flex items-center gap-1.5 cursor-pointer"
+            className="h-9 px-3 text-xs font-bold text-text-primary flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Kembali ke Katalog</span>
           </TijarahButton>
 
-          <div className="h-6 w-px bg-border-subtle hidden sm:block" />
+          <div className="h-6 w-px bg-border-subtle hidden sm:block shrink-0" />
 
-          <div>
+          <div className="min-w-0">
             <h2 className="text-base font-black text-text-primary tracking-tight flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-primary-sage" />
-              <span>
+              <BookOpen className="w-4 h-4 text-primary-sage shrink-0" />
+              <span className="truncate">
                 {isEdit ? `Edit Khasiat: ${knowledge.name}` : "Penyusunan Khasiat & Resep Produk Baru"}
               </span>
             </h2>
@@ -164,7 +164,7 @@ export const ProductKnowledgeEditorView: React.FC<ProductKnowledgeEditorViewProp
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           <TijarahButton
             type="button"
             heroVariant="outline"

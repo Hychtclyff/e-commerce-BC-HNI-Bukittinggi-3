@@ -114,7 +114,7 @@ export function RegisterForm({
 
         setCountryCode(newCode);
         const currentPhone = getValues("phoneNumber") || "";
-        const maxAllowed = 14 - newCode.length;
+        const maxAllowed = 15 - newCode.length;
         if (currentPhone.length > maxAllowed) {
             setValue("phoneNumber", currentPhone.slice(0, maxAllowed), { shouldValidate: true });
         }
@@ -155,7 +155,7 @@ export function RegisterForm({
             val = val.replace(/^0+/, "");
         }
 
-        const maxAllowedDigits = 14 - selectedCode.length;
+        const maxAllowedDigits = 15 - selectedCode.length;
 
         if (val.length > maxAllowedDigits) {
             val = val.slice(0, maxAllowedDigits);

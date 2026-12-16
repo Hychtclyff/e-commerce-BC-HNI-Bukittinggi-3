@@ -76,23 +76,6 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
       label: t("overview"),
       icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
     },
-    // {
-    //   id: "cashier",
-    //   label: t("cashier"),
-    //   icon: <ScanBarcode className="w-4 h-4 shrink-0" />,
-    //   counter:
-    //     metrics.pendingPickupCount && metrics.pendingPickupCount > 0
-    //       ? metrics.pendingPickupCount
-    //       : undefined,
-    //   badgeText:
-    //     !metrics.pendingPickupCount || metrics.pendingPickupCount === 0
-    //       ? "POS"
-    //       : undefined,
-    //   badgeType:
-    //     metrics.pendingPickupCount && metrics.pendingPickupCount > 0
-    //       ? "warning"
-    //       : "neutral",
-    // },
     {
       id: "inventory",
       label: t("inventory"),
@@ -194,6 +177,11 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
       id: "returns" as StoreTabType,
       label: useLocale() === "en" ? "Order Returns" : "Retur & Komplain",
       icon: <RotateCcw className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: "auditLogs" as StoreTabType,
+      label: useLocale() === "en" ? "Audit Logs" : "Log Audit",
+      icon: <ShieldAlert className="w-4 h-4 shrink-0" />,
     },
     {
       id: "settings" as StoreTabType,

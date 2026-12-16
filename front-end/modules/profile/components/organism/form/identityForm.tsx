@@ -9,6 +9,7 @@ import { User, Mail, Phone, CheckCircle2 } from "lucide-react";
 import { TijarahInput } from "@/components/atom/tijarahInput";
 import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahAlert } from "@/components/atom/tijarahAlert";
+import { clampIndonesianPhoneInput } from "@/utils/phone";
 import useProfile from "@/modules/profile/hooks/useProfile";
 import { UserProfileData } from "@/modules/profile/types/profile.types";
 import {
@@ -149,8 +150,10 @@ export const IdentityForm: React.FC<IdentityFormProps> = ({
                     <TijarahInput
                         {...field}
                         id="profile-phone"
-                        type="number"
-
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={15}
+                        onChange={(e) => field.onChange(clampIndonesianPhoneInput(e.target.value))}
                         label={t("phone")}
                         placeholder={t("phonePlaceholder")}
                         isInvalid={!!errors.phoneNumber}
