@@ -671,9 +671,6 @@ export const biteshipService = {
     const noteParts: string[] = [];
     if (rawStatus) noteParts.push(`Status Biteship: ${rawStatus}`);
     if (payload.note) noteParts.push(String(payload.note));
-    if (adjustedPrice != null && adjustedPrice !== Number(order.shippingCost || 0)) {
-      noteParts.push(`Penyesuaian ongkir kurir: Rp ${adjustedPrice.toLocaleString("id-ID")}`);
-    }
 
     const historyEntry = JSON.stringify([
       {

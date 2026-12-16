@@ -5,38 +5,71 @@ import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
 import { LanguageSwitch } from "@/components/language-switch";
 import { ThemeSwitch } from "@/components/theme-switch";
-import { StoreMetrics } from "../../types/store.types";
-import { Store, RefreshCw, ShoppingBag, Clock, ShieldCheck } from "lucide-react";
+import { StoreMetrics, StoreTabType } from "../../types/store.types";
+import { RefreshCw, ShoppingBag, Clock, ShieldCheck, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { adminApi } from "@/modules/admin/api/admin.api";
 
 interface StoreHeaderProps {
+  activeTab?: StoreTabType;
   metrics: StoreMetrics;
   isRefreshing: boolean;
   onRefreshAll: () => void;
+  isSidebarCollapsed?: boolean;
+  onToggleSidebar?: () => void;
 }
 
 export const StoreHeader: React.FC<StoreHeaderProps> = ({
+  activeTab = "overview",
   metrics,
   isRefreshing,
   onRefreshAll,
+  isSidebarCollapsed = false,
+  onToggleSidebar,
 }) => {
   const t = useTranslations("storeErp.header");
+  const tSidebar = useTranslations("storeErp.sidebar");
   const locale = useLocale();
   const isEn = locale === "en";
   const [now, setNow] = useState<Date | null>(null);
-  const [tijarahLogoUrl, setTijarahLogoUrl] = useState<string | null>(null);
 
   useEffect(() => {
     setNow(new Date());
     const timer = setInterval(() => setNow(new Date()), 1000);
-    adminApi.getPublicAssets().then((assets) => {
-      const logo = assets.find((a) => a.assetKey === "TIJARAH_LOGO" && a.imageUrl);
-      if (logo?.imageUrl) setTijarahLogoUrl(logo.imageUrl);
-    });
     return () => clearInterval(timer);
   }, []);
+
+  const TAB_LABEL_KEYS: Record<string, string> = {
+    overview: "overview",
+    inventory: "inventory",
+    hsis: "hsisIntegrationTask",
+    orders: "orders",
+    credit: "credit",
+    vouchers: "vouchers",
+    templates: "templates",
+    devices: "devices",
+    esignature: "esignature",
+    restock: "aiRestock",
+    "stock-movements": "stockMovements",
+    "hni-verifications": "hniVerifications",
+    returns: "returns",
+    "purchase-orders": "purchaseOrders",
+    shipments: "shipments",
+    customers: "customers",
+    agents: "agents",
+    "product-knowledge": "productKnowledge",
+    "promo-banners": "promoBanners",
+    news: "news",
+    contacts: "contacts",
+    media: "media",
+    reports: "reports",
+    "audit-logs": "auditLogs",
+    settings: "settings",
+  };
+
+  const activeTitle = TAB_LABEL_KEYS[activeTab]
+    ? tSidebar(TAB_LABEL_KEYS[activeTab] as any)
+    : "TIJARAH STORE ERP";
 
   const formattedClock = now
     ? now.toLocaleTimeString(isEn ? "en-GB" : "id-ID", {
@@ -54,34 +87,33 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
     : "";
 
   return (
-    <header className="w-full bg-surface border-b border-border-subtle sticky top-0 z-30 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-      {/* Branding & Status Operasional */}
+    <header className="w-full bg-surface/95 backdrop-blur-md border-b border-border-subtle sticky top-0 z-30 px-3 sm:px-5 h-14 flex items-center justify-between gap-2 sm:gap-3">
+      {/* Kiri: Trigger Collapse Sidebar + Judul Halaman Aktif */}
       <div className="flex items-center gap-2.5 min-w-0">
-        <div className="w-8 h-8 rounded-lg bg-[var(--badge-primary-bg)] border border-[var(--badge-primary-border)] text-primary-sage flex items-center justify-center shrink-0 overflow-hidden">
-          {tijarahLogoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={tijarahLogoUrl} alt="Logo Tijarah" className="w-full h-full object-contain p-0.5" />
-          ) : (
-            <Store className="w-4 h-4" />
-          )}
-        </div>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xs sm:text-sm font-bold text-text-primary tracking-tight truncate">
-              TIJARAH STORE ERP
-            </h1>
-            <TijarahBadge
-              tijarahVariant="success"
-              className="text-[10px] px-1.5 py-0.5 font-semibold shrink-0"
-            >
-              {t("activeBadge")}
-            </TijarahBadge>
-          </div>
-          <p className="text-[11px] text-text-muted truncate hidden sm:block">
-            {isEn
-              ? "Business Center Stockist 3 • Warehouse & Back-Office"
-              : "Business Center Stokis BC 3 • Sistem Gudang & Back-Office"}
-          </p>
+        {onToggleSidebar && (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            title={isSidebarCollapsed ? (isEn ? "Expand sidebar" : "Perluas sidebar") : (isEn ? "Collapse sidebar" : "Kecilkan sidebar")}
+            className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-lg border border-border-subtle bg-canvas hover:bg-surface text-text-muted hover:text-text-primary transition-colors cursor-pointer shrink-0"
+          >
+            {isSidebarCollapsed ? (
+              <PanelLeftOpen className="w-4 h-4" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" />
+            )}
+          </button>
+        )}
+        <div className="flex items-center gap-2 min-w-0">
+          <h1 className="text-xs sm:text-sm font-bold text-text-primary tracking-tight truncate">
+            {activeTitle}
+          </h1>
+          <TijarahBadge
+            tijarahVariant="success"
+            className="text-[10px] px-1.5 py-0.5 font-semibold shrink-0 hidden sm:inline-flex"
+          >
+            {t("activeBadge")}
+          </TijarahBadge>
         </div>
       </div>
 

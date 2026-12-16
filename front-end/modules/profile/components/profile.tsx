@@ -159,25 +159,29 @@ export function Profile() {
   }
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-8">
+    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 flex flex-col gap-5 h-[calc(100dvh-5.5rem)] overflow-hidden">
       {/* 1. Header Profile */}
-      <ProfileHeader
-        user={user}
-        hniProfile={hniProfile}
-        onUpdateAvatar={async (url) => {
-          await updateProfile({ avatarUrl: url });
-        }}
-      />
+      <div className="shrink-0">
+        <ProfileHeader
+          user={user}
+          hniProfile={hniProfile}
+          onUpdateAvatar={async (url) => {
+            await updateProfile({ avatarUrl: url });
+          }}
+        />
+      </div>
 
       {/* 2. Key Metrics & Stats */}
-      <ProfileStatsCards
-        user={user as any}
-        hniProfile={hniProfile}
-        creditAccount={creditAccount}
-      />
+      <div className="shrink-0">
+        <ProfileStatsCards
+          user={user as any}
+          hniProfile={hniProfile}
+          creditAccount={creditAccount}
+        />
+      </div>
 
       {/* 3. Horizontal Navigation for Mobile / Tablet */}
-      <div data-tour="profile-tabs-mobile" className="lg:hidden">
+      <div data-tour="profile-tabs-mobile" className="lg:hidden shrink-0">
         <ProfileTabsNav
           activeTab={activeTab}
           onSelectTab={setActiveTab}
@@ -185,9 +189,9 @@ export function Profile() {
         />
       </div>
 
-      {/* 4. Main Body: Sidebar + Active Panel for Desktop */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8 items-start">
-        <aside data-tour="profile-tabs" className="hidden lg:block lg:col-span-1 sticky top-24">
+      {/* 4. Main Body: Sidebar + Active Panel (Parent Scroll Container) */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-stretch flex-1 min-h-0 overflow-hidden">
+        <aside data-tour="profile-tabs" className="hidden lg:block lg:col-span-1 h-full overflow-y-auto pr-1">
           <ProfileSidebarNav
             activeTab={activeTab}
             onSelectTab={setActiveTab}
@@ -197,7 +201,7 @@ export function Profile() {
           />
         </aside>
 
-        <main className="lg:col-span-3 min-w-0">
+        <main className="lg:col-span-3 min-w-0 h-full overflow-y-auto pr-1 pb-4">
           {activeTab === "overview" && (
             <OverviewPanel
               user={user}

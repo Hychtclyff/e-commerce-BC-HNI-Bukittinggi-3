@@ -20,7 +20,7 @@ export const createAddressBodySchema = z.object({
     recipientName: z.string().min(2, "Nama penerima minimal 2 karakter"),
     phoneNumber: zIndonesianPhone,
     fullAddress: z.string().min(5, "Alamat lengkap minimal 5 karakter"),
-    district: z.string().min(2, "Kecamatan minimal 2 karakter"),
+    district: z.string().optional().default(""),
     city: z.string().min(2, "Kota minimal 2 karakter"),
     province: z.string().optional().default("Sumatera Barat"),
     postalCode: z.string().optional(),

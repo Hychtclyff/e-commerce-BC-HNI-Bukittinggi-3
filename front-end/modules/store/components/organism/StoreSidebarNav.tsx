@@ -4,7 +4,6 @@ import React from "react";
 import type { StoreTabType, StoreMetrics } from "../../types/store.types";
 import { useAuthStore } from "@/modules/auth/services/auth.store";
 import { useTranslations, useLocale } from "next-intl";
-import Link from "next/link";
 import clsx from "clsx";
 import {
   LayoutDashboard,
@@ -15,8 +14,8 @@ import {
   Printer,
   BarChart3,
   Store,
-  ArrowUpRight,
   ShieldCheck,
+  ChevronLeft,
   ChevronRight,
   Users,
   Cpu,
@@ -42,6 +41,8 @@ export interface IStoreSidebarNavProps {
   onSelectTab: (tab: StoreTabType) => void;
   metrics: StoreMetrics;
   isMobileHorizontal?: boolean;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
@@ -49,6 +50,8 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
   onSelectTab,
   metrics,
   isMobileHorizontal = false,
+  isCollapsed = false,
+  onToggleCollapse,
 }) => {
   const t = useTranslations("storeErp.sidebar");
   const locale = useLocale();
@@ -246,28 +249,53 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
 
   return (
     <div className="flex flex-col h-full w-full justify-between select-none bg-canvas">
-      <div className="flex flex-col gap-3 p-3 overflow-y-auto">
-        {/* 1. Sidebar Header (Workspace Switcher Card Style) */}
-        <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-surface border border-border-subtle shadow-2xs">
-          <div className="w-7 h-7 rounded-lg bg-primary-sage text-white flex items-center justify-center font-bold text-xs shrink-0">
+      <div className={clsx("flex flex-col gap-3 overflow-y-auto", isCollapsed ? "p-2" : "p-3")}>
+        {/* 1. Sidebar Header (Branding + Collapse Trigger) */}
+        <div
+          className={clsx(
+            "flex items-center rounded-xl bg-surface border border-border-subtle shadow-2xs",
+            isCollapsed ? "justify-center p-1.5" : "gap-2.5 px-2.5 py-2",
+          )}
+        >
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title={isCollapsed ? "Perluas Sidebar" : "TIJARAH BC 3"}
+            className="w-7 h-7 rounded-lg bg-primary-sage text-white flex items-center justify-center font-bold text-xs shrink-0 cursor-pointer"
+          >
             <Store className="w-3.5 h-3.5" />
-          </div>
-          <div className="flex-1 min-w-0 text-left">
-            <span className="text-xs font-bold text-text-primary truncate block leading-tight">
-              TIJARAH BC 3
-            </span>
-            <span className="text-[10px] text-text-muted truncate block leading-tight mt-0.5">
-              Back-Office Workspace
-            </span>
-          </div>
-          <ChevronRight className="w-3.5 h-3.5 text-text-muted rotate-90 shrink-0" />
+          </button>
+          {!isCollapsed && (
+            <>
+              <div className="flex-1 min-w-0 text-left">
+                <span className="text-xs font-bold text-text-primary truncate block leading-tight">
+                  TIJARAH BC 3
+                </span>
+                <span className="text-[10px] text-text-muted truncate block leading-tight mt-0.5">
+                  Back-Office ERP
+                </span>
+              </div>
+              {onToggleCollapse && (
+                <button
+                  type="button"
+                  onClick={onToggleCollapse}
+                  title="Kecilkan sidebar"
+                  className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-canvas transition-colors cursor-pointer shrink-0"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </>
+          )}
         </div>
 
         {/* 2. Menu Navigation Group: MAIN */}
         <div className="space-y-0.5">
-          <div className="px-2.5 py-1 text-[11px] font-medium text-text-muted">
-            {t("menuMain")}
-          </div>
+          {!isCollapsed && (
+            <div className="px-2.5 py-1 text-[11px] font-medium text-text-muted">
+              {t("menuMain")}
+            </div>
+          )}
 
           <div className="space-y-0.5">
             {mainMenuItems.map((item) => {
@@ -280,9 +308,11 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
                 <button
                   key={item.id}
                   type="button"
+                  title={isCollapsed ? item.label : undefined}
                   onClick={() => onSelectTab(item.id)}
                   className={clsx(
-                    "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors text-left cursor-pointer border",
+                    "relative flex w-full items-center rounded-lg text-xs font-medium transition-colors cursor-pointer border",
+                    isCollapsed ? "justify-center p-2" : "gap-2.5 px-2.5 py-1.5 text-left",
                     isActive
                       ? "bg-[var(--badge-primary-bg)] text-[var(--badge-primary-text)] border-[var(--badge-primary-border)] font-semibold shadow-2xs"
                       : "border-transparent text-text-muted hover:text-text-primary hover:bg-surface/70",
@@ -297,9 +327,9 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
                     {item.icon}
                   </span>
 
-                  <span className="flex-1 truncate">{item.label}</span>
+                  {!isCollapsed && <span className="flex-1 truncate">{item.label}</span>}
 
-                  {hasBadge && (
+                  {!isCollapsed && hasBadge && (
                     <span
                       className={clsx(
                         "ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 border tabular-nums",
@@ -315,6 +345,10 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
                       {item.counter ?? item.badgeText}
                     </span>
                   )}
+
+                  {isCollapsed && item.counter !== undefined && item.counter > 0 && (
+                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-status-danger" />
+                  )}
                 </button>
               );
             })}
@@ -323,9 +357,11 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
 
         {/* 3. Menu Navigation Group: SYSTEM & CONFIGURATION */}
         <div className="space-y-0.5 pt-2 border-t border-border-subtle">
-          <div className="px-2.5 py-1 text-[11px] font-medium text-text-muted">
-            {t("menuSystem")}
-          </div>
+          {!isCollapsed && (
+            <div className="px-2.5 py-1 text-[11px] font-medium text-text-muted">
+              {t("menuSystem")}
+            </div>
+          )}
 
           <div className="space-y-0.5">
             {systemMenuItems.map((item) => {
@@ -335,9 +371,11 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
                 <button
                   key={item.id}
                   type="button"
+                  title={isCollapsed ? item.label : undefined}
                   onClick={() => onSelectTab(item.id)}
                   className={clsx(
-                    "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors text-left cursor-pointer border",
+                    "flex w-full items-center rounded-lg text-xs font-medium transition-colors cursor-pointer border",
+                    isCollapsed ? "justify-center p-2" : "gap-2.5 px-2.5 py-1.5 text-left",
                     isActive
                       ? "bg-[var(--badge-primary-bg)] text-[var(--badge-primary-text)] border-[var(--badge-primary-border)] font-semibold shadow-2xs"
                       : "border-transparent text-text-muted hover:text-text-primary hover:bg-surface/70",
@@ -352,7 +390,7 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
                     {item.icon}
                   </span>
 
-                  <span className="flex-1 truncate">{item.label}</span>
+                  {!isCollapsed && <span className="flex-1 truncate">{item.label}</span>}
                 </button>
               );
             })}
@@ -361,9 +399,11 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
 
         {/* 4. Menu Navigation Group: OPERATIONAL & INTEGRATIONS */}
         <div className="space-y-0.5 pt-2 border-t border-border-subtle">
-          <div className="px-2.5 py-1 text-[11px] font-medium text-text-muted">
-            {t("menuOperational")}
-          </div>
+          {!isCollapsed && (
+            <div className="px-2.5 py-1 text-[11px] font-medium text-text-muted">
+              {t("menuOperational")}
+            </div>
+          )}
 
           <div className="space-y-0.5">
             {operationalMenuItems.map((item) => {
@@ -373,9 +413,11 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
                 <button
                   key={item.id}
                   type="button"
+                  title={isCollapsed ? item.label : undefined}
                   onClick={() => onSelectTab(item.id)}
                   className={clsx(
-                    "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors text-left cursor-pointer border",
+                    "flex w-full items-center rounded-lg text-xs font-medium transition-colors cursor-pointer border",
+                    isCollapsed ? "justify-center p-2" : "gap-2.5 px-2.5 py-1.5 text-left",
                     isActive
                       ? "bg-[var(--badge-primary-bg)] text-[var(--badge-primary-text)] border-[var(--badge-primary-border)] font-semibold shadow-2xs"
                       : "border-transparent text-text-muted hover:text-text-primary hover:bg-surface/70",
@@ -390,7 +432,7 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
                     {item.icon}
                   </span>
 
-                  <span className="flex-1 truncate">{item.label}</span>
+                  {!isCollapsed && <span className="flex-1 truncate">{item.label}</span>}
                 </button>
               );
             })}
@@ -398,45 +440,28 @@ export const StoreSidebarNav: React.FC<IStoreSidebarNavProps> = ({
         </div>
       </div>
 
-      {/* 5. Sidebar Footer */}
-      <div className="p-3 border-t border-border-subtle space-y-2 shrink-0 bg-canvas">
-        <Link
-          href={`/${locale}/admin`}
-          className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-xs font-medium text-text-muted hover:text-text-primary bg-surface/60 hover:bg-surface border border-border-subtle transition-colors cursor-pointer"
+      {/* 5. Sidebar Footer (User Card Only - Admin & Shop links live in Topbar) */}
+      <div className={clsx("border-t border-border-subtle shrink-0 bg-canvas", isCollapsed ? "p-2" : "p-3")}>
+        <div
+          title={isCollapsed ? `${ownerName} (${t("ownerRole")})` : undefined}
+          className={clsx(
+            "flex items-center rounded-xl bg-surface border border-border-subtle shadow-2xs",
+            isCollapsed ? "justify-center p-1.5" : "gap-2 px-2.5 py-2",
+          )}
         >
-          <div className="flex items-center gap-2 truncate">
-            <ShieldCheck className="w-3.5 h-3.5 text-primary-sage shrink-0" />
-            <span className="truncate">Admin Panel</span>
-          </div>
-          <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
-        </Link>
-
-        <Link
-          href={`/${locale}/shop`}
-          className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-xs font-medium text-text-muted hover:text-text-primary bg-surface/60 hover:bg-surface border border-border-subtle transition-colors cursor-pointer"
-        >
-          <div className="flex items-center gap-2 truncate">
-            <ShoppingBag className="w-3.5 h-3.5 text-primary-sage shrink-0" />
-            <span className="truncate">
-              {t("backToShop")}
-            </span>
-          </div>
-          <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
-        </Link>
-
-        {/* User Card */}
-        <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-surface border border-border-subtle shadow-2xs">
           <div className="w-6 h-6 rounded-md bg-[var(--badge-primary-bg)] border border-[var(--badge-primary-border)] text-[var(--badge-primary-text)] flex items-center justify-center font-bold text-[11px] shrink-0">
             {ownerName.charAt(0).toUpperCase()}
           </div>
-          <div className="flex-1 min-w-0">
-            <span className="text-xs font-semibold text-text-primary truncate block leading-tight">
-              {ownerName}
-            </span>
-            <span className="text-[10px] text-text-muted truncate block leading-tight">
-              {t("ownerRole")}
-            </span>
-          </div>
+          {!isCollapsed && (
+            <div className="flex-1 min-w-0">
+              <span className="text-xs font-semibold text-text-primary truncate block leading-tight">
+                {ownerName}
+              </span>
+              <span className="text-[10px] text-text-muted truncate block leading-tight">
+                {t("ownerRole")}
+              </span>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -27,9 +27,7 @@ export const getAddressSchema = (t?: (key: string) => string) =>
             .string()
             .min(1, t ? t("fullAddressRequired") : "Alamat lengkap wajib diisi")
             .min(5, t ? t("fullAddressRequired") : "Alamat lengkap minimal 5 karakter"),
-        district: z
-            .string()
-            .min(1, t ? t("districtRequired") : "Kecamatan wajib diisi"),
+        district: z.string(),
         city: z
             .string()
             .min(1, t ? t("cityRequired") : "Kota/Kabupaten wajib diisi"),

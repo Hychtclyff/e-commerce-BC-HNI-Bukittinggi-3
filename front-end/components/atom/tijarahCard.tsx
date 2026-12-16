@@ -32,8 +32,16 @@ const TijarahCardRoot: React.FC<TijarahCardProps> = ({
   return (
     <Card
       {...props}
-      className={clsx("!rounded-xl transition-colors duration-150 overflow-hidden", selectedPreset, className)}
+      className={clsx(
+        "relative !rounded-xl !rounded-tr-none transition-colors duration-150 overflow-hidden",
+        selectedPreset,
+        className
+      )}
     >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 right-0 w-3.5 h-3.5 bg-canvas border-b border-l border-border-subtle rotate-45 translate-x-1.5 -translate-y-1.5 z-10"
+      />
       {children}
     </Card>
   );

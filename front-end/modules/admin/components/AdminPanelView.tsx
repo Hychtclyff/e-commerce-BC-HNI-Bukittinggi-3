@@ -243,8 +243,8 @@ export function AdminPanelView() {
   });
 
   return (
-    <div className="min-h-screen bg-canvas text-text-primary">
-      <header className="bg-surface border-b border-border-subtle sticky top-0 z-30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="h-dvh flex flex-col overflow-hidden bg-canvas text-text-primary">
+      <header className="shrink-0 bg-surface border-b border-border-subtle z-30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-primary-sage/15 text-primary-sage flex items-center justify-center">
             <ShieldCheck className="w-5 h-5" />
@@ -287,7 +287,7 @@ export function AdminPanelView() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+      <main className="flex-1 overflow-y-auto w-full max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
         {/* Tabs */}
         <div className="flex flex-wrap gap-2">
           {[

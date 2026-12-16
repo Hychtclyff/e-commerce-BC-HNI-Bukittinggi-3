@@ -91,18 +91,30 @@ export const AddressForm: React.FC<AddressFormProps> = ({
                 if (streetParts || geo?.display_name) {
                     setValue("fullAddress", streetParts || geo.display_name, { shouldValidate: true });
                 }
-                const district = addr.city_district || addr.suburb || addr.county || addr.town || "";
+                const district =
+                    addr.city_district ||
+                    addr.subdistrict ||
+                    addr.suburb ||
+                    addr.village ||
+                    addr.town ||
+                    addr.county ||
+                    addr.municipality ||
+                    "";
                 const city = addr.city || addr.town || addr.municipality || addr.regency || addr.county || "";
                 const province = addr.state || "";
                 const postal = addr.postcode || "";
 
-                if (district) setValue("district", district, { shouldValidate: true });
+                const resolvedDistrict = district || city || `${lat}, ${lng}`;
+                setValue("district", resolvedDistrict, { shouldValidate: true });
                 if (city) setValue("city", city, { shouldValidate: true });
                 if (province) setValue("province", province, { shouldValidate: true });
                 if (postal) setValue("postalCode", postal, { shouldValidate: true });
             }
             showToast.success("Lokasi Dipilih", "Koordinat & alamat berhasil diisi otomatis.");
         } catch {
+            if (!getValues("district")?.trim()) {
+                setValue("district", getValues("city")?.trim() || `${lat}, ${lng}`, { shouldValidate: true });
+            }
             showToast.success("Koordinat Dipasang", "Titik lokasi berhasil disematkan ke catatan kurir.");
         } finally {
             setIsLocating(false);
@@ -135,7 +147,11 @@ export const AddressForm: React.FC<AddressFormProps> = ({
     const handleFormSubmit = async (data: AddressFormData) => {
         setSubmitError(null);
         try {
-            await onSubmit(data);
+            const resolvedDistrict =
+                data.district?.trim() ||
+                data.city?.trim() ||
+                (gpsCoords ? `${gpsCoords.lat}, ${gpsCoords.lng}` : "-");
+            await onSubmit({ ...data, district: resolvedDistrict });
             reset();
             setGpsCoords(null);
         } catch (err: any) {
@@ -287,7 +303,6 @@ export const AddressForm: React.FC<AddressFormProps> = ({
                         placeholder={t("districtPlaceholder")}
                         isInvalid={!!errors.district}
                         errorMessage={errors.district?.message}
-                        required
                     />
                 )}
             />

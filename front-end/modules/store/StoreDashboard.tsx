@@ -122,6 +122,7 @@ function StoreDashboardContent() {
     useState<StoreOrder | null>(null);
   const [selectedOrderForReceipt, setSelectedOrderForReceipt] =
     useState<StoreOrder | null>(null);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   // Hook Utama ERP Toko
   const {
@@ -288,26 +289,35 @@ function StoreDashboardContent() {
   };
 
   return (
-    <div className="w-full min-h-screen bg-canvas flex font-sans text-text-primary antialiased selection:bg-primary-sage/20">
-      {/* 1. Sidebar Nav (Desktop) */}
-      <aside className="hidden md:flex flex-col w-56 lg:w-60 shrink-0 border-r border-border-subtle bg-canvas sticky top-0 h-screen z-20">
+    <div className="w-full h-dvh overflow-hidden bg-canvas flex font-sans text-text-primary antialiased selection:bg-primary-sage/20">
+      {/* 1. Sidebar Nav (Desktop - Collapsible) */}
+      <aside
+        className={`hidden md:flex flex-col shrink-0 border-r border-border-subtle bg-canvas h-full z-20 transition-all duration-200 ${
+          isSidebarCollapsed ? "w-[68px]" : "w-56 lg:w-60"
+        }`}
+      >
         <StoreSidebarNav
           activeTab={activeTab}
           onSelectTab={setActiveTab}
           metrics={metrics}
+          isCollapsed={isSidebarCollapsed}
+          onToggleCollapse={() => setIsSidebarCollapsed((v) => !v)}
         />
       </aside>
 
-      {/* 2. Main Right Area: Topbar + Dynamic Content */}
-      <div className="flex-1 flex flex-col min-w-0 bg-surface">
+      {/* 2. Main Right Area: Topbar + Dynamic Content (Parent Scroll) */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-surface">
         <StoreHeader
+          activeTab={activeTab}
           metrics={metrics}
           isRefreshing={isRefreshing}
           onRefreshAll={refetchAll}
+          isSidebarCollapsed={isSidebarCollapsed}
+          onToggleSidebar={() => setIsSidebarCollapsed((v) => !v)}
         />
 
         {/* Mobile Horizontal Navigation Tabs */}
-        <div className="md:hidden border-b border-border-subtle bg-canvas px-3 py-1.5 overflow-x-auto scrollbar-hide">
+        <div className="md:hidden shrink-0 border-b border-border-subtle bg-canvas px-3 py-1.5 overflow-x-auto scrollbar-hide">
           <StoreSidebarNav
             activeTab={activeTab}
             onSelectTab={setActiveTab}
@@ -317,7 +327,7 @@ function StoreDashboardContent() {
         </div>
 
         {/* Dynamic Panels */}
-        <main className="flex-1 p-3 sm:p-4 lg:p-5 min-w-0 bg-canvas/40">
+        <main className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-5 min-w-0 bg-canvas/40">
           {/* TAB 1: OVERVIEW */}
           {activeTab === "overview" && (
             <OverviewPanel
