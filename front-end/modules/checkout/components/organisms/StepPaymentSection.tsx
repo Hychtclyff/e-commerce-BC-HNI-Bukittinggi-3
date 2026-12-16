@@ -10,6 +10,7 @@ import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahCard } from "@/components/atom/tijarahCard";
 import { TijarahAlert } from "@/components/atom/tijarahAlert";
 import { useCheckoutContext } from "../../context/CheckoutContext";
+import { useAuthStore } from "@/modules/auth/services/auth.store";
 import { shopApi } from "@/modules/shop/api/shop.api";
 import { VoucherItem } from "@/types/checkout.types";
 
@@ -35,7 +36,9 @@ export const StepPaymentSection: React.FC = () => {
     isSubmitting,
     error,
     setIsItemsSheetOpen,
+    cartItems,
   } = useCheckoutContext();
+  const authUserId = useAuthStore((s) => s.user?.id);
 
   const [vouchers, setVouchers] = useState<VoucherItem[]>([]);
   const [isLoadingVouchers, setIsLoadingVouchers] = useState<boolean>(true);
@@ -154,6 +157,18 @@ export const StepPaymentSection: React.FC = () => {
             shippingType={shippingType}
             paymentMethod={paymentMethod}
             onOpenItemsSheet={() => setIsItemsSheetOpen(true)}
+            eligibilityContext={{
+              userId: authUserId,
+              isAgent,
+              channel: "ONLINE",
+              items: cartItems.map((ci) => ({
+                productId: ci.product?.id,
+                sku: ci.product?.sku,
+                category: ci.product?.category,
+                qty: ci.qty,
+                tpPoints: isAgent ? Number(ci.product?.tpPoints || 0) : 0,
+              })),
+            }}
           />
         </div>
       </div>

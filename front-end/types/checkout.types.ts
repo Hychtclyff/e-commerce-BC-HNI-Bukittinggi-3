@@ -5,8 +5,12 @@
 
 export type OrderStatusType =
   | "PENDING_PAYMENT"
+  | "WAITING_APPROVAL"
+  | "PAID"
   | "PROCESSING"
   | "SHIPPED"
+  | "READY_FOR_PICKUP"
+  | "DELIVERED"
   | "COMPLETED"
   | "REJECTED"
   | "CANCELLED";

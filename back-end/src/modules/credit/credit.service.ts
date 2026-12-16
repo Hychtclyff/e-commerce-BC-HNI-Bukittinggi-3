@@ -70,12 +70,13 @@ export const creditService = {
                     appliedAt: nowIso,
                 });
             } else {
+                const existingUsed = Number(creditAccount.usedBalance || 0);
                 creditAccount = await db.orm.b2b_credit.CreditProfile
                     .where({ id: creditAccount.id })
                     .update({
                         status: "PENDING_APPROVAL",
                         creditLimit: requestedLimit,
-                        currentBalance: requestedLimit,
+                        currentBalance: Math.max(0, requestedLimit - existingUsed),
                         isLocked: true,
                         appliedAt: nowIso,
                         rejectionReason: null,
@@ -135,10 +136,14 @@ export const creditService = {
         try {
             const targetStatus = query.status || "PENDING_APPROVAL";
 
-            const applications = await db.orm.b2b_credit.CreditApplication
-                .where({ status: targetStatus })
-                .orderBy((a) => a.createdAt.desc())
-                .all();
+            const applications = targetStatus.toUpperCase() === "ALL"
+                ? await db.orm.b2b_credit.CreditApplication
+                    .orderBy((a) => a.createdAt.desc())
+                    .all()
+                : await db.orm.b2b_credit.CreditApplication
+                    .where({ status: targetStatus })
+                    .orderBy((a) => a.createdAt.desc())
+                    .all();
 
             // Enrich dengan data user dan profile HNI
             const enrichedList = await Promise.all(

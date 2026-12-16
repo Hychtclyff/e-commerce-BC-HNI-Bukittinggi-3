@@ -7,7 +7,7 @@ export const getProductsQuerySchema = z.object({
     category: z.string().optional(),
     search: z.string().optional(),
     page: z.coerce.number().optional().default(1),
-    limit: z.coerce.number().optional().default(20),
+    limit: z.coerce.number().optional().default(200),
 });
 
 export const getProductsSchema = validateSchema({

@@ -26,6 +26,7 @@ export const AdminWaLogsTab: React.FC<AdminWaLogsTabProps> = ({
   const [testPhone, setTestPhone] = useState("");
   const [testMessage, setTestMessage] = useState("");
   const [sendingTest, setSendingTest] = useState(false);
+  const [clearingLogs, setClearingLogs] = useState(false);
 
   const handleTestSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,10 +80,20 @@ export const AdminWaLogsTab: React.FC<AdminWaLogsTabProps> = ({
             type="button"
             tijarahVariant="outline"
             size="sm"
+            isLoading={clearingLogs}
+            isDisabled={clearingLogs}
             onClick={async () => {
-              await apiClient.delete("/admin/wa-logs");
-              onCleared();
-              showToast.success("Log WA Dibersihkan", "Seluruh riwayat log WA telah dihapus.");
+              if (clearingLogs) return;
+              setClearingLogs(true);
+              try {
+                await apiClient.delete("/admin/wa-logs");
+                onCleared();
+                showToast.success("Log WA Dibersihkan", "Seluruh riwayat log WA telah dihapus.");
+              } catch (err: any) {
+                showToast.error("Gagal", err?.message || "Gagal membersihkan log WA.");
+              } finally {
+                setClearingLogs(false);
+              }
             }}
             className="text-xs h-8 px-3"
           >

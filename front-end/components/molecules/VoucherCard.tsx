@@ -5,7 +5,7 @@ import { Ticket, Check, Sparkles, Clock, AlertCircle } from "lucide-react";
 import { VoucherItem } from "@/modules/vouchers/types/vouchers.types";
 import { useTranslations } from "next-intl";
 import { TijarahButton } from "@/components/atom/tijarahButton";
-import { getVoucherViolationReason } from "@/utils/voucherEligibility";
+import { getVoucherViolationReason, VoucherEligibilityContext } from "@/utils/voucherEligibility";
 
 interface VoucherCardProps {
   voucher: VoucherItem;
@@ -13,6 +13,7 @@ interface VoucherCardProps {
   isSelected?: boolean;
   onSelect?: (voucher: VoucherItem) => void;
   showApplyButton?: boolean;
+  eligibilityContext?: Partial<VoucherEligibilityContext>;
 }
 
 export const VoucherCard: React.FC<VoucherCardProps> = ({
@@ -21,9 +22,13 @@ export const VoucherCard: React.FC<VoucherCardProps> = ({
   isSelected = false,
   onSelect,
   showApplyButton = true,
+  eligibilityContext,
 }) => {
   const t = useTranslations("vouchers");
-  const violationReason = getVoucherViolationReason(voucher as any, { subtotal });
+  const violationReason = getVoucherViolationReason(voucher, {
+    subtotal,
+    ...eligibilityContext,
+  });
   const isEligible = !violationReason;
 
   const handleSelect = () => {

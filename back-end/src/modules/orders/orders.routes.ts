@@ -12,6 +12,7 @@ import { requireAuth } from "@/utils/authGuard";
 
 export async function ordersRoutes(route: FastifyInstance) {
     const server = route.withTypeProvider<ZodTypeProvider>();
+    server.addHook("preHandler", requireAuth);
 
     // GET /api/v1/user/orders
     server.get(
@@ -48,11 +49,8 @@ export async function ordersRoutes(route: FastifyInstance) {
         ordersController.confirmDelivered
     );
 
-    server.register(async (authed) => {
-        authed.addHook("preHandler", requireAuth);
-        authed.get("/my-returns", ordersController.getUserReturns);
-        authed.get("/:id/return", ordersController.getOrderReturn);
-        authed.post("/:id/return", ordersController.createOrderReturn);
-        authed.post("/:id/confirm-refund-received", ordersController.confirmRefundReceived);
-    });
+    server.get("/my-returns", ordersController.getUserReturns);
+    server.get("/:id/return", ordersController.getOrderReturn);
+    server.post("/:id/return", ordersController.createOrderReturn);
+    server.post("/:id/confirm-refund-received", ordersController.confirmRefundReceived);
 }

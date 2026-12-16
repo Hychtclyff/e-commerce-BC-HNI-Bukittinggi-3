@@ -105,7 +105,13 @@ export function AddressesPanel({
       )}
 
       {/* Address List */}
-      {addresses.length > 0 ? (
+      {isLoading && addresses.length === 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[1, 2].map((i) => (
+            <div key={i} className="h-32 rounded-2xl bg-canvas animate-pulse border border-border-subtle" />
+          ))}
+        </div>
+      ) : addresses.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {addresses.map((addr) => (
             <AddressCard

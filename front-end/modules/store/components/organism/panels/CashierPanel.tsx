@@ -22,6 +22,8 @@ import { OrderDetailModal } from "../modals/OrderDetailModal";
 import { checkoutApi } from "@/modules/checkout/api/checkout.api";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 import { showToast } from "@/utils/toast";
+import { calculateVoucherDiscount } from "@/utils/voucher";
+import { getVoucherViolationReason } from "@/utils/voucherEligibility";
 import { QRCodeSVG } from "qrcode.react";
 import clsx from "clsx";
 import {
@@ -569,17 +571,31 @@ export const CashierPanel: React.FC<ICashierPanelProps> = ({
       );
       return;
     }
-    if (cartSummary.subtotal < found.minPurchase) {
-      showToast.warning(
-        "Belum Mencapai Minimum Belanja",
-        `Minimal belanja untuk voucher ${found.code} adalah ${formatCurrency(found.minPurchase)}.`,
-      );
+    const violation = getVoucherViolationReason(
+      {
+        ...found,
+        validUntil: found.expiresAt,
+      } as any,
+      {
+        subtotal: cartSummary.subtotal,
+        channel: "POS_CASHIER",
+        shippingType: "PICKUP",
+        paymentMethod: effectivePaymentMethod,
+        isAgent: customerType === "AGEN",
+        items: cart.map((c) => ({
+          productId: c.product.id,
+          sku: c.product.sku,
+          category: c.product.category,
+          qty: c.quantity,
+          tpPoints: customerType === "AGEN" ? Number(c.product.points || 0) : 0,
+        })),
+      },
+    );
+    if (violation) {
+      showToast.warning("Voucher Belum Memenuhi Syarat", violation);
       return;
     }
-    const disc =
-      found.discountType === "PERCENT"
-        ? Math.round((cartSummary.subtotal * found.discountValue) / 100)
-        : found.discountValue;
+    const disc = calculateVoucherDiscount(found as any, cartSummary.subtotal, 0);
     setAppliedDiscount(disc);
     showToast.success(
       "Voucher Diterapkan",

@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { responseUtil } from '@/utils/response';
 import { AppError } from '@/utils/AppError';
+import { requireStoreStaff } from '@/utils/authGuard';
 
 export const hsisController = {
   async syncOrder(req: FastifyRequest<{ Params: { orderId: string } }>, reply: FastifyReply) {
@@ -16,5 +17,6 @@ export const hsisController = {
 };
 
 export const hsisRoutes = (fastify: FastifyInstance) => {
+  fastify.addHook('preHandler', requireStoreStaff);
   fastify.post('/hsis/orders/:orderId/sync', hsisController.syncOrder);
 };

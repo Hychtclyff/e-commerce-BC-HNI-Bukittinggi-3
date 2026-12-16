@@ -3,10 +3,14 @@
  */
 
 export interface VoucherDiscountCalculationInput {
-  discountType: "FIXED" | "PERCENTAGE" | "SHIPPING_SUBSIDY" | string;
+  discountType: "FIXED" | "PERCENTAGE" | "PERCENT" | "SHIPPING_SUBSIDY" | string;
   discountValue: number;
   maxDiscount?: number;
   minPurchase: number;
+  conditions?: {
+    minTransactionAmount?: number;
+    maxDiscountAmount?: number;
+  };
 }
 
 /**
@@ -17,19 +21,36 @@ export const calculateVoucherDiscount = (
   subtotal: number,
   shippingCost: number
 ): number => {
-  if (!voucher || subtotal < voucher.minPurchase) return 0;
+  if (!voucher) return 0;
 
-  if (voucher.discountType === "FIXED") {
-    return Math.min(voucher.discountValue, subtotal);
+  const effectiveMinPurchase = Math.max(
+    Number(voucher.minPurchase || 0),
+    Number(voucher.conditions?.minTransactionAmount || 0)
+  );
+  if (subtotal < effectiveMinPurchase) return 0;
+
+  const maxCap =
+    Number(voucher.conditions?.maxDiscountAmount || 0) > 0
+      ? Number(voucher.conditions?.maxDiscountAmount)
+      : voucher.maxDiscount
+      ? Number(voucher.maxDiscount)
+      : undefined;
+
+  const type = String(voucher.discountType || "").toUpperCase();
+
+  if (type === "FIXED") {
+    const base = Math.min(voucher.discountValue, subtotal);
+    return maxCap ? Math.min(base, maxCap) : base;
   }
 
-  if (voucher.discountType === "PERCENTAGE") {
+  if (type === "PERCENTAGE" || type === "PERCENT") {
     const calculated = (subtotal * voucher.discountValue) / 100;
-    return voucher.maxDiscount ? Math.min(calculated, voucher.maxDiscount) : calculated;
+    return maxCap ? Math.min(calculated, maxCap) : calculated;
   }
 
-  if (voucher.discountType === "SHIPPING_SUBSIDY") {
-    return Math.min(voucher.discountValue, shippingCost);
+  if (type === "SHIPPING_SUBSIDY") {
+    const base = Math.min(voucher.discountValue, shippingCost);
+    return maxCap ? Math.min(base, maxCap) : base;
   }
 
   return 0;

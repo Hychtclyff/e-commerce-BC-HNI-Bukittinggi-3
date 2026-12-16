@@ -3,6 +3,7 @@ import { biteshipService } from "./biteship.service";
 import { adminService } from "../admin/admin.service";
 import { responseUtil } from "@/utils/response";
 import { AppError } from "@/utils/AppError";
+import { assertOrderOwnerOrStaff } from "@/utils/authGuard";
 
 export const biteshipController = {
   async getCouriers(_req: FastifyRequest, reply: FastifyReply) {
@@ -87,6 +88,7 @@ export const biteshipController = {
     reply: FastifyReply
   ) {
     try {
+      await assertOrderOwnerOrStaff(req, req.params.id);
       const data = await biteshipService.getOrderTracking(req.params.id);
       return responseUtil.success({
         reply,

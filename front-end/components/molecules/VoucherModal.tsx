@@ -8,6 +8,7 @@ import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
 import { TijarahInput } from "@/components/atom/tijarahInput";
 import { formatCurrency, formatDate } from "@/utils/formatters";
+import { getVoucherViolationReason, VoucherEligibilityContext } from "@/utils/voucherEligibility";
 import { VoucherItem } from "@/types/checkout.types";
 
 export interface VoucherModalProps {
@@ -17,6 +18,7 @@ export interface VoucherModalProps {
   selectedVoucherCode?: string;
   onSelectVoucher: (voucher: VoucherItem) => void;
   subtotal?: number;
+  eligibilityContext?: Partial<VoucherEligibilityContext>;
 }
 
 export const VoucherModal: React.FC<VoucherModalProps> = ({
@@ -26,6 +28,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
   selectedVoucherCode,
   onSelectVoucher,
   subtotal = 0,
+  eligibilityContext,
 }) => {
   const t = useTranslations("voucherModal");
   const [manualCode, setManualCode] = useState("");
@@ -39,18 +42,20 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
     if (!code) return;
 
     const matched = vouchers.find(
-      (v) => v.code.toUpperCase() === code && !v.isUsed
+      (v) => v.code.toUpperCase() === code
     );
 
     if (!matched) {
-      setInputError("Kode voucher tidak valid atau sudah kadaluarsa.");
+      setInputError("Kode voucher tidak ditemukan atau sudah tidak aktif.");
       return;
     }
 
-    if (subtotal > 0 && subtotal < matched.minPurchase) {
-      setInputError(
-        `Minimal belanja untuk voucher ini adalah ${formatCurrency(matched.minPurchase)}`
-      );
+    const violation = getVoucherViolationReason(matched as any, {
+      subtotal,
+      ...eligibilityContext,
+    });
+    if (violation) {
+      setInputError(violation);
       return;
     }
 
@@ -124,7 +129,11 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
           ) : (
             vouchers.map((voucher) => {
               const isSelected = selectedVoucherCode === voucher.code;
-              const isEligible = subtotal === 0 || subtotal >= voucher.minPurchase;
+              const violationReason = getVoucherViolationReason(voucher as any, {
+                subtotal,
+                ...eligibilityContext,
+              });
+              const isEligible = !violationReason;
 
               return (
                 <div

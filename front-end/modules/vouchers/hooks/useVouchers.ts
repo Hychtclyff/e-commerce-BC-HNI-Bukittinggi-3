@@ -6,6 +6,8 @@ import { vouchersApi } from "../api/vouchers.api";
 import { VoucherItem } from "../types/vouchers.types";
 import { useAuthStore } from "@/modules/auth/services/auth.store";
 import { showToast, handleApiError } from "@/utils/toast";
+import { calculateVoucherDiscount } from "@/utils/voucher";
+import { getVoucherViolationReason, VoucherEligibilityContext } from "@/utils/voucherEligibility";
 
 export function useVouchers() {
   const queryClient = useQueryClient();
@@ -42,24 +44,20 @@ export function useVouchers() {
   });
 
   // Calculate discount helper
-  const calculateDiscount = useCallback((voucher: VoucherItem, subtotal: number): number => {
-    let discount = 0;
-    if (voucher.discountType === "FIXED") {
-      discount = voucher.discountValue;
-    } else if (voucher.discountType === "PERCENTAGE") {
-      discount = Math.round((subtotal * voucher.discountValue) / 100);
-      if (voucher.maxDiscount && discount > voucher.maxDiscount) {
-        discount = voucher.maxDiscount;
-      }
-    } else if (voucher.discountType === "SHIPPING_SUBSIDY") {
-      discount = voucher.discountValue;
-    }
-    return Math.min(discount, subtotal);
-  }, []);
+  const calculateDiscount = useCallback(
+    (voucher: VoucherItem, subtotal: number, shippingCost = 0): number => {
+      return calculateVoucherDiscount(voucher, subtotal, shippingCost);
+    },
+    []
+  );
 
   // 2. Apply Voucher with Validation
   const applyVoucher = useCallback(
-    async (voucherOrCode: VoucherItem | string, subtotal: number) => {
+    async (
+      voucherOrCode: VoucherItem | string,
+      subtotal: number,
+      extraContext?: Partial<VoucherEligibilityContext> & { shippingCost?: number }
+    ) => {
       let targetVoucher: VoucherItem | undefined;
 
       if (typeof voucherOrCode === "string") {
@@ -70,18 +68,27 @@ export function useVouchers() {
         targetVoucher = voucherOrCode;
       }
 
+      const shippingCost = extraContext?.shippingCost ?? 0;
+      const eligibilityCtx: VoucherEligibilityContext = {
+        subtotal,
+        userId: extraContext?.userId ?? userId,
+        isAgent: extraContext?.isAgent ?? authUser?.isAgent,
+        shippingType: extraContext?.shippingType,
+        paymentMethod: extraContext?.paymentMethod,
+        channel: extraContext?.channel || "ONLINE",
+        items: extraContext?.items,
+        completedOrdersCount: extraContext?.completedOrdersCount,
+      };
+
       // Validasi lokal jika voucher ada di list
       if (targetVoucher) {
-        if (subtotal < targetVoucher.minPurchase) {
-          const minFormatted = targetVoucher.minPurchase.toLocaleString("id-ID");
-          showToast.error(
-            "Voucher Belum Memenuhi Syarat",
-            `Minimal belanja Rp ${minFormatted} untuk menggunakan voucher ini.`
-          );
+        const violation = getVoucherViolationReason(targetVoucher, eligibilityCtx);
+        if (violation) {
+          showToast.error("Voucher Belum Memenuhi Syarat", violation);
           return false;
         }
 
-        const calculated = calculateDiscount(targetVoucher, subtotal);
+        const calculated = calculateDiscount(targetVoucher, subtotal, shippingCost);
         setAppliedVoucher(targetVoucher);
         setDiscountAmount(calculated);
         showToast.success(
@@ -97,11 +104,27 @@ export function useVouchers() {
         const res = await vouchersApi.validateVoucher({
           code,
           subtotal,
+          shippingCost,
           userId,
+          shippingType: extraContext?.shippingType,
+          paymentMethod: extraContext?.paymentMethod,
+          channel: extraContext?.channel || "ONLINE",
+          items: extraContext?.items,
         });
 
-        if (res.valid && res.voucher) {
-          setAppliedVoucher(res.voucher);
+        const resolvedVoucher = res.voucher || (res.code ? {
+          id: res.code,
+          code: res.code,
+          title: res.title || `Voucher ${res.code}`,
+          description: "",
+          discountType: res.discountType || "FIXED",
+          discountValue: res.discountAmount,
+          minPurchase: res.minPurchase || 0,
+          validUntil: new Date().toISOString(),
+        } : undefined);
+
+        if ((res.valid ?? true) && resolvedVoucher) {
+          setAppliedVoucher(resolvedVoucher);
           setDiscountAmount(res.discountAmount);
           showToast.success(
             "Voucher Berhasil Dipasang",
@@ -117,7 +140,7 @@ export function useVouchers() {
         return false;
       }
     },
-    [vouchers, userId, calculateDiscount]
+    [vouchers, userId, authUser?.isAgent, calculateDiscount]
   );
 
   // 3. Remove Applied Voucher

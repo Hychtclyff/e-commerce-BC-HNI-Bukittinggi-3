@@ -28,22 +28,8 @@ export function useKasbonCredit(initialAccount?: B2BCreditProfileData | null) {
       try {
         return await profileApi.getCreditAccount(userId);
       } catch (err: any) {
-        console.warn("API credit account error, fallback to initial/unregistered:", err?.message);
         if (initialAccount) return initialAccount;
-
-        // Default: Pengguna baru belum terdaftar kasbon (UNREGISTERED)
-        return {
-          id: "cred_mock_001",
-          userId: userId || "usr_mock_001",
-          status: "UNREGISTERED",
-          creditLimit: 2000000,
-          currentBalance: 2000000,
-          usedBalance: 0,
-          dueDate: null,
-          isLocked: false,
-          postingMode: "STRICT_HOLD",
-          appliedAt: null,
-        };
+        throw err;
       }
     },
     staleTime: 1000 * 60 * 3, // 3 menit
@@ -53,23 +39,7 @@ export function useKasbonCredit(initialAccount?: B2BCreditProfileData | null) {
   // ── 2. Mutation Pengajuan Plafon Kasbon B2B ───────────────────────────────
   const applyCreditMutation = useMutation<B2BCreditProfileData, Error, CreditApplicationPayload>({
     mutationFn: async (payload: CreditApplicationPayload) => {
-      try {
-        return await profileApi.applyCreditAccount(payload);
-      } catch (err: any) {
-        // Fallback simulasi respons jika backend belum live
-        return {
-          id: "cred_mock_pending",
-          userId: userId || "usr_mock_001",
-          status: "PENDING_APPROVAL",
-          creditLimit: payload.requestedLimit || 2000000,
-          currentBalance: payload.requestedLimit || 2000000,
-          usedBalance: 0,
-          dueDate: null,
-          isLocked: false,
-          postingMode: "STRICT_HOLD",
-          appliedAt: new Date().toISOString(),
-        };
-      }
+      return await profileApi.applyCreditAccount(payload);
     },
     onSuccess: (newAccount) => {
       queryClient.setQueryData(["credit-account", userId], newAccount);
@@ -88,60 +58,7 @@ export function useKasbonCredit(initialAccount?: B2BCreditProfileData | null) {
     queryKey: ["credit-ledger", userId],
     enabled: authReady,
     queryFn: async () => {
-      try {
-        return await profileApi.getCreditLedger(userId);
-      } catch (err: any) {
-        console.warn("API credit ledger error, fallback to mock:", err?.message);
-        return [
-          {
-            id: "led_01",
-            creditProfileId: "cred_mock_001",
-            type: "DISBURSEMENT",
-            amount: 750000,
-            runningBalance: 750000,
-            referenceNo: "INV/2026/09/BC3-0042",
-            description: "Pengambilan Barang Tempo 1 Koli Herba HNI",
-            createdAt: new Date(Date.now() - 4 * 24 * 3600 * 1000).toISOString(),
-            items: [
-              {
-                id: "item_1",
-                productName: "Minyak Herba Sinergi (MHS 100ml)",
-                qty: 5,
-                unitPrice: 45000,
-                tpPoints: 10,
-                totalPrice: 225000,
-              },
-              {
-                id: "item_2",
-                productName: "Sari Kurma Healthy Dates 350g",
-                qty: 3,
-                unitPrice: 50000,
-                tpPoints: 12,
-                totalPrice: 150000,
-              },
-              {
-                id: "item_3",
-                productName: "Susu Kambing Etta Goat Milk HNI",
-                qty: 5,
-                unitPrice: 75000,
-                tpPoints: 20,
-                totalPrice: 375000,
-              },
-            ],
-          },
-          {
-            id: "led_00",
-            creditProfileId: "cred_mock_001",
-            type: "REPAYMENT",
-            amount: 500000,
-            runningBalance: 250000,
-            referenceNo: "PAY/2026/09/BC3-0012",
-            description: "Pelunasan Sebagian Kasbon Via QRIS BC 3",
-            createdAt: new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString(),
-            items: [],
-          },
-        ];
-      }
+      return await profileApi.getCreditLedger(userId);
     },
     staleTime: 1000 * 60 * 3,
     retry: 1,

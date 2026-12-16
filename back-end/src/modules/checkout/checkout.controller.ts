@@ -3,6 +3,7 @@ import { checkoutService } from './checkout.service';
 import { responseUtil } from '@/utils/response';
 import { AppError } from '@/utils/AppError';
 import { getLanguageFromRequest, t } from '@/i18n';
+import { assertOrderOwnerOrStaff, assertSelfOrStaff, isStaffUser } from '@/utils/authGuard';
 import { CalculateCheckoutBody, ProcessCheckoutBody, ApproveOrderBody, RejectOrderBody, ShipOrderBody } from './checkout.schema';
 
 export const checkoutController = {
@@ -28,13 +29,9 @@ export const checkoutController = {
 
     processCheckout: async (req: FastifyRequest<{ Body: ProcessCheckoutBody }>, res: FastifyReply) => {
         const lang = getLanguageFromRequest(req);
-        const userId = req.body.userId || (req as any).user?.id;
-
-        if (!userId) {
-            return responseUtil.badRequest(res, t('profile.user_not_found', {}, lang));
-        }
 
         try {
+            const userId = assertSelfOrStaff(req, req.body.userId);
             const data = await checkoutService.processCheckout(userId, req.body, lang);
 
             return responseUtil.created({
@@ -86,6 +83,7 @@ export const checkoutController = {
             const data = await checkoutService.getOrderReceipt(req.params.id, lang, {
                 confirmReceived,
                 viewerUserId,
+                isStaff: isStaffUser(req),
             });
 
             return responseUtil.success({
@@ -105,6 +103,7 @@ export const checkoutController = {
         const lang = getLanguageFromRequest(req);
 
         try {
+            await assertOrderOwnerOrStaff(req, req.params.id);
             const data = await checkoutService.regeneratePaymentCode(req.params.id, lang);
             return responseUtil.success({
                 reply: res,

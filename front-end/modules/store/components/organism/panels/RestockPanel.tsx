@@ -101,7 +101,13 @@ export const RestockPanel: React.FC<IRestockPanelProps> = ({
       {/* ─── TAB 1: HASIL ANALISIS TREN PENYAKIT DI MEDSOS (POIN 7) ─── */}
       {activeTab === "ai-trends" && (
         <div className="space-y-4">
-          {diseaseTrends.length === 0 ? (
+          {isLoading && diseaseTrends.length === 0 ? (
+            <div className="space-y-3">
+              {[1, 2].map((i) => (
+                <div key={i} className="h-28 rounded-2xl bg-canvas animate-pulse border border-border-subtle" />
+              ))}
+            </div>
+          ) : diseaseTrends.length === 0 ? (
             <div className="py-12 px-4 text-center rounded-2xl bg-canvas/30 border border-dashed border-border-subtle flex flex-col items-center justify-center">
               <Activity className="w-8 h-8 text-text-muted/40 mb-2 stroke-[1.5]" />
               <p className="text-sm font-semibold text-text-muted">Belum ada data tren penyakit &amp; sentimen medsos</p>

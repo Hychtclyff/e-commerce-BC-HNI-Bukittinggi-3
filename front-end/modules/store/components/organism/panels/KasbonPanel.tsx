@@ -13,7 +13,7 @@ import { useTranslations } from "next-intl";
 interface KasbonPanelProps {
   applications: StoreCreditApplication[];
   isLoading: boolean;
-  onApprove: (id: string) => void;
+  onApprove: (id: string, approvedLimit?: number) => void;
   onReject: (id: string) => void;
   isApproving: boolean;
   isRejecting: boolean;
@@ -66,7 +66,13 @@ export const KasbonPanel: React.FC<KasbonPanelProps> = ({
           </h3>
         </div>
 
-        {pendingApps.length === 0 ? (
+        {isLoading && pendingApps.length === 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[1, 2].map((i) => (
+              <div key={i} className="h-36 rounded-2xl bg-canvas animate-pulse border border-border-subtle" />
+            ))}
+          </div>
+        ) : pendingApps.length === 0 ? (
           <TijarahCard tijarahVariant="default" className="p-8 text-center border border-border-subtle">
             <CheckCircle2 className="w-8 h-8 text-status-success mx-auto mb-2" />
             <p className="font-bold text-sm text-text-primary">Tidak Ada Pengajuan Pending</p>
@@ -129,7 +135,7 @@ export const KasbonPanel: React.FC<KasbonPanelProps> = ({
                     type="button"
                     tijarahVariant="success"
                     size="sm"
-                    onClick={() => onApprove(app.id)}
+                    onClick={() => onApprove(app.id, app.requestedLimit)}
                     isLoading={isApproving}
                     className="text-xs px-3.5 h-8 font-bold flex items-center gap-1 shadow-none"
                   >

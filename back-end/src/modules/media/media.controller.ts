@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { mediaService, type MediaCategory } from './media.service';
 import { responseUtil } from '@/utils/response';
 import { AppError } from '@/utils/AppError';
+import { isStaffUser } from '@/utils/authGuard';
 
 export const mediaController = {
   async upload(request: FastifyRequest, reply: FastifyReply) {
@@ -22,8 +23,7 @@ export const mediaController = {
       (fields?.entityId?.value as string | undefined) ||
       query.entityId ||
       undefined;
-    const uploadedBy =
-      (request.headers['x-user-id'] as string | undefined) || undefined;
+    const uploadedBy = (request as any).user?.id || undefined;
 
     const asset = await mediaService.uploadAsset({
       buffer,
@@ -47,7 +47,8 @@ export const mediaController = {
       type?: 'IMAGE' | 'PDF' | 'ALL';
       search?: string;
     };
-    const assets = await mediaService.listAssets(query);
+    const uploadedBy = isStaffUser(request) ? undefined : (request as any).user?.id;
+    const assets = await mediaService.listAssets({ ...query, uploadedBy });
     return responseUtil.success({
       reply,
       message: 'Daftar aset media berhasil dimuat.',
@@ -59,7 +60,8 @@ export const mediaController = {
     const { id } = request.params as { id: string };
     const query = (request.query || {}) as { expiresIn?: string };
     const expiresIn = Math.min(Math.max(Number(query.expiresIn || 3600), 60), 86400);
-    const result = await mediaService.getAccessUrl(id, expiresIn);
+    const ownerUserId = isStaffUser(request) ? undefined : (request as any).user?.id;
+    const result = await mediaService.getAccessUrl(id, expiresIn, ownerUserId);
     return responseUtil.success({
       reply,
       message: 'URL akses media berhasil dibuat.',
@@ -69,7 +71,8 @@ export const mediaController = {
 
   async remove(request: FastifyRequest, reply: FastifyReply) {
     const { id } = request.params as { id: string };
-    const result = await mediaService.deleteAsset(id);
+    const ownerUserId = isStaffUser(request) ? undefined : (request as any).user?.id;
+    const result = await mediaService.deleteAsset(id, ownerUserId);
     return responseUtil.success({
       reply,
       message: 'Aset media berhasil dihapus.',

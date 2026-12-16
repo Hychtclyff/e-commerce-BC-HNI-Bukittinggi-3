@@ -276,8 +276,10 @@ namespace products {
 
     @@map("products")
     @@index([sku])
+    @@index([name])
     @@index([category])
     @@index([parentProductId])
+    @@index([isActive, stock, createdAt])
   }
 
   model Review {
@@ -391,6 +393,8 @@ namespace orders {
     @@index([invoiceId])
     @@index([sourceChannel])
     @@index([orderStatus])
+    @@index([createdAt])
+    @@index([userId, orderStatus])
   }
 
   model OrderItem {

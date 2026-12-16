@@ -130,6 +130,57 @@ export async function requireAuth(
   };
 }
 
+export function isStaffUser(req: FastifyRequest): boolean {
+  const user = (req as any).user;
+  if (!user) return false;
+  const userType = String(user.userType || '').toUpperCase();
+  const roles: string[] = Array.isArray(user.roles)
+    ? user.roles.map((r: string) => String(r).toUpperCase())
+    : [];
+  const permissions: string[] = Array.isArray(user.permissions) ? user.permissions : [];
+  return (
+    ALLOWED_ERP_USER_TYPES.has(userType) ||
+    roles.some((r) => ALLOWED_ERP_STAFF_ROLES.has(r) || ALLOWED_ADMIN_ROLES.has(r)) ||
+    permissions.includes('erp:access')
+  );
+}
+
+export function assertSelfOrStaff(req: FastifyRequest, targetUserId?: string): string {
+  const authUserId = (req as any).user?.id as string | undefined;
+  if (!authUserId) {
+    throw new AppError('Autentikasi diperlukan.', 401);
+  }
+  if (targetUserId && targetUserId !== authUserId && !isStaffUser(req)) {
+    throw new AppError('Akses ditolak: Anda tidak memiliki izin mengakses data pengguna lain.', 403);
+  }
+  return targetUserId || authUserId;
+}
+
+/**
+ * Memastikan pemanggil adalah pemilik order (berdasarkan id, slug, atau orderNumber) atau staf toko.
+ */
+export async function assertOrderOwnerOrStaff(
+  req: FastifyRequest,
+  orderIdOrKey: string
+): Promise<void> {
+  if (isStaffUser(req)) return;
+  const authUserId = (req as any).user?.id as string | undefined;
+  if (!authUserId) {
+    throw new AppError('Autentikasi diperlukan.', 401);
+  }
+  const orderRes = await pool.query(
+    `SELECT "userId"
+     FROM orders.orders
+     WHERE id::text = $1 OR slug = $1 OR "orderNumber" = $1
+     LIMIT 1`,
+    [orderIdOrKey]
+  );
+  const ownerId = orderRes.rows[0]?.userId;
+  if (ownerId && ownerId !== authUserId) {
+    throw new AppError('Akses ditolak: pesanan ini bukan milik Anda.', 403);
+  }
+}
+
 export async function requireNonProduction(
   _req: FastifyRequest,
   reply: FastifyReply

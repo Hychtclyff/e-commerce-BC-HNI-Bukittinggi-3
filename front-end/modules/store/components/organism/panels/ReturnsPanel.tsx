@@ -11,6 +11,7 @@ import { showToast } from "@/utils/toast";
 export function ReturnsPanel() {
   const [returns, setReturns] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [processingId, setProcessingId] = useState<string | null>(null);
 
   const loadReturns = useCallback(async () => {
     setLoading(true);
@@ -29,6 +30,8 @@ export function ReturnsPanel() {
   }, [loadReturns]);
 
   const handleDecision = async (id: string, status: "APPROVED" | "REJECTED" | "REFUNDED") => {
+    if (processingId) return;
+    setProcessingId(id);
     try {
       await storeApi.processOrderReturn(id, {
         status,
@@ -43,6 +46,8 @@ export function ReturnsPanel() {
       await loadReturns();
     } catch (err: any) {
       showToast.error("Gagal", err?.message || "Tidak dapat memproses retur.");
+    } finally {
+      setProcessingId(null);
     }
   };
 
@@ -63,6 +68,7 @@ export function ReturnsPanel() {
           size="sm"
           tijarahVariant="outline"
           onClick={loadReturns}
+          isDisabled={loading}
           className="text-xs font-bold flex items-center gap-1.5"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
@@ -143,6 +149,8 @@ export function ReturnsPanel() {
                       size="sm"
                       tijarahVariant="outline"
                       onClick={() => handleDecision(ret.id, "APPROVED")}
+                      isLoading={processingId === ret.id}
+                      isDisabled={processingId !== null}
                       className="text-xs font-bold flex items-center gap-1"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" /> Setujui
@@ -152,6 +160,7 @@ export function ReturnsPanel() {
                       size="sm"
                       tijarahVariant="danger"
                       onClick={() => handleDecision(ret.id, "REJECTED")}
+                      isDisabled={processingId !== null}
                       className="text-xs font-bold flex items-center gap-1"
                     >
                       <XCircle className="w-3.5 h-3.5" /> Tolak
@@ -164,6 +173,8 @@ export function ReturnsPanel() {
                     size="sm"
                     tijarahVariant="primary"
                     onClick={() => handleDecision(ret.id, "REFUNDED")}
+                    isLoading={processingId === ret.id}
+                    isDisabled={processingId !== null}
                     className="text-xs font-bold"
                   >
                     Tandai Sudah Refund

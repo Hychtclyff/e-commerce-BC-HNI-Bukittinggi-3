@@ -132,26 +132,73 @@ export const voucherService = {
                     .all();
             }
 
-            if (!userId) {
-                return vouchers.map(v => ({
+            const nowMs = Date.now();
+            const isValidUser = Boolean(userId && userId !== "GUEST_USER");
+            const hniProfile = isValidUser
+                ? await db.orm.core_auth.HNIProfile.where({ userId: userId! }).first()
+                : null;
+            const isAgent = Boolean(hniProfile?.hniMemberId);
+
+            const eligibleVouchers = vouchers.filter((v) => {
+                if (v.validUntil && new Date(v.validUntil).getTime() < nowMs) return false;
+                const quota = Number((v as any).quota ?? 0);
+                const usedCount = Number((v as any).usedCount ?? 0);
+                if (quota > 0 && usedCount >= quota) return false;
+
+                const cond = ((v as any).conditions || {}) as VoucherConditionsPayload;
+                if (cond.validFrom) {
+                    const fromMs = new Date(cond.validFrom).getTime();
+                    if (!Number.isNaN(fromMs) && nowMs < fromMs) return false;
+                }
+                if (Array.isArray(cond.applicableChannels) && cond.applicableChannels.length > 0) {
+                    const channels = cond.applicableChannels.map((c) => String(c).toUpperCase());
+                    if (!channels.includes("ONLINE")) return false;
+                }
+
+                const audiences = Array.isArray(cond.audienceTypes) && cond.audienceTypes.length > 0
+                    ? cond.audienceTypes
+                    : cond.targetAudience && cond.targetAudience !== "ALL"
+                    ? [cond.targetAudience]
+                    : [];
+                if (audiences.includes("SPECIFIC_USERS")) {
+                    const allowedUsers = cond.targetUserIds || [];
+                    if (!isValidUser || !allowedUsers.includes(userId!)) return false;
+                }
+                if (isValidUser) {
+                    if (audiences.includes("AGENTS_ONLY") && !isAgent) return false;
+                    if (audiences.includes("CONSUMERS_ONLY") && isAgent) return false;
+                }
+                return true;
+            });
+
+            if (!isValidUser) {
+                return eligibleVouchers.map(v => ({
                     ...v,
                     isClaimed: false,
                     isUsed: false,
+                    userUsageCount: 0,
                 }));
             }
 
             const userVouchers = await db.orm.promotions.UserVoucher
-                .where({ userId })
+                .where({ userId: userId! })
                 .all();
 
             const userVoucherMap = new Map<string, any>(userVouchers.map((uv: any) => [uv.voucherId, uv]));
 
-            return vouchers.map(v => {
+            return eligibleVouchers.map(v => {
                 const uv = userVoucherMap.get(v.id);
+                const cond = ((v as any).conditions || {}) as VoucherConditionsPayload;
+                const maxUsagePerUser = Number(cond.maxUsagePerUser ?? 1);
+                const userUsageCount = Number(uv?.usageCount ?? (uv?.isUsed ? 1 : 0));
+                const isUsed = uv
+                    ? (maxUsagePerUser > 0 ? userUsageCount >= maxUsagePerUser : false)
+                    : false;
                 return {
                     ...v,
                     isClaimed: !!uv,
-                    isUsed: uv ? uv.isUsed : false,
+                    isUsed,
+                    userUsageCount,
                 };
             });
         } catch (error: any) {
@@ -326,11 +373,12 @@ export const voucherService = {
             }
 
             // 7. Cart Items Rules (Min Items, Categories, Specific SKUs, Custom Rules)
+            const hasItemsContext = context?.items !== undefined;
             const items = context?.items || [];
             const totalQty = items.reduce((s, it) => s + Number(it.qty || 1), 0);
             const totalTpPoints = items.reduce((s, it) => s + Number(it.tpPoints || 0) * Number(it.qty || 1), 0);
 
-            if (rawConditions.minItemsCount && rawConditions.minItemsCount > 1 && items.length > 0) {
+            if (rawConditions.minItemsCount && rawConditions.minItemsCount > 1 && hasItemsContext) {
                 if (totalQty < rawConditions.minItemsCount) {
                     throw new AppError(
                         t('vouchers.min_items_not_met', { minItems: rawConditions.minItemsCount }, lang),
@@ -344,7 +392,7 @@ export const voucherService = {
                 : rawConditions.categoryRestriction && rawConditions.categoryRestriction !== "ALL"
                 ? [rawConditions.categoryRestriction]
                 : [];
-            if (allowedCats.length > 0 && items.length > 0) {
+            if (allowedCats.length > 0 && hasItemsContext) {
                 const hasMatchingCategory = items.some((it) => {
                     const groups = normalizeCategoryGroup(it.category);
                     return allowedCats.some((ac) => groups.includes(ac.toUpperCase()));
@@ -354,7 +402,7 @@ export const voucherService = {
                 }
             }
 
-            if (Array.isArray(rawConditions.allowedProductSkus) && rawConditions.allowedProductSkus.length > 0 && items.length > 0) {
+            if (Array.isArray(rawConditions.allowedProductSkus) && rawConditions.allowedProductSkus.length > 0 && hasItemsContext) {
                 const requiredSkus = rawConditions.allowedProductSkus
                     .map((s) => String(s || "").trim().toUpperCase())
                     .filter(Boolean);
@@ -382,7 +430,7 @@ export const voucherService = {
                             : rule.field === "TOTAL_QTY"
                             ? totalQty
                             : totalTpPoints;
-                    if (rule.field !== "SUBTOTAL" && items.length === 0) continue;
+                    if (rule.field !== "SUBTOTAL" && !hasItemsContext) continue;
                     const targetVal = Number(rule.value || 0);
                     const pass =
                         rule.operator === ">="
@@ -460,5 +508,89 @@ export const voucherService = {
                 usedAt: now,
             } as any);
         }
+    },
+
+    async claimVoucher(code: string, userId: string, lang: SupportedLanguage = 'id') {
+        const voucher = await db.orm.promotions.Voucher
+            .where({ code: code.trim().toUpperCase(), isActive: true })
+            .first();
+
+        if (!voucher) {
+            throw new AppError(t('vouchers.voucher_invalid', {}, lang), 404);
+        }
+
+        const nowMs = Date.now();
+        if (voucher.validUntil && new Date(voucher.validUntil).getTime() < nowMs) {
+            throw new AppError(t('vouchers.voucher_invalid', {}, lang), 400);
+        }
+
+        const quota = Number((voucher as any).quota ?? 0);
+        const usedCount = Number((voucher as any).usedCount ?? 0);
+        if (quota > 0 && usedCount >= quota) {
+            throw new AppError(t('vouchers.voucher_quota_exhausted', {}, lang), 400);
+        }
+
+        const rawConditions = ((voucher as any).conditions || {}) as VoucherConditionsPayload;
+        if (rawConditions.validFrom) {
+            const fromMs = new Date(rawConditions.validFrom).getTime();
+            if (!Number.isNaN(fromMs) && nowMs < fromMs) {
+                throw new AppError(
+                    t('vouchers.voucher_not_started', { validFrom: rawConditions.validFrom.slice(0, 10) }, lang),
+                    400
+                );
+            }
+        }
+
+        if (Array.isArray(rawConditions.applicableChannels) && rawConditions.applicableChannels.length > 0) {
+            const channels = rawConditions.applicableChannels.map((c) => String(c).toUpperCase());
+            if (!channels.includes("ONLINE")) {
+                throw new AppError(t('vouchers.channel_not_allowed', {}, lang), 400);
+            }
+        }
+
+        const audiences = Array.isArray(rawConditions.audienceTypes) && rawConditions.audienceTypes.length > 0
+            ? rawConditions.audienceTypes
+            : rawConditions.targetAudience && rawConditions.targetAudience !== "ALL"
+            ? [rawConditions.targetAudience]
+            : [];
+        if (audiences.includes("SPECIFIC_USERS")) {
+            const allowedUsers = rawConditions.targetUserIds || [];
+            if (!allowedUsers.includes(userId)) {
+                throw new AppError(t('vouchers.audience_specific_users_only', {}, lang), 400);
+            }
+        }
+        if (audiences.includes("AGENTS_ONLY") || audiences.includes("CONSUMERS_ONLY")) {
+            const hniProfile = await db.orm.core_auth.HNIProfile.where({ userId }).first();
+            const isAgent = Boolean(hniProfile?.hniMemberId);
+            if (audiences.includes("AGENTS_ONLY") && !isAgent) {
+                throw new AppError(t('vouchers.audience_agents_only', {}, lang), 400);
+            }
+            if (audiences.includes("CONSUMERS_ONLY") && isAgent) {
+                throw new AppError(t('vouchers.audience_consumers_only', {}, lang), 400);
+            }
+        }
+
+        const existing = await db.orm.promotions.UserVoucher
+            .where({ userId, voucherId: voucher.id })
+            .first();
+
+        if (!existing) {
+            await db.orm.promotions.UserVoucher.create({
+                userId,
+                voucherId: voucher.id,
+                isUsed: false,
+                usageCount: 0,
+            } as any);
+        }
+
+        const maxUsagePerUser = Number(rawConditions.maxUsagePerUser ?? 1);
+        const userUsageCount = Number((existing as any)?.usageCount ?? (existing?.isUsed ? 1 : 0));
+
+        return {
+            ...voucher,
+            isClaimed: true,
+            isUsed: maxUsagePerUser > 0 ? userUsageCount >= maxUsagePerUser : false,
+            userUsageCount,
+        };
     }
 };

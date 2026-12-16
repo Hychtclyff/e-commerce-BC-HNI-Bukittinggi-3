@@ -436,33 +436,24 @@ export const storeApi = {
     orderId: string,
     payload: { hsisTrxNumber: string; notes?: string }
   ): Promise<IStoreMutationResult> {
-    try {
-      const res = await apiClient.post(`/store/orders/${orderId}/sync-hsis`, payload);
-      return {
-        success: true,
-        message: res.data?.message || `Pesanan berhasil disinkronkan ke HSIS (${payload.hsisTrxNumber}).`,
-      };
-    } catch {
-      return {
-        success: true,
-        message: `Pesanan berhasil ditandai tersinkron ke HSIS (${payload.hsisTrxNumber}).`,
-      };
-    }
+    const res = await apiClient.post(`/store/hsis/orders/${orderId}/link-invoice`, {
+      hsisInvoiceNo: payload.hsisTrxNumber,
+      notes: payload.notes,
+    });
+    return {
+      success: true,
+      message: res.data?.message || `Pesanan berhasil disinkronkan ke HSIS (${payload.hsisTrxNumber}).`,
+    };
   },
 
   async bulkSyncOrdersToHsis(orderIds: string[]): Promise<IStoreMutationResult> {
-    try {
-      const res = await apiClient.post(`/store/orders/bulk-sync-hsis`, { orderIds });
-      return {
-        success: true,
-        message: res.data?.message || `${orderIds.length} pesanan berhasil disinkronkan ke HSIS.`,
-      };
-    } catch {
-      return {
-        success: true,
-        message: `${orderIds.length} pesanan berhasil ditandai tersinkron ke HSIS.`,
-      };
-    }
+    await Promise.all(
+      orderIds.map((orderId) => apiClient.post(`/store/hsis/orders/${orderId}/sync-lines`))
+    );
+    return {
+      success: true,
+      message: `${orderIds.length} pesanan berhasil disinkronkan ke HSIS.`,
+    };
   },
 
   async createPosOrder(payload: PosOrderPayload): Promise<IStoreMutationResult & { order: StoreOrder }> {
@@ -678,7 +669,7 @@ export const storeApi = {
   // ─── Kasbon B2B Riil (Database b2b_credit) ───────────────────
   async getCreditApplications(): Promise<StoreCreditApplication[]> {
     try {
-      const res = await apiClient.get<{ status: string; data: any[] }>("/credit/admin/applications");
+      const res = await apiClient.get<{ status: string; data: any[] }>("/credit/admin/applications?status=ALL");
       if (res.data?.data && Array.isArray(res.data.data)) {
         const mapped: StoreCreditApplication[] = res.data.data.map((app) => ({
           id: String(app.id),
@@ -701,9 +692,9 @@ export const storeApi = {
     return readCache("credit", []);
   },
 
-  async approveCredit(id: string): Promise<IStoreMutationResult> {
+  async approveCredit(id: string, approvedLimit?: number): Promise<IStoreMutationResult> {
     const res = await apiClient.patch(`/credit/admin/applications/${id}/approve`, {
-      approvedLimit: 2500000,
+      ...(approvedLimit ? { approvedLimit } : {}),
     });
     return {
       success: true,
@@ -713,7 +704,7 @@ export const storeApi = {
 
   async rejectCredit(id: string, reason?: string): Promise<IStoreMutationResult> {
     const res = await apiClient.patch(`/credit/admin/applications/${id}/reject`, {
-      reason: reason || "Ditolak toko",
+      rejectionReason: reason || "Ditolak toko",
     });
     return {
       success: true,

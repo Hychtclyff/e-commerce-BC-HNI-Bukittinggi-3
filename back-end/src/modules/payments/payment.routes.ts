@@ -20,6 +20,7 @@ export async function paymentRoutes(route: FastifyInstance) {
         authed.addHook("preHandler", requireAuth);
         authed.get("/sync-status/:orderId", syncPaymentStatusSchema, paymentController.syncPaymentStatus);
         authed.get("/stream/:orderKey", paymentController.streamOrderUpdates);
+        authed.get("/receipt/:orderId", getReceiptSchema, paymentController.getReceiptHtml);
     });
 
     // Admin & Courier protected routes
@@ -30,7 +31,4 @@ export async function paymentRoutes(route: FastifyInstance) {
         // Real-time SSE stream for ERP (all orders)
         staff.get("/stream", paymentController.streamOrderUpdates);
     });
-
-    // View Receipt HTML
-    server.get("/receipt/:orderId", getReceiptSchema, paymentController.getReceiptHtml);
 }

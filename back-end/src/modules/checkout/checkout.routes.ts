@@ -25,17 +25,13 @@ export async function checkoutRoutes(route: FastifyInstance) {
         authed.addHook('preHandler', requireAuth);
         authed.post('/process', processCheckoutSchema, checkoutController.processCheckout);
         authed.post('/orders/:id/regenerate-payment', checkoutController.regeneratePaymentCode);
+        authed.get('/orders/:id/receipt', checkoutController.getOrderReceipt);
 
         authed.register(async (nonProd) => {
             nonProd.addHook('preHandler', requireNonProduction);
             nonProd.post('/payments/mock-pay/:orderId', checkoutController.simulateMockPayment);
         });
     });
-
-    server.get(
-        '/orders/:id/receipt',
-        checkoutController.getOrderReceipt
-    );
 
     server.get(
         '/esignature/verify',

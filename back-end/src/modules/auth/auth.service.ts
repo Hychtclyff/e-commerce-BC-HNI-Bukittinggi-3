@@ -1294,7 +1294,7 @@ export const authService = {
         email?: string;
         type?: string;
       };
-      if (decoded?.userId) {
+      if (decoded?.userId && decoded?.type === "refresh") {
         const userRes = await pool.query(
           `SELECT id, email, "fullName", "phoneNumber", "userType", "isActive", "isDeleted"
                      FROM core_auth.users WHERE id = $1 LIMIT 1`,
@@ -1306,6 +1306,15 @@ export const authService = {
           userRes.rows[0].isActive !== false
         ) {
           const user = userRes.rows[0];
+          const staffRes = await pool.query(
+            `SELECT role FROM store.agents
+             WHERE (linked_user_id = $1 OR LOWER(email) = LOWER($2))
+               AND status = 'ACTIVE'
+               AND COALESCE(source_channel, 'TIJARAH') <> 'HSIS_SYNC'
+             LIMIT 1`,
+            [user.id, user.email || ""],
+          );
+          const staffRole = staffRes.rows[0]?.role || null;
           const appToken = jwt.sign(
             {
               userId: user.id,
@@ -1324,7 +1333,7 @@ export const authService = {
             { expiresIn: "7d" },
           );
           return {
-            user,
+            user: { ...user, staffRole },
             token: appToken,
             appToken,
             refreshToken: nextRefreshToken,

@@ -7,6 +7,7 @@ import { db } from "@/prisma/db";
 import { env } from "@/config/env";
 import { OrderIdParams, ConfirmTransferBody, CodConfirmBody } from "./payment.type";
 import { paymentEvents, OrderRealtimeEvent } from "./paymentEvents";
+import { assertOrderOwnerOrStaff } from "@/utils/authGuard";
 
 export const paymentController = {
     handleXenditWebhook: async (req: FastifyRequest, res: FastifyReply) => {
@@ -39,6 +40,7 @@ export const paymentController = {
         const lang = getLanguageFromRequest(req);
 
         try {
+            await assertOrderOwnerOrStaff(req, req.params.orderId);
             const data = await paymentService.syncOrderPaymentWithXendit(req.params.orderId, lang);
             return responseUtil.success({
                 reply: res,
@@ -92,6 +94,7 @@ export const paymentController = {
 
     getReceiptHtml: async (req: FastifyRequest<{ Params: OrderIdParams }>, res: FastifyReply) => {
         try {
+            await assertOrderOwnerOrStaff(req, req.params.orderId);
             const receipt = await (db.orm as any).payments?.PaymentReceipt?.where({ orderId: req.params.orderId }).first();
             if (!receipt) {
                 return responseUtil.notFound(res, "Resi tidak ditemukan.");
@@ -111,6 +114,13 @@ export const paymentController = {
         res: FastifyReply
     ) => {
         const orderKey = req.params?.orderKey;
+        if (orderKey && orderKey.toLowerCase() !== "all") {
+            try {
+                await assertOrderOwnerOrStaff(req, orderKey);
+            } catch (err: any) {
+                return responseUtil.appError(res, err instanceof AppError ? err : new AppError("Akses ditolak.", 403));
+            }
+        }
 
         res.raw.writeHead(200, {
             "Content-Type": "text/event-stream",

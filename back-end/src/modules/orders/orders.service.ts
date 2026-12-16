@@ -1,4 +1,5 @@
 import { db, pool } from "@/prisma/db";
+import { restoreOrderItemsStock, restoreVoucherQuotaByCode } from "@/utils/stockSync";
 import { AppError } from "@/utils/AppError";
 import { SupportedLanguage, t } from "@/i18n";
 import { GetUserOrdersQuery, CancelOrderBody } from "./orders.schema";
@@ -411,16 +412,9 @@ export const ordersService = {
                 }
             }
 
-            // Restore product stock
-            const items = await db.orm.orders.OrderItem.where({ orderId: order.id }).all();
-            for (const item of items) {
-                const product = await db.orm.products.Product.where({ id: item.productId }).first();
-                if (product) {
-                    await db.orm.products.Product
-                        .where({ id: product.id })
-                        .update({ stock: product.stock + item.qty });
-                }
-            }
+            // Restore product stock (HNI + Non-HNI + physical_stock) and voucher quota
+            await restoreOrderItemsStock(order.id);
+            await restoreVoucherQuotaByCode((order as any).voucherCode);
 
             // Update order status
             const nextPaymentStatus = creditRestored

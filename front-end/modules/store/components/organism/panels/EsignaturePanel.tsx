@@ -44,6 +44,7 @@ export const EsignaturePanel: React.FC<IEsignaturePanelProps> = ({
   onDeleteSignature,
   isSaving = false,
   isDeleting = false,
+  isLoading = false,
 }) => {
   const locale = useLocale();
   const isEn = locale === "en";
@@ -128,7 +129,13 @@ export const EsignaturePanel: React.FC<IEsignaturePanelProps> = ({
       </TijarahCard>
 
       {/* Grid Employee Signatures */}
-      {signatures.length === 0 ? (
+      {isLoading && signatures.length === 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-36 rounded-2xl bg-canvas animate-pulse border border-border-subtle" />
+          ))}
+        </div>
+      ) : signatures.length === 0 ? (
         <TijarahCard
           tijarahVariant="default"
           className="p-8 border border-border-subtle rounded-2xl text-center space-y-2"

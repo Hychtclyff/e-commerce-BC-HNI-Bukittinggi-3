@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { biteshipController } from "./biteship.controller";
-import { requireStoreStaff } from "@/utils/authGuard";
+import { requireAuth, requireStoreStaff } from "@/utils/authGuard";
 
 export async function shippingRoutes(route: FastifyInstance) {
   // GET /api/v1/shipping/couriers
@@ -9,8 +9,11 @@ export async function shippingRoutes(route: FastifyInstance) {
   // POST /api/v1/shipping/rates
   route.post("/rates", biteshipController.getRates);
 
-  // GET /api/v1/shipping/orders/:id/tracking
-  route.get("/orders/:id/tracking", biteshipController.getOrderTracking);
+  // GET /api/v1/shipping/orders/:id/tracking (wajib autentikasi + cek pemilik/staf)
+  route.register(async (authedRoute) => {
+    authedRoute.addHook("preHandler", requireAuth);
+    authedRoute.get("/orders/:id/tracking", biteshipController.getOrderTracking);
+  });
 
   route.register(async (staffRoute) => {
     staffRoute.addHook("preHandler", requireStoreStaff);

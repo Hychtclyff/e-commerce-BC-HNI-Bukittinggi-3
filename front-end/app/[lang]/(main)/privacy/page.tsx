@@ -27,11 +27,14 @@ export default async function PrivacyPage() {
           ],
         },
         {
-          heading: isEn ? "2. Payment Security" : "2. Keamanan Pembayaran",
+          heading: isEn ? "2. Payment & Third-Party Integrations" : "2. Keamanan Pembayaran & Integrasi Pihak Ketiga",
           body: [
             isEn
               ? "Online payments are processed securely through Xendit. Tijarah does not store your card or banking credentials."
               : "Pembayaran online diproses secara aman melalui gateway Xendit. Tijarah tidak menyimpan kredensial kartu atau perbankan Anda.",
+            isEn
+              ? "Order shipping and tracking details are shared with Biteship/courier partners, order notifications may be delivered via WhatsApp, and HNI member points/membership validation are synced with HSIS."
+              : "Data pengiriman dan pelacakan diteruskan ke mitra ekspedisi melalui Biteship, notifikasi status pesanan dapat dikirim melalui WhatsApp, dan validasi keanggotaan serta poin TP mitra HNI disinkronkan dengan sistem HSIS.",
           ],
         },
       ]}

@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { VoucherItem } from "@/modules/vouchers/types/vouchers.types";
 import { VoucherCard } from "./VoucherCard";
 import { useVouchers } from "@/modules/vouchers/hooks/useVouchers";
+import { VoucherEligibilityContext } from "@/utils/voucherEligibility";
 import { TijarahModal } from "@/components/atom/tijarahModal";
 import { TijarahInput } from "@/components/atom/tijarahInput";
 import { TijarahButton } from "@/components/atom/tijarahButton";
@@ -17,6 +18,7 @@ export interface VoucherSelectorModalProps {
   appliedCode?: string;
   onSelectVoucher: (voucher: VoucherItem) => void;
   availableVouchers?: VoucherItem[];
+  eligibilityContext?: Partial<VoucherEligibilityContext> & { shippingCost?: number };
 }
 
 export const VoucherSelectorModal: React.FC<VoucherSelectorModalProps> = ({
@@ -26,6 +28,7 @@ export const VoucherSelectorModal: React.FC<VoucherSelectorModalProps> = ({
   appliedCode,
   onSelectVoucher,
   availableVouchers: propVouchers,
+  eligibilityContext,
 }) => {
   const t = useTranslations("vouchers");
   const [inputCode, setInputCode] = useState("");
@@ -39,7 +42,7 @@ export const VoucherSelectorModal: React.FC<VoucherSelectorModalProps> = ({
 
     const matched = vouchers.find((v) => v.code.toUpperCase() === code);
     if (matched) {
-      const success = await applyVoucher(matched, subtotal);
+      const success = await applyVoucher(matched, subtotal, eligibilityContext);
       if (success) {
         onSelectVoucher(matched);
         setInputCode("");
@@ -47,7 +50,7 @@ export const VoucherSelectorModal: React.FC<VoucherSelectorModalProps> = ({
       }
     } else {
       // Coba apply via code string
-      const success = await applyVoucher(code, subtotal);
+      const success = await applyVoucher(code, subtotal, eligibilityContext);
       if (success) {
         const dummyOrFound = {
           id: code,
@@ -125,6 +128,7 @@ export const VoucherSelectorModal: React.FC<VoucherSelectorModalProps> = ({
                   voucher={v}
                   subtotal={subtotal}
                   isSelected={isSelected}
+                  eligibilityContext={eligibilityContext}
                   onSelect={(selected) => {
                     onSelectVoucher(selected);
                     onClose();

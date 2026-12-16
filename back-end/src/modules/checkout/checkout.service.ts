@@ -19,6 +19,7 @@ import { paymentService } from "../payments/payment.service";
 import { storeService } from "../store/store.service";
 import { paymentEvents } from "../payments/paymentEvents";
 import { biteshipService } from "../shipping/biteship.service";
+import { restoreOrderItemsStock, restoreVoucherQuotaByCode } from "@/utils/stockSync";
 import {
   dispatchOutboxInBackground,
   enqueueOutboxEvent,
@@ -278,7 +279,7 @@ export const checkoutService = {
           sku: product.sku,
           category: product.category,
           qty: item.qty,
-          tpPoints: product.tpPoints || 0,
+          tpPoints: tp,
         });
       }
 
@@ -301,6 +302,7 @@ export const checkoutService = {
           {
             paymentMethod: payload.paymentMethod,
             shippingType: payload.shippingType,
+            channel: "ONLINE",
             items: voucherContextItems,
           },
         );
@@ -451,6 +453,7 @@ export const checkoutService = {
           {
             paymentMethod: payload.paymentMethod,
             shippingType: payload.shippingType,
+            channel: "ONLINE",
             items: voucherContextItems,
           },
         );
@@ -632,7 +635,11 @@ export const checkoutService = {
       if (payload.shippingType === "DELIVERY" && payload.addressId) {
         const address = await db.orm.core_auth.Address.where({
           id: payload.addressId,
+          userId,
         }).first();
+        if (!address) {
+          throw new AppError("Alamat pengiriman tidak ditemukan atau bukan milik Anda.", 403);
+        }
         if (address) {
           recipientName = address.recipientName || recipientName;
           recipientPhone = address.phoneNumber || recipientPhone;
@@ -731,7 +738,9 @@ export const checkoutService = {
         for (const item of processedItems) {
           const hniUpdate = await client.query(
             `UPDATE products.products
-             SET stock = stock - $1, "updatedAt" = NOW()
+             SET stock = stock - $1,
+                 physical_stock = GREATEST(0, COALESCE(physical_stock, stock) - $1),
+                 "updatedAt" = NOW()
              WHERE id = $2 AND stock >= $1
              RETURNING id`,
             [item.qty, item.productId],
@@ -1108,10 +1117,18 @@ export const checkoutService = {
       if (!order) {
         throw new AppError(t("checkout.order_not_found", {}, lang), 404);
       }
+      if (
+        order.orderStatus === "CANCELLED" ||
+        order.orderStatus === "REJECTED" ||
+        order.orderStatus === "COMPLETED"
+      ) {
+        throw new AppError(t("checkout.order_already_processed", {}, lang), 400);
+      }
 
       if (
         order.orderStatus === "REJECTED" ||
-        order.orderStatus === "CANCELLED"
+        order.orderStatus === "CANCELLED" ||
+        order.orderStatus === "COMPLETED"
       ) {
         throw new AppError(
           t("checkout.order_already_processed", {}, lang),
@@ -1153,20 +1170,9 @@ export const checkoutService = {
         }
       }
 
-      // 2. Kembalikan stok produk ke database
-      const items = await db.orm.orders.OrderItem.where({
-        orderId: order.id,
-      }).all();
-      for (const item of items) {
-        const product = await db.orm.products.Product.where({
-          id: item.productId,
-        }).first();
-        if (product) {
-          await db.orm.products.Product.where({ id: product.id }).update({
-            stock: product.stock + item.qty,
-          });
-        }
-      }
+      // 2. Kembalikan stok produk (HNI & Non-HNI) serta kuota voucher secara atomik
+      await restoreOrderItemsStock(order.id);
+      await restoreVoucherQuotaByCode((order as any).voucherCode);
 
       // 3. Update status Order menjadi REJECTED
       await db.orm.orders.Order.where({ id: order.id }).update({
@@ -1211,6 +1217,13 @@ export const checkoutService = {
       const order = await db.orm.orders.Order.where({ id: orderId }).first();
       if (!order) {
         throw new AppError(t("checkout.order_not_found", {}, lang), 404);
+      }
+      if (
+        order.orderStatus === "CANCELLED" ||
+        order.orderStatus === "REJECTED" ||
+        order.orderStatus === "COMPLETED"
+      ) {
+        throw new AppError(t("checkout.order_already_processed", {}, lang), 400);
       }
 
       await db.orm.orders.Order.where({ id: order.id }).update({
@@ -1261,12 +1274,20 @@ export const checkoutService = {
   async getOrderReceipt(
     orderId: string,
     lang: SupportedLanguage = "id",
-    options?: { confirmReceived?: boolean; viewerUserId?: string },
+    options?: { confirmReceived?: boolean; viewerUserId?: string; isStaff?: boolean },
   ) {
     try {
       let order = await findOrderByIdOrSlug(orderId);
       if (!order) {
         throw new AppError(t("checkout.order_not_found", {}, lang), 404);
+      }
+      if (
+        options?.viewerUserId &&
+        !options?.isStaff &&
+        order.userId &&
+        order.userId !== options.viewerUserId
+      ) {
+        throw new AppError("Akses ditolak: pesanan ini bukan milik Anda.", 403);
       }
 
       // Auto-sync status terbaru dari Biteship saat reload halaman order (#BUG-9E3C60AA)
@@ -1436,6 +1457,13 @@ export const checkoutService = {
       const order = await db.orm.orders.Order.where({ id: orderId }).first();
       if (!order) {
         throw new AppError(t("checkout.order_not_found", {}, lang), 404);
+      }
+      if (
+        order.orderStatus === "CANCELLED" ||
+        order.orderStatus === "REJECTED" ||
+        order.orderStatus === "COMPLETED"
+      ) {
+        throw new AppError(t("checkout.order_already_processed", {}, lang), 400);
       }
 
       if (!["PENDING_PAYMENT"].includes(order.orderStatus)) {

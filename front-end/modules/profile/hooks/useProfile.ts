@@ -144,7 +144,7 @@ export function useProfile() {
     hniProfile: data?.hniProfile || null,
     initialAddresses: data?.addresses || [],
     initialCreditProfile: data?.creditProfile || null,
-    isLoading: isLoading || isPending,
+    isLoading: isLoading || (hasHydrated && Boolean(userId && accessToken) && isPending),
     isFetching,
     isError,
     error: error ? error.message : null,

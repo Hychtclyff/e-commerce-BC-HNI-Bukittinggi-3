@@ -55,11 +55,14 @@ export const addressService = {
         }
     },
 
-    async updateAddress(addressId: string, payload: UpdateAddressPayload, lang: SupportedLanguage = 'id') {
+    async updateAddress(addressId: string, payload: UpdateAddressPayload, lang: SupportedLanguage = 'id', ownerUserId?: string) {
         try {
             const existing = await db.orm.core_auth.Address.where({ id: addressId }).first();
             if (!existing) {
                 throw new AppError(t('addresses.address_not_found', {}, lang), 404);
+            }
+            if (ownerUserId && existing.userId !== ownerUserId) {
+                throw new AppError('Akses ditolak: alamat bukan milik Anda.', 403);
             }
 
             if (payload.isPrimary && existing.userId) {
@@ -78,11 +81,14 @@ export const addressService = {
         }
     },
 
-    async deleteAddress(addressId: string, lang: SupportedLanguage = 'id') {
+    async deleteAddress(addressId: string, lang: SupportedLanguage = 'id', ownerUserId?: string) {
         try {
             const existing = await db.orm.core_auth.Address.where({ id: addressId }).first();
             if (!existing) {
                 throw new AppError(t('addresses.address_not_found', {}, lang), 404);
+            }
+            if (ownerUserId && existing.userId !== ownerUserId) {
+                throw new AppError('Akses ditolak: alamat bukan milik Anda.', 403);
             }
 
             await db.orm.core_auth.Address.where({ id: addressId }).delete();
@@ -93,11 +99,14 @@ export const addressService = {
         }
     },
 
-    async setPrimaryAddress(addressId: string, lang: SupportedLanguage = 'id') {
+    async setPrimaryAddress(addressId: string, lang: SupportedLanguage = 'id', ownerUserId?: string) {
         try {
             const existing = await db.orm.core_auth.Address.where({ id: addressId }).first();
             if (!existing) {
                 throw new AppError(t('addresses.address_not_found', {}, lang), 404);
+            }
+            if (ownerUserId && existing.userId !== ownerUserId) {
+                throw new AppError('Akses ditolak: alamat bukan milik Anda.', 403);
             }
 
             const userAddresses = await db.orm.core_auth.Address.where({ userId: existing.userId }).all();

@@ -39,28 +39,32 @@ export async function profileRoutes(route: FastifyInstance) {
         profileController.searchHNIProfile
     );
 
-    // 2. Parameterized user profile routes
-    server.get(
-        '/:id',
-        getProfileSchema,
-        profileController.getProfile
-    );
+    // 2. Parameterized user profile routes (wajib autentikasi + ownership check di controller)
+    server.register(async (authed) => {
+        authed.addHook('preHandler', requireAuth);
 
-    server.put(
-        '/:id',
-        updateProfileSchema,
-        profileController.updateProfile
-    );
+        authed.get(
+            '/:id',
+            getProfileSchema,
+            profileController.getProfile
+        );
 
-    server.post(
-        '/:id/hni',
-        updateHniProfileSchema,
-        profileController.saveHniProfile
-    );
+        authed.put(
+            '/:id',
+            updateProfileSchema,
+            profileController.updateProfile
+        );
 
-    server.put(
-        '/:id/hni',
-        updateHniProfileSchema,
-        profileController.saveHniProfile
-    );
+        authed.post(
+            '/:id/hni',
+            updateHniProfileSchema,
+            profileController.saveHniProfile
+        );
+
+        authed.put(
+            '/:id/hni',
+            updateHniProfileSchema,
+            profileController.saveHniProfile
+        );
+    });
 }

@@ -1,4 +1,5 @@
 import { pool } from '@/prisma/db';
+import { restoreOrderItemsStock, restoreVoucherQuotaByCode } from '@/utils/stockSync';
 import { notificationsService } from '../notifications/notifications.service';
 
 export interface ICancelExpiredOrdersResult {
@@ -47,53 +48,9 @@ export async function cancelExpiredOrders(): Promise<ICancelExpiredOrdersResult>
       try {
         await client.query('BEGIN');
 
-        // 2. Ambil seluruh item pesanan dari orders.order_items
-        const itemsRes = await client.query(
-          `SELECT "productId", sku, qty, "productName" 
-           FROM orders.order_items 
-           WHERE "orderId" = $1`,
-          [order.id]
-        );
-
-        // 3. Kembalikan stok produk ke tabel products.products (atau store.non_hni_products)
-        for (const item of itemsRes.rows) {
-          const qty = Number(item.qty) || 1;
-          if (item.productId) {
-            const hniRestore = await client.query(
-              `UPDATE products.products 
-               SET stock = stock + $1, "updatedAt" = NOW() 
-               WHERE id = $2
-               RETURNING id`,
-              [qty, item.productId]
-            );
-            if ((hniRestore.rowCount ?? 0) === 0) {
-              await client.query(
-                `UPDATE store.non_hni_products
-                 SET stock = stock + $1, updated_at = NOW()
-                 WHERE id = $2`,
-                [qty, item.productId]
-              );
-            }
-          } else if (item.sku) {
-            await client.query(
-              `UPDATE products.products 
-               SET stock = stock + $1, "updatedAt" = NOW() 
-               WHERE sku = $2`,
-              [qty, item.sku]
-            );
-          }
-          restoredItemsCount += qty;
-        }
-
-        // 3b. Kembalikan kuota voucher jika pesanan menggunakan voucher
-        if (order.voucherCode) {
-          await client.query(
-            `UPDATE promotions.vouchers
-             SET used_count = GREATEST(0, used_count - 1)
-             WHERE code = $1`,
-            [order.voucherCode]
-          );
-        }
+        // 2 & 3. Kembalikan stok produk (HNI & Non-HNI + physical_stock) dan kuota voucher
+        restoredItemsCount += await restoreOrderItemsStock(order.id, client);
+        await restoreVoucherQuotaByCode(order.voucherCode, client);
 
         // 4. Update status order menjadi CANCELLED & EXPIRED
         await client.query(

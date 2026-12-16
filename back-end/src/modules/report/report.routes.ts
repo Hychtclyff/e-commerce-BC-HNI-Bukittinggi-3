@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { responseUtil } from '@/utils/response';
 import { AppError } from '@/utils/AppError';
+import { requireStoreStaff } from '@/utils/authGuard';
 
 export const reportController = {
   async financial(req: FastifyRequest, reply: FastifyReply) {
@@ -22,6 +23,7 @@ export const reportController = {
 };
 
 export const reportRoutes = async (fastify: FastifyInstance) => {
+  fastify.addHook('preHandler', requireStoreStaff);
   fastify.get('/financial', reportController.financial);
   fastify.get('/financial/export', reportController.export);
 };

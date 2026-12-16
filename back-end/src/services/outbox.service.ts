@@ -11,7 +11,8 @@ export interface SqlQueryExecutor {
 
 export type OutboxEventType =
   | 'ORDER_RECEIPT_EMAIL'
-  | 'WHATSAPP_OWNER_ORDER_PAID';
+  | 'WHATSAPP_OWNER_ORDER_PAID'
+  | 'HSIS_SYNC_ORDER';
 
 export interface EnqueueOutboxInput {
   eventType: OutboxEventType | string;
@@ -79,7 +80,30 @@ async function handleOutboxEvent(
     return;
   }
 
+  if (eventType === 'HSIS_SYNC_ORDER') {
+    const orderId = String(payload.orderId || '');
+    if (!orderId) return;
+    const { hsisSyncService } = await import('@/modules/store/hsisSync.service');
+    await hsisSyncService.syncOrderLines(orderId);
+    return;
+  }
+
   throw new Error(`Unsupported outbox event_type: ${eventType}`);
+}
+
+export async function enqueueHsisOrderSync(
+  orderId: string,
+  executor: SqlQueryExecutor = pool
+): Promise<string | null> {
+  return enqueueOutboxEvent(
+    {
+      eventType: 'HSIS_SYNC_ORDER',
+      dedupeKey: `hsis_sync:${orderId}`,
+      payload: { orderId },
+      maxAttempts: 5,
+    },
+    executor
+  );
 }
 
 /**

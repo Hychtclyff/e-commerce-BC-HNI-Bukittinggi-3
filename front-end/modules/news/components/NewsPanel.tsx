@@ -65,6 +65,7 @@ export const NewsPanel: React.FC = () => {
   const [previewArticle, setPreviewArticle] = useState<NewsArticle | null>(null);
   const [deletingArticle, setDeletingArticle] = useState<NewsArticle | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Form State
   const [editorLang, setEditorLang] = useState<"id" | "en">("id");
@@ -205,7 +206,8 @@ export const NewsPanel: React.FC = () => {
   };
 
   const handleDeleteArticle = async () => {
-    if (!deletingArticle) return;
+    if (!deletingArticle || isDeleting) return;
+    setIsDeleting(true);
     try {
       const res = await newsApi.deleteNews(deletingArticle.id);
       if (res.success) {
@@ -217,6 +219,8 @@ export const NewsPanel: React.FC = () => {
       }
     } catch (err: any) {
       showToast.error("Terjadi Kesalahan", err?.message || "Gagal menghapus artikel.");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -896,6 +900,8 @@ export const NewsPanel: React.FC = () => {
                 size="sm"
                 tijarahVariant="primary"
                 onClick={handleDeleteArticle}
+                isLoading={isDeleting}
+                isDisabled={isDeleting}
                 className="text-xs font-bold bg-status-danger hover:bg-status-danger/90 text-white"
               >
                 Hapus Permanen

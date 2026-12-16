@@ -33,6 +33,8 @@ export const AdminErrorLogsTab: React.FC<AdminErrorLogsTabProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
 
   const countsByCategory = useMemo(() => {
     const counts: Record<string, number> = {
@@ -103,15 +105,21 @@ export const AdminErrorLogsTab: React.FC<AdminErrorLogsTabProps> = ({
   };
 
   const handleResolve = async (id: string, resolved: boolean) => {
+    if (resolvingId) return;
+    setResolvingId(id);
     try {
       await adminApi.resolveErrorLog(id, resolved);
       await onRefresh();
     } catch (err: any) {
       showToast.error("Gagal", err?.message || "Gagal memperbarui status error.");
+    } finally {
+      setResolvingId(null);
     }
   };
 
   const handleClearResolved = async () => {
+    if (isClearing) return;
+    setIsClearing(true);
     try {
       const res = await adminApi.clearErrorLogs(false);
       showToast.success("Log Dibersihkan", `${res?.deletedCount ?? 0} log error selesai dihapus.`);
@@ -119,6 +127,8 @@ export const AdminErrorLogsTab: React.FC<AdminErrorLogsTabProps> = ({
       await onRefresh();
     } catch (err: any) {
       showToast.error("Gagal", err?.message);
+    } finally {
+      setIsClearing(false);
     }
   };
 
@@ -153,6 +163,8 @@ export const AdminErrorLogsTab: React.FC<AdminErrorLogsTabProps> = ({
             type="button"
             size="sm"
             tijarahVariant="outline"
+            isLoading={isClearing}
+            isDisabled={isClearing}
             onClick={handleClearResolved}
             className="text-xs font-bold px-3 flex items-center gap-1.5"
           >

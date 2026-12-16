@@ -3,6 +3,7 @@ import { all, and, or } from '@prisma/orm-postgres/orm-client';
 import { db, pool } from '@/prisma/db';
 import { AppError } from '@/utils/AppError';
 import { logStoreActivity } from '@/utils/auditLog';
+import { restoreOrderItemsStock } from '@/utils/stockSync';
 
 export const erpExtensionsService = {
   // Cashier shift management
@@ -440,7 +441,7 @@ export const erpExtensionsService = {
           await client.query(
             `UPDATE products.products
              SET stock = stock + $1,
-                 physical_stock = COALESCE(physical_stock, 0) + $1,
+                 physical_stock = COALESCE(physical_stock, stock, 0) + $1,
                  "updatedAt" = NOW()
              WHERE id = $2`,
             [qty, item.productId]
@@ -449,7 +450,7 @@ export const erpExtensionsService = {
           await client.query(
             `UPDATE products.products
              SET stock = stock + $1,
-                 physical_stock = COALESCE(physical_stock, 0) + $1,
+                 physical_stock = COALESCE(physical_stock, stock, 0) + $1,
                  "updatedAt" = NOW()
              WHERE sku = $2`,
             [qty, item.sku]
@@ -592,6 +593,9 @@ export const erpExtensionsService = {
       await db.orm.orders.Order
         .where({ id: ret.orderId })
         .update({ orderStatus: 'RETURN_APPROVED', updatedAt: now });
+      if (ret.status !== 'APPROVED' && ret.status !== 'REFUNDED') {
+        await restoreOrderItemsStock(ret.orderId);
+      }
     } else if (payload.status === 'REJECTED') {
       await db.orm.orders.Order
         .where((o) => and(o.id.eq(ret.orderId), o.orderStatus.eq('RETURN_REQUESTED')))
@@ -600,6 +604,9 @@ export const erpExtensionsService = {
       await db.orm.orders.Order
         .where({ id: ret.orderId })
         .update({ paymentStatus: 'REFUNDED', orderStatus: 'REFUNDED', updatedAt: now });
+      if (ret.status !== 'APPROVED' && ret.status !== 'REFUNDED') {
+        await restoreOrderItemsStock(ret.orderId);
+      }
     }
 
     await logStoreActivity({

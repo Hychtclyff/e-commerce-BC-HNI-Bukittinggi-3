@@ -78,6 +78,7 @@ export function AdminPanelView() {
   const isEn = locale === "en";
   const [activeTab, setActiveTab] = useState<AdminTab>("assets");
   const [loading, setLoading] = useState(true);
+  const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
 
   const [assets, setAssets] = useState<SystemAssetItem[]>([]);
@@ -438,12 +439,21 @@ export function AdminPanelView() {
                   </div>
                   <button
                     type="button"
+                    disabled={deletingAssetId === item.id}
                     onClick={async (e) => {
                       e.stopPropagation();
-                      await adminApi.deleteAsset(item.id);
-                      await loadAll();
+                      if (deletingAssetId) return;
+                      setDeletingAssetId(item.id);
+                      try {
+                        await adminApi.deleteAsset(item.id);
+                        await loadAll();
+                      } catch (err: any) {
+                        showToast.error("Gagal", err?.message || "Gagal menghapus asset.");
+                      } finally {
+                        setDeletingAssetId(null);
+                      }
                     }}
-                    className="p-1.5 rounded-lg text-status-danger hover:bg-status-danger/10"
+                    className="p-1.5 rounded-lg text-status-danger hover:bg-status-danger/10 disabled:opacity-40"
                     title="Hapus Asset"
                   >
                     <Trash2 className="w-4 h-4" />

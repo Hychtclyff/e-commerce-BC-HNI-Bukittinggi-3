@@ -170,9 +170,15 @@ export const mediaService = {
     category?: string;
     type?: 'IMAGE' | 'PDF' | 'ALL';
     search?: string;
+    uploadedBy?: string;
   }): Promise<MediaAssetRecord[]> {
     const conditions: string[] = [];
     const values: any[] = [];
+
+    if (params?.uploadedBy) {
+      values.push(params.uploadedBy);
+      conditions.push(`"uploadedBy" = $${values.length}`);
+    }
 
     if (params?.category && params.category !== 'ALL') {
       values.push(params.category.toUpperCase());
@@ -198,13 +204,16 @@ export const mediaService = {
     return res.rows;
   },
 
-  async getAccessUrl(id: string, expiresInSeconds = 3600): Promise<{ url: string; isPrivate: boolean }> {
+  async getAccessUrl(id: string, expiresInSeconds = 3600, ownerUserId?: string): Promise<{ url: string; isPrivate: boolean }> {
     const res = await pool.query(`SELECT * FROM store.media_assets WHERE id = $1 LIMIT 1`, [id]);
     if (res.rows.length === 0) {
       throw new AppError('Aset media tidak ditemukan.', 404);
     }
 
     const asset: MediaAssetRecord = res.rows[0];
+    if (ownerUserId && asset.isPrivate && asset.uploadedBy !== ownerUserId) {
+      throw new AppError('Akses ditolak: aset media ini bersifat privat.', 403);
+    }
     if (!asset.isPrivate && asset.publicUrl) {
       return { url: asset.publicUrl, isPrivate: false };
     }
@@ -223,13 +232,16 @@ export const mediaService = {
     return { url: data.signedUrl, isPrivate: asset.isPrivate };
   },
 
-  async deleteAsset(id: string): Promise<{ deleted: boolean; id: string }> {
+  async deleteAsset(id: string, ownerUserId?: string): Promise<{ deleted: boolean; id: string }> {
     const res = await pool.query(`SELECT * FROM store.media_assets WHERE id = $1 LIMIT 1`, [id]);
     if (res.rows.length === 0) {
       throw new AppError('Aset media tidak ditemukan.', 404);
     }
 
     const asset: MediaAssetRecord = res.rows[0];
+    if (ownerUserId && asset.uploadedBy !== ownerUserId) {
+      throw new AppError('Akses ditolak: Anda tidak berhak menghapus aset media ini.', 403);
+    }
     const { error } = await supabase.storage.from(asset.bucket).remove([asset.storagePath]);
     if (error) {
       console.warn('[mediaService] Gagal hapus objek dari Supabase Storage:', error.message);

@@ -7,14 +7,13 @@ import { AppError } from '@/utils/AppError';
 
 export async function devQaRoutes(route: FastifyInstance) {
   route.addHook('preHandler', async (req, reply) => {
-    if (env.NODE_ENV === 'production') {
-      if (!env.ENABLE_DEV_QA) {
-        return responseUtil.appError(
-          reply,
-          new AppError('Dev QA tracker tidak aktif di environment production.', 403),
-        );
-      }
-      // Di production/staging, wajib autentikasi staff/owner toko agar tidak terbuka untuk publik
+    if (env.NODE_ENV === 'production' && !env.ENABLE_DEV_QA) {
+      return responseUtil.appError(
+        reply,
+        new AppError('Dev QA tracker tidak aktif di environment production.', 403),
+      );
+    }
+    if (env.NODE_ENV !== 'test') {
       return requireStoreStaff(req, reply);
     }
   });

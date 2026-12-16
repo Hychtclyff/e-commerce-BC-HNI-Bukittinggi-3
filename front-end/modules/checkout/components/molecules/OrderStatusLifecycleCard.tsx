@@ -15,6 +15,7 @@ import { TijarahCard } from "@/components/atom/tijarahCard";
 import { TijarahBadge, TijarahBadgeVariant } from "@/components/atom/tijarahBadge";
 import { TijarahAlert } from "@/components/atom/tijarahAlert";
 import { OrderStatusType, PaymentStatusType } from "@/types/checkout.types";
+import { getOrderLifecycleStepIndex } from "@/utils/orderLifecycle";
 
 export interface OrderStatusLifecycleCardProps {
   orderStatus: OrderStatusType;
@@ -64,6 +65,7 @@ export const OrderStatusLifecycleCard: React.FC<OrderStatusLifecycleCardProps> =
   const getStatusAlert = () => {
     switch (orderStatus) {
       case "PENDING_PAYMENT":
+      case "WAITING_APPROVAL":
         return (
           <TijarahAlert
             tijarahVariant="warning"
@@ -71,6 +73,7 @@ export const OrderStatusLifecycleCard: React.FC<OrderStatusLifecycleCardProps> =
             description="Silakan lakukan pembayaran sesuai instruksi invoice untuk melanjutkan proses verifikasi toko."
           />
         );
+      case "PAID":
       case "PROCESSING":
         return (
           <TijarahAlert
@@ -80,6 +83,8 @@ export const OrderStatusLifecycleCard: React.FC<OrderStatusLifecycleCardProps> =
           />
         );
       case "SHIPPED":
+      case "READY_FOR_PICKUP":
+      case "DELIVERED":
         return (
           <TijarahAlert
             tijarahVariant="success"
@@ -128,12 +133,11 @@ export const OrderStatusLifecycleCard: React.FC<OrderStatusLifecycleCardProps> =
       {/* Horizontal Steps Timeline */}
       {orderStatus !== "REJECTED" ? (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-2">
-          {steps.map((st, idx) => {
-            const stepIndexOrder = ["PENDING_PAYMENT", "PROCESSING", "SHIPPED", "COMPLETED"];
-            const currentIdx = stepIndexOrder.indexOf(orderStatus);
-            const thisIdx = stepIndexOrder.indexOf(st.status);
-            const isPassed = currentIdx >= thisIdx;
-            const isCurrent = currentIdx === thisIdx;
+          {steps.map((st) => {
+            const currentIdx = getOrderLifecycleStepIndex(orderStatus);
+            const thisIdx = getOrderLifecycleStepIndex(st.status);
+            const isPassed = currentIdx >= 0 && currentIdx >= thisIdx;
+            const isCurrent = currentIdx >= 0 && currentIdx === thisIdx;
 
             return (
               <div

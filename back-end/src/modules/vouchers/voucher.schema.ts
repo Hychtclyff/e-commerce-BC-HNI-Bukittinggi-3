@@ -17,6 +17,8 @@ export const validateVoucherBodySchema = z.object({
     shippingCost: z.number().min(0).optional().default(0),
     userId: z.string().optional(),
     paymentMethod: z.string().optional(),
+    shippingType: z.string().optional(),
+    channel: z.string().optional().default("ONLINE"),
     items: z.array(z.object({
         productId: z.string().optional(),
         sku: z.string().optional(),
@@ -24,6 +26,11 @@ export const validateVoucherBodySchema = z.object({
         qty: z.number().optional(),
         tpPoints: z.number().optional(),
     })).optional(),
+});
+
+export const claimVoucherBodySchema = z.object({
+    code: z.string().min(1),
+    userId: z.string().optional(),
 });
 
 export const getVouchersSchema = validateSchema({
@@ -35,5 +42,10 @@ export const validateVoucherSchema = validateSchema({
     body: validateVoucherBodySchema,
 });
 
+export const claimVoucherSchema = validateSchema({
+    body: claimVoucherBodySchema,
+});
+
 export type GetVouchersParams = z.infer<typeof getVouchersParamsSchema>;
 export type ValidateVoucherBody = z.infer<typeof validateVoucherBodySchema>;
+export type ClaimVoucherBody = z.infer<typeof claimVoucherBodySchema>;

@@ -368,7 +368,12 @@ export function useStoreErp(activeTab?: StoreTabType) {
   );
 
   // ─── Mutations: Kasbon ───────────────────────────────────────
-  const approveCredit = useStoreMutation((id: string) => storeApi.approveCredit(id), {
+  const approveCredit = useStoreMutation(
+    (payload: string | { id: string; approvedLimit?: number }) =>
+      typeof payload === "string"
+        ? storeApi.approveCredit(payload)
+        : storeApi.approveCredit(payload.id, payload.approvedLimit),
+    {
     successTitle: "Kasbon Disetujui",
     errorTitle: "Gagal Menyetujui",
     invalidate: [KEYS.credit],

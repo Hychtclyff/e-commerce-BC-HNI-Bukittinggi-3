@@ -263,8 +263,8 @@ function StoreDashboardContent() {
   };
 
   // Handlers Aksi Kasbon
-  const handleApproveCredit = async (id: string) => {
-    await approveCredit(id);
+  const handleApproveCredit = async (id: string, approvedLimit?: number) => {
+    await approveCredit({ id, approvedLimit });
   };
 
   const handleRejectCredit = async (id: string) => {

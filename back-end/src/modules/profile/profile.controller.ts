@@ -4,6 +4,7 @@ import { productEngagementService } from '../products/productEngagement.service'
 import { responseUtil } from '@/utils/response';
 import { AppError } from '@/utils/AppError';
 import { getLanguageFromRequest, t } from '@/i18n';
+import { assertSelfOrStaff } from '@/utils/authGuard';
 import { GetProfileParams, SearchHNIProfileQuery, UpdateHniProfileBody, UpdateProfileBody } from './profile.schema';
 
 export const profileController = {
@@ -49,7 +50,8 @@ export const profileController = {
         const lang = getLanguageFromRequest(req);
 
         try {
-            const data = await profileService.getProfile(req.params.id, lang);
+            const targetId = assertSelfOrStaff(req, req.params.id);
+            const data = await profileService.getProfile(targetId, lang);
 
             return responseUtil.success({
                 reply: res,
@@ -68,7 +70,8 @@ export const profileController = {
         const lang = getLanguageFromRequest(req);
 
         try {
-            const data = await profileService.updateProfile(req.params.id, req.body, lang);
+            const targetId = assertSelfOrStaff(req, req.params.id);
+            const data = await profileService.updateProfile(targetId, req.body, lang);
 
             return responseUtil.success({
                 reply: res,
@@ -87,7 +90,8 @@ export const profileController = {
         const lang = getLanguageFromRequest(req);
 
         try {
-            const data = await profileService.saveHniProfile(req.params.id, req.body, lang);
+            const targetId = assertSelfOrStaff(req, req.params.id);
+            const data = await profileService.saveHniProfile(targetId, req.body, lang);
 
             return responseUtil.success({
                 reply: res,

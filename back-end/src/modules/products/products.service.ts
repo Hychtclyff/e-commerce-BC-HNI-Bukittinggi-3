@@ -123,7 +123,10 @@ export const productsService = {
         );
       }
 
-      return products;
+      const page = Math.max(1, Number(query.page || 1));
+      const limit = Math.min(Math.max(Number(query.limit || 200), 1), 500);
+      const offset = (page - 1) * limit;
+      return products.slice(offset, offset + limit);
     } catch (error: any) {
       if (error instanceof AppError) throw error;
       throw new AppError(

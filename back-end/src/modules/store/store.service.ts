@@ -12,6 +12,8 @@ import { notificationsService } from '../notifications/notifications.service';
 import { cancelExpiredOrders } from '../orders/expireOrders';
 import { paymentEvents } from '../payments/paymentEvents';
 import { logStoreActivity } from '@/utils/auditLog';
+import { restoreOrderItemsStock, restoreVoucherQuotaByCode } from '@/utils/stockSync';
+import { voucherService } from '../vouchers/voucher.service';
 import { xenditService } from '../../config/xendit';
 import { SupportedLanguage, t } from '@/i18n';
 import { axiosClient, setRuntimeHsisAuth, getRuntimeHsisAuth } from '@/config/axios';
@@ -366,10 +368,12 @@ export const storeService = {
     const userId = order.userId;
     const orderNumber = order.orderNumber;
 
+    const nextPaymentStatus = order.paymentStatus || 'PAID';
+
     // Update status menjadi PROCESSING (Sedang Dikemas)
     await db.orm.orders.Order.where({ id: orderId }).update({
       orderStatus: 'PROCESSING',
-      paymentStatus: 'PAID',
+      paymentStatus: nextPaymentStatus,
       notes: notes || order.notes || 'Disetujui oleh Toko BC HNI Bukittinggi',
       actedByUserId: sig.userId,
       actedByName: sig.signerName,
@@ -380,7 +384,7 @@ export const storeService = {
       orderId,
       slug: order.slug,
       orderNumber,
-      paymentStatus: 'PAID',
+      paymentStatus: nextPaymentStatus,
       orderStatus: 'PROCESSING',
       updatedAt: new Date().toISOString(),
     });
@@ -478,6 +482,15 @@ export const storeService = {
       updatedAt: new Date().toISOString(),
     });
 
+    await logStoreActivity({
+      actorId: userId || undefined,
+      actorRole: 'STAFF',
+      action: 'CONFIRM_DELIVERED',
+      module: 'ORDERS',
+      entityId: orderId,
+      summary: `Mengonfirmasi pesanan ${orderNumber} telah tiba/diterima pembeli`,
+    });
+
     if (userId) {
       await notificationsService.createNotification({
         userId,
@@ -552,6 +565,7 @@ export const storeService = {
 
   async createPosOrder(
     payload: {
+      customerId?: string;
       customerName: string;
       customerPhone?: string;
       customerType?: 'KONSUMEN' | 'AGEN' | 'STOCKIST';
@@ -604,27 +618,57 @@ export const storeService = {
       }
     }
 
-    // Resolusi poin TP produk secara deterministik dari DB (tanpa percaya mentah payload klien)
+    // Resolusi poin TP & harga produk secara deterministik dari DB (tanpa percaya mentah payload klien)
     const productIds = Array.from(new Set(payload.items.map((it) => it.productId).filter(Boolean)));
-    const dbProductMap = new Map<string, { tpPoints: number; allowAgentPrice: boolean }>();
+    const dbProductMap = new Map<
+      string,
+      { tpPoints: number; allowAgentPrice: boolean; normalPrice: number; agentPrice: number; sku?: string; category?: string }
+    >();
     if (productIds.length > 0) {
       const prodRes = await pool.query(
-        `SELECT id, "tpPoints", allow_agent_price FROM products.products WHERE id = ANY($1::text[])`,
+        `SELECT id, sku, category, "tpPoints", allow_agent_price, "normalPrice", "agentPrice"
+         FROM products.products WHERE id = ANY($1::text[])`,
         [productIds]
       );
       for (const r of prodRes.rows || []) {
+        const normalPrice = Number(r.normalPrice ?? 0);
+        const agentPrice = Number(r.agentPrice ?? normalPrice);
         dbProductMap.set(String(r.id), {
           tpPoints: Number(r.tpPoints ?? 0),
           allowAgentPrice: r.allow_agent_price !== false,
+          normalPrice,
+          agentPrice,
+          sku: r.sku ? String(r.sku) : undefined,
+          category: r.category ? String(r.category) : undefined,
         });
+      }
+      const missingIds = productIds.filter((id) => !dbProductMap.has(String(id)));
+      if (missingIds.length > 0) {
+        const nonHniRes = await pool.query(
+          `SELECT id, sku, category, price FROM store.non_hni_products WHERE id = ANY($1::text[])`,
+          [missingIds]
+        );
+        for (const r of nonHniRes.rows || []) {
+          const p = Number(r.price ?? 0);
+          dbProductMap.set(String(r.id), {
+            tpPoints: 0,
+            allowAgentPrice: false,
+            normalPrice: p,
+            agentPrice: p,
+            sku: r.sku ? String(r.sku) : undefined,
+            category: r.category ? String(r.category) : undefined,
+          });
+        }
       }
     }
 
     const isEligibleForTp = payload.customerType !== 'KONSUMEN';
     const resolvedItems = payload.items.map((item) => {
       const qty = Math.max(1, Number(item.quantity || 1));
-      const unitPrice = Number(item.price || 0);
       const dbProd = item.productId ? dbProductMap.get(String(item.productId)) : undefined;
+      const unitPrice = dbProd
+        ? (isEligibleForTp && dbProd.allowAgentPrice ? dbProd.agentPrice : dbProd.normalPrice)
+        : Number(item.price || 0);
       const unitTpPoints = dbProd
         ? isEligibleForTp && dbProd.allowAgentPrice
           ? dbProd.tpPoints
@@ -641,7 +685,35 @@ export const storeService = {
     });
 
     const subtotal = resolvedItems.reduce((sum, item) => sum + item.unitPrice * item.qty, 0);
-    const discountAmount = Math.max(0, Number(payload.discountAmount || 0));
+    let discountAmount = Math.max(0, Number(payload.discountAmount || 0));
+    let appliedVoucherId: string | undefined;
+    if (payload.voucherCode) {
+      const voucherItems = resolvedItems.map((it) => {
+        const dbProd = it.productId ? dbProductMap.get(String(it.productId)) : undefined;
+        return {
+          productId: it.productId,
+          sku: dbProd?.sku,
+          category: dbProd?.category,
+          qty: it.qty,
+          tpPoints: it.unitTpPoints,
+        };
+      });
+      const vRes = await voucherService.validateVoucher(
+        payload.voucherCode,
+        subtotal,
+        0,
+        'id',
+        payload.customerId,
+        {
+          paymentMethod: payload.paymentMethod,
+          shippingType: 'PICKUP',
+          channel: 'POS_CASHIER',
+          items: voucherItems,
+        }
+      );
+      discountAmount = vRes.discountAmount;
+      appliedVoucherId = vRes.voucher?.id;
+    }
     const totalAmount = Math.max(0, subtotal - discountAmount);
     const totalPoints = resolvedItems.reduce((sum, item) => sum + item.unitTpPoints * item.qty, 0);
     const isXenditChannel =
@@ -652,7 +724,7 @@ export const storeService = {
       payload.paymentMethod === 'KASBON' || payload.paymentMethod === 'B2B_CREDIT';
 
     const paymentStatus = isKasbon
-      ? 'ON_CREDIT'
+      ? 'TEMPO_ACTIVE'
       : isXenditChannel
         ? 'UNPAID'
         : 'PAID';
@@ -754,6 +826,47 @@ export const storeService = {
     try {
       await client.query('BEGIN');
 
+      if (isKasbon) {
+        if (!payload.customerId) {
+          throw new AppError('Pelanggan wajib dipilih untuk transaksi Kasbon B2B.', 400);
+        }
+        const cpRes = await client.query(
+          `SELECT id, status, "isLocked", COALESCE("currentBalance", 0) AS "currentBalance", COALESCE("usedBalance", 0) AS "usedBalance"
+           FROM b2b_credit.b2b_credit_profiles
+           WHERE "userId" = $1
+           FOR UPDATE`,
+          [payload.customerId]
+        );
+        const cp = cpRes.rows[0];
+        if (!cp || (cp.status !== 'ACTIVE' && cp.status !== 'APPROVED') || cp.isLocked) {
+          throw new AppError('Akun Kasbon B2B pelanggan belum disetujui atau sedang terkunci.', 400);
+        }
+        if (Number(cp.currentBalance) < totalAmount) {
+          throw new AppError('Saldo plafon Kasbon B2B pelanggan tidak mencukupi.', 400);
+        }
+        const newCurrentBalance = Number(cp.currentBalance) - totalAmount;
+        const newUsedBalance = Number(cp.usedBalance) + totalAmount;
+        await client.query(
+          `UPDATE b2b_credit.b2b_credit_profiles
+           SET "currentBalance" = $1, "usedBalance" = $2, "updatedAt" = NOW()
+           WHERE id = $3`,
+          [newCurrentBalance, newUsedBalance, cp.id]
+        );
+        await client.query(
+          `INSERT INTO b2b_credit.b2b_credit_ledger (
+             id, "creditProfileId", type, amount, "runningBalance", "referenceNo", description, "createdAt"
+           ) VALUES ($1, $2, 'DISBURSEMENT', $3, $4, $5, $6, NOW())`,
+          [
+            crypto.randomUUID(),
+            cp.id,
+            totalAmount,
+            newUsedBalance,
+            orderNumber,
+            `Transaksi POS Kasbon (${orderNumber})`,
+          ]
+        );
+      }
+
       await client.query(
         `INSERT INTO orders.orders (
           id, "orderNumber", "recipientName", "recipientPhone",
@@ -810,14 +923,28 @@ export const storeService = {
         );
 
         if (item.productId) {
-          await client.query(
+          const hniDeduct = await client.query(
             `UPDATE products.products
-             SET stock = GREATEST(0, COALESCE(stock, 0) - $1),
+             SET stock = COALESCE(stock, 0) - $1,
                  physical_stock = GREATEST(0, COALESCE(physical_stock, stock, 0) - $1),
                  "updatedAt" = NOW()
-             WHERE id = $2`,
+             WHERE id = $2 AND COALESCE(stock, 0) >= $1
+             RETURNING id`,
             [item.qty, item.productId]
           );
+          if ((hniDeduct.rowCount ?? 0) === 0) {
+            const nonHniDeduct = await client.query(
+              `UPDATE store.non_hni_products
+               SET stock = COALESCE(stock, 0) - $1,
+                   updated_at = NOW()
+               WHERE id = $2 AND COALESCE(stock, 0) >= $1
+               RETURNING id`,
+              [item.qty, item.productId]
+            );
+            if ((nonHniDeduct.rowCount ?? 0) === 0) {
+              throw new AppError(`Stok produk "${item.productName || item.productId}" tidak mencukupi.`, 400);
+            }
+          }
         }
       }
 
@@ -828,6 +955,23 @@ export const storeService = {
     } finally {
       client.release();
     }
+
+    if (appliedVoucherId) {
+      await voucherService.markVoucherUsed(payload.customerId || 'GUEST_USER', appliedVoucherId).catch((e) => {
+        console.error('[POS] Gagal update kuota voucher:', e);
+      });
+    }
+
+    await logStoreActivity({
+      actorId: actorSig.userId || undefined,
+      actorEmail: actorSig.signerName || undefined,
+      actorRole: 'KASIR',
+      action: 'POS_CREATE_ORDER',
+      module: 'POS',
+      entityId: orderId,
+      summary: `Transaksi POS Kasir ${orderNumber} (${payload.paymentMethod || 'CASH'}) total Rp ${totalAmount.toLocaleString('id-ID')}`,
+      metadata: { orderNumber, totalAmount, paymentMethod: payload.paymentMethod },
+    });
 
     return {
       id: orderId,
@@ -915,8 +1059,10 @@ export const storeService = {
     if (!order) throw new AppError('Pesanan tidak ditemukan', 404);
     const userId = order.userId;
     const orderNumber = order.orderNumber;
-    const wasPaid = String(order.paymentStatus || '').toUpperCase() === 'PAID';
-    const isCreditLimit = String(order.paymentMethod || '').toUpperCase() === 'CREDIT_LIMIT';
+    const payStatUpper = String(order.paymentStatus || '').toUpperCase();
+    const wasPaid = payStatUpper === 'PAID' || payStatUpper === 'TEMPO_ACTIVE' || payStatUpper === 'ON_CREDIT';
+    const pmUpper = String(order.paymentMethod || '').toUpperCase();
+    const isCreditLimit = pmUpper === 'CREDIT_LIMIT' || pmUpper === 'KASBON' || pmUpper === 'B2B_CREDIT';
     const nextPaymentStatus = wasPaid ? (isCreditLimit ? 'REFUNDED' : 'REFUND_PENDING') : order.paymentStatus;
 
     await db.orm.orders.Order.where({ id: orderId }).update({
@@ -928,25 +1074,30 @@ export const storeService = {
       actedBySignatureCode: sig.verificationCode,
     });
 
-    // Pulihkan stok produk untuk pesanan yang ditolak
-    const orderItems = await db.orm.orders.OrderItem.where({ orderId }).all();
-    for (const item of orderItems) {
-      if (item.productId && Number(item.qty) > 0) {
-        await pool.query(
-          `UPDATE products.products SET stock = COALESCE(stock, 0) + $1 WHERE id = $2`,
-          [Number(item.qty), item.productId]
-        );
-      }
-    }
+    // Pulihkan stok produk (HNI & Non-HNI + physical_stock) dan kuota voucher untuk pesanan yang ditolak
+    await restoreOrderItemsStock(orderId);
+    await restoreVoucherQuotaByCode((order as any).voucherCode);
 
-    // Jika pembayaran pakai plafon kasbon, pulihkan saldo kasbon
+    // Jika pembayaran pakai plafon kasbon, pulihkan saldo kasbon di b2b_credit_profiles
     if (isCreditLimit && userId && Number(order.totalAmount || 0) > 0) {
-      await pool.query(
-        `UPDATE users.credit_accounts
-         SET current_balance = GREATEST(0, current_balance - $1), updated_at = NOW()
-         WHERE user_id = $2`,
-        [Number(order.totalAmount), userId]
-      );
+      const creditProfile = await db.orm.b2b_credit.CreditProfile.where({ userId }).first();
+      if (creditProfile) {
+        const amt = Number(order.totalAmount || 0);
+        const newCurrentBalance = Number(creditProfile.currentBalance || 0) + amt;
+        const newUsedBalance = Math.max(0, Number(creditProfile.usedBalance || 0) - amt);
+        await db.orm.b2b_credit.CreditProfile.where({ id: creditProfile.id }).update({
+          currentBalance: newCurrentBalance,
+          usedBalance: newUsedBalance,
+        });
+        await db.orm.b2b_credit.CreditLedgerEntry.create({
+          creditProfileId: creditProfile.id,
+          type: 'ADJUSTMENT',
+          amount: amt,
+          runningBalance: newUsedBalance,
+          referenceNo: orderNumber,
+          description: `Penolakan Pesanan Toko (${orderNumber}): ${reason}`,
+        });
+      }
     }
 
     paymentEvents.emitOrderUpdated({
@@ -1089,7 +1240,7 @@ export const storeService = {
         parent_product_id,
         allow_agent_price,
         reward_points,
-        COALESCE(stock, 0) as physical_stock,
+        COALESCE(physical_stock, stock, 0) as physical_stock,
         COALESCE(point_stock, stock, 0) as point_stock,
         "createdAt",
         "updatedAt"
@@ -1123,7 +1274,7 @@ export const storeService = {
         parentProductId: row.parent_product_id || null,
         allowAgentPrice: row.allow_agent_price !== false,
         rewardPoints: Number(row.reward_points) || 0,
-        physicalStock: currentStock,
+        physicalStock: Number(row.physical_stock ?? currentStock),
         pointStock: ptStock,
         mismatchDiff: ptStock - currentStock,
         hasMismatch: ptStock !== currentStock,
@@ -1246,7 +1397,7 @@ export const storeService = {
            default_breakdown_qty = CASE WHEN $10::integer IS NOT NULL THEN $10::integer ELSE default_breakdown_qty END,
            allow_agent_price = CASE WHEN $11::boolean IS NOT NULL THEN $11::boolean ELSE allow_agent_price END,
            reward_points = COALESCE($12, reward_points),
-           physical_stock = COALESCE($13, physical_stock),
+           physical_stock = COALESCE($13, $6, physical_stock),
            point_stock = COALESCE($14, point_stock),
            "imageUrl" = COALESCE($15, "imageUrl"),
            "updatedAt" = NOW()
@@ -3198,7 +3349,9 @@ export const storeService = {
       if (validQty > 0) {
         await pool.query(
           `UPDATE products.products 
-           SET stock = stock + $1, "updatedAt" = NOW() 
+           SET stock = stock + $1,
+               physical_stock = COALESCE(physical_stock, stock) + $1,
+               "updatedAt" = NOW() 
            WHERE sku = $2 OR name ILIKE $3`,
           [validQty, it.sku, `%${it.sku}%`]
         );
@@ -3545,14 +3698,18 @@ export const storeService = {
         if (mode === 'ADD') {
           await client.query(
             `UPDATE products.products 
-             SET stock = stock + $1, "updatedAt" = NOW() 
+             SET stock = stock + $1,
+                 physical_stock = COALESCE(physical_stock, stock) + $1,
+                 "updatedAt" = NOW() 
              WHERE sku = $2`,
             [item.stock, item.sku]
           );
         } else {
           await client.query(
             `UPDATE products.products 
-             SET stock = $1, "updatedAt" = NOW() 
+             SET stock = $1,
+                 physical_stock = $1,
+                 "updatedAt" = NOW() 
              WHERE sku = $2`,
             [Math.max(0, item.stock), item.sku]
           );

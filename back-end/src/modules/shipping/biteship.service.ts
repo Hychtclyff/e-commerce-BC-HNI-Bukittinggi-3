@@ -8,6 +8,7 @@ import { notificationsService } from "../notifications/notifications.service";
 import { logStoreActivity } from "@/utils/auditLog";
 import { adminService } from "../admin/admin.service";
 import { whatsappService } from "@/services/whatsapp.service";
+import { restoreOrderItemsStock, restoreVoucherQuotaByCode } from "@/utils/stockSync";
 
 const BITESHIP_BASE_URL = "https://api.biteship.com/v1";
 
@@ -642,6 +643,8 @@ export const biteshipService = {
               "slug",
               "orderStatus",
               "paymentStatus",
+              "paymentMethod",
+              "totalAmount",
               "shippingCost",
               "recipientPhone",
               "recipientName"
@@ -700,6 +703,30 @@ export const biteshipService = {
         order.id,
       ]
     );
+
+    if (nextOrderStatus === "CANCELLED" && order.orderStatus !== "CANCELLED" && order.orderStatus !== "REJECTED") {
+      await restoreOrderItemsStock(order.id);
+      await restoreVoucherQuotaByCode((order as any).voucherCode);
+      if (order.paymentMethod === "B2B_CREDIT" && order.paymentStatus === "TEMPO_ACTIVE" && order.userId) {
+        const cp = await db.orm.b2b_credit.CreditProfile.where({ userId: order.userId }).first();
+        if (cp) {
+          const newCurrentBalance = Number(cp.currentBalance || 0) + Number(order.totalAmount || 0);
+          const newUsedBalance = Math.max(0, Number(cp.usedBalance || 0) - Number(order.totalAmount || 0));
+          await db.orm.b2b_credit.CreditProfile.where({ id: cp.id }).update({
+            currentBalance: newCurrentBalance,
+            usedBalance: newUsedBalance,
+          });
+          await db.orm.b2b_credit.CreditLedgerEntry.create({
+            creditProfileId: cp.id,
+            type: "ADJUSTMENT",
+            amount: Number(order.totalAmount || 0),
+            runningBalance: newUsedBalance,
+            referenceNo: order.orderNumber,
+            description: `Pembatalan pengiriman Biteship (${order.orderNumber}): ${rawStatus}`,
+          });
+        }
+      }
+    }
 
     paymentEvents.emitOrderUpdated({
       orderId: order.id,

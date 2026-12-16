@@ -612,7 +612,8 @@ export const CheckoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (isBusinessError) {
         // Server mereturn error HTTP (contoh: 400 Voucher invalid) - jangan fallback ke mock store
-        const errorMsg = err?.message || t("toastProcessError");
+        const errorMsg =
+          status >= 500 ? t("toastProcessError") : err?.message || t("toastProcessError");
 
         // Jika error terkait voucher, hapus voucher agar UI konsisten
         if (status === 400 && selectedVoucher && /voucher/i.test(errorMsg)) {

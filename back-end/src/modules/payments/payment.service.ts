@@ -6,6 +6,8 @@ import { EmailService } from '@/services/email.service';
 import { notificationsService } from "../notifications/notifications.service";
 import { paymentEvents } from "./paymentEvents";
 import { whatsappService } from "@/services/whatsapp.service";
+import { restoreOrderItemsStock, restoreVoucherQuotaByCode } from "@/utils/stockSync";
+import { logStoreActivity } from "@/utils/auditLog";
 import ejs from 'ejs';
 import path from 'path';
 
@@ -115,6 +117,11 @@ export const paymentService = {
           return { success: true, message: 'Webhook already processed (Idempotent)' };
         }
 
+        if (order.orderStatus !== 'CANCELLED' && order.orderStatus !== 'REJECTED') {
+          await restoreOrderItemsStock(order.id);
+          await restoreVoucherQuotaByCode((order as any).voucherCode);
+        }
+
         paymentEvents.emitOrderUpdated({
           orderId: order.id,
           slug: order.slug,
@@ -156,6 +163,9 @@ export const paymentService = {
       if (order.paymentStatus === 'PAID') {
         throw new AppError('Pesanan ini sudah berstatus LUNAS.', 400);
       }
+      if (order.orderStatus === 'CANCELLED' || order.orderStatus === 'REJECTED' || order.paymentStatus === 'EXPIRED') {
+        throw new AppError('Pesanan yang sudah dibatalkan/kedaluwarsa tidak dapat dikonfirmasi.', 400);
+      }
 
       await db.orm.orders.Order
         .where({ id: order.id })
@@ -182,6 +192,15 @@ export const paymentService = {
         payload: JSON.stringify({ adminUserId, bankName }),
       });
 
+      await logStoreActivity({
+        actorId: adminUserId,
+        action: 'CONFIRM_MANUAL_TRANSFER',
+        module: 'PAYMENTS',
+        entityId: order.id,
+        summary: `Konfirmasi transfer manual ${bankName} untuk pesanan ${order.orderNumber}`,
+        metadata: { bankName, totalAmount: order.totalAmount },
+      });
+
       // Generate Receipt
       await paymentService.generateReceipt(order.id, lang);
 
@@ -205,6 +224,12 @@ export const paymentService = {
       const order = await db.orm.orders.Order.where({ id: orderId }).first();
       if (!order) {
         throw new AppError(t('checkout.order_not_found', {}, lang), 404);
+      }
+      if (String(order.paymentMethod || '').toUpperCase() !== 'COD') {
+        throw new AppError('Konfirmasi COD hanya berlaku untuk metode pembayaran COD.', 400);
+      }
+      if (order.orderStatus === 'CANCELLED' || order.orderStatus === 'REJECTED' || order.orderStatus === 'COMPLETED') {
+        throw new AppError('Pesanan tidak berada dalam status yang valid untuk konfirmasi COD.', 400);
       }
 
       await db.orm.orders.Order
@@ -232,6 +257,15 @@ export const paymentService = {
         payload: JSON.stringify({ courierUserId }),
       });
 
+      await logStoreActivity({
+        actorId: courierUserId,
+        action: 'CONFIRM_COD_PAYMENT',
+        module: 'PAYMENTS',
+        entityId: order.id,
+        summary: `Konfirmasi pembayaran COD untuk pesanan ${order.orderNumber}`,
+        metadata: { totalAmount: order.totalAmount },
+      });
+
       await paymentService.generateReceipt(order.id, lang);
 
       await notificationsService.createNotification({
@@ -254,6 +288,12 @@ export const paymentService = {
       const order = await db.orm.orders.Order.where({ id: orderId }).first();
       if (!order) {
         throw new AppError(t('checkout.order_not_found', {}, lang), 404);
+      }
+      if (String(order.paymentMethod || '').toUpperCase() !== 'COD') {
+        throw new AppError('Konfirmasi COD hanya berlaku untuk metode pembayaran COD.', 400);
+      }
+      if (order.orderStatus === 'CANCELLED' || order.orderStatus === 'REJECTED' || order.orderStatus === 'COMPLETED') {
+        throw new AppError('Pesanan tidak berada dalam status yang valid untuk konfirmasi COD.', 400);
       }
 
       const user = await db.orm.core_auth.User.where({ id: order.userId }).first();
@@ -457,6 +497,13 @@ export const paymentService = {
             courier: order.shippingCourier || order.shippingType || "DELIVERY",
             totalAmount: Number(order.totalAmount || 0),
           });
+
+          await logStoreActivity({
+            action: 'XENDIT_SYNC_PAID',
+            module: 'PAYMENTS',
+            entityId: order.id,
+            summary: `Sinkronisasi Xendit menandai pesanan ${order.orderNumber} LUNAS`,
+          });
         }
 
         return {
@@ -467,13 +514,24 @@ export const paymentService = {
           isSynced: true,
         };
       } else if (xenditInvoice.status === 'EXPIRED') {
-        if (order.paymentStatus !== 'EXPIRED') {
-          await db.orm.orders.Order
-            .where({ id: order.id })
-            .update({
-              paymentStatus: 'EXPIRED',
-              orderStatus: 'CANCELLED',
-            });
+        const expRes = await pool.query(
+          `UPDATE orders.orders
+           SET "paymentStatus" = 'EXPIRED',
+               "orderStatus" = 'CANCELLED',
+               "updatedAt" = NOW()
+           WHERE id = $1 AND COALESCE("paymentStatus", 'UNPAID') NOT IN ('PAID', 'EXPIRED')
+           RETURNING id`,
+          [order.id]
+        );
+        if ((expRes.rowCount ?? 0) > 0 && order.orderStatus !== 'CANCELLED' && order.orderStatus !== 'REJECTED') {
+          await restoreOrderItemsStock(order.id);
+          await restoreVoucherQuotaByCode((order as any).voucherCode);
+          await logStoreActivity({
+            action: 'XENDIT_SYNC_EXPIRED',
+            module: 'PAYMENTS',
+            entityId: order.id,
+            summary: `Sinkronisasi Xendit menandai pesanan ${order.orderNumber} kedaluwarsa & stok dipulihkan`,
+          });
         }
 
         return {

@@ -7,9 +7,11 @@ import {
     addressIdOnlySchema,
 } from './address.schema';
 import { addressController } from './address.controller';
+import { requireAuth } from '@/utils/authGuard';
 
 export async function addressRoutes(route: FastifyInstance) {
     const server = route.withTypeProvider<ZodTypeProvider>();
+    server.addHook('preHandler', requireAuth);
 
     server.get(
         '/',

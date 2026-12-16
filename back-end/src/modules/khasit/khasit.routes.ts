@@ -2,6 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { responseUtil } from '@/utils/response';
 import { AppError } from '@/utils/AppError';
 import { storeService } from '../store/store.service';
+import { requireStoreStaff } from '@/utils/authGuard';
 
 export const khasitController = {
   async list(req: FastifyRequest, reply: FastifyReply) {
@@ -58,8 +59,12 @@ export const khasitController = {
 
 export const khasitRoutes = (fastify: FastifyInstance) => {
   fastify.get('/khasit', khasitController.list);
-  fastify.post('/khasit', khasitController.create);
-  fastify.put('/khasit/batch', khasitController.batchUpdate);
-  fastify.put('/khasit/:id', khasitController.update);
-  fastify.delete('/khasit/:id', khasitController.remove);
+
+  fastify.register(async (staff) => {
+    staff.addHook('preHandler', requireStoreStaff);
+    staff.post('/khasit', khasitController.create);
+    staff.put('/khasit/batch', khasitController.batchUpdate);
+    staff.put('/khasit/:id', khasitController.update);
+    staff.delete('/khasit/:id', khasitController.remove);
+  });
 };

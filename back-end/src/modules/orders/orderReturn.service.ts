@@ -64,7 +64,7 @@ export const orderReturnService = {
   ) {
     const order = await db.orm.orders.Order
       .where((o) => or(o.id.eq(orderIdOrSlug), o.slug.eq(orderIdOrSlug), o.orderNumber.eq(orderIdOrSlug)))
-      .select('id', 'orderNumber', 'userId', 'orderStatus', 'totalAmount')
+      .select('id', 'orderNumber', 'userId', 'orderStatus', 'totalAmount', 'updatedAt')
       .first();
     if (!order) {
       throw new AppError('Pesanan tidak ditemukan.', 404);
@@ -74,12 +74,22 @@ export const orderReturnService = {
       throw new AppError('Anda tidak berhak mengajukan retur untuk pesanan ini.', 403);
     }
 
-    const allowedStatuses = new Set(['COMPLETED']);
+    const allowedStatuses = new Set(['SHIPPED', 'DELIVERED', 'COMPLETED']);
     if (!allowedStatuses.has(String(order.orderStatus).toUpperCase())) {
       throw new AppError(
-        'Pengajuan retur/komplain hanya dapat dilakukan setelah pesanan berstatus SELESAI (COMPLETED).',
+        'Pengajuan retur/komplain hanya dapat dilakukan untuk pesanan berstatus DIKIRIM, TIBA, atau SELESAI.',
         400
       );
+    }
+
+    if ((order as any).updatedAt && String(order.orderStatus).toUpperCase() === 'COMPLETED') {
+      const elapsedMs = Date.now() - new Date(String((order as any).updatedAt)).getTime();
+      if (!Number.isNaN(elapsedMs) && elapsedMs > 72 * 60 * 60 * 1000) {
+        throw new AppError(
+          'Batas waktu pengajuan retur (3x24 jam setelah pesanan diterima/selesai) telah berakhir.',
+          400
+        );
+      }
     }
 
     if (!payload.evidenceUrl || !payload.evidenceUrl.trim()) {

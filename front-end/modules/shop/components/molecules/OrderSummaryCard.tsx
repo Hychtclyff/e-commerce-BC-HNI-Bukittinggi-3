@@ -7,7 +7,7 @@ import { TijarahButton } from "@/components/atom/tijarahButton";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
 import { TijarahSelect } from "@/components/atom/tijarahSelect";
 import { formatCurrency } from "@/utils/formatters";
-import { getVoucherViolationReason } from "@/utils/voucherEligibility";
+import { getVoucherViolationReason, VoucherEligibilityContext } from "@/utils/voucherEligibility";
 import { VoucherItem } from "../../types/shop.types";
 
 export interface OrderSummaryCardProps {
@@ -29,6 +29,7 @@ export interface OrderSummaryCardProps {
   shippingType?: string;
   paymentMethod?: string;
   onOpenItemsSheet?: () => void;
+  eligibilityContext?: Partial<VoucherEligibilityContext>;
 }
 
 export const OrderSummaryCard: React.FC<OrderSummaryCardProps> = ({
@@ -50,6 +51,7 @@ export const OrderSummaryCard: React.FC<OrderSummaryCardProps> = ({
   shippingType,
   paymentMethod,
   onOpenItemsSheet,
+  eligibilityContext,
 }) => {
   const [agreeNoCancelReturn, setAgreeNoCancelReturn] = useState(false);
   const hasDropdown = typeof onSelectVoucher === "function";
@@ -143,18 +145,24 @@ export const OrderSummaryCard: React.FC<OrderSummaryCardProps> = ({
               </div>
             </TijarahSelect.Item>
             {vouchers.map((v) => {
+              const cond = (v as any).conditions || {};
               const violationReason = getVoucherViolationReason(v as any, {
                 subtotal,
                 shippingType,
                 paymentMethod,
+                isAgent,
+                ...eligibilityContext,
               });
               const isEligible = !violationReason;
-              const minText = `Min. ${formatCurrency(v.minPurchase)}`;
+              const effectiveMin = Math.max(Number(v.minPurchase || 0), Number(cond.minTransactionAmount || 0));
+              const effectiveMax = Number(cond.maxDiscountAmount || 0) > 0 ? Number(cond.maxDiscountAmount) : v.maxDiscount;
+              const minText = `Min. ${formatCurrency(effectiveMin)}`;
+              const dtype = String(v.discountType || "").toUpperCase();
               const discountDesc =
-                v.discountType === "FIXED"
+                dtype === "FIXED"
                   ? `Potongan ${formatCurrency(v.discountValue)}`
-                  : v.discountType === "PERCENTAGE"
-                  ? `Diskon ${v.discountValue}%${v.maxDiscount ? ` (Maks. ${formatCurrency(v.maxDiscount)})` : ""}`
+                  : dtype === "PERCENTAGE" || dtype === "PERCENT"
+                  ? `Diskon ${v.discountValue}%${effectiveMax ? ` (Maks. ${formatCurrency(effectiveMax)})` : ""}`
                   : `Subsidi Ongkir ${formatCurrency(v.discountValue)}`;
 
               return (

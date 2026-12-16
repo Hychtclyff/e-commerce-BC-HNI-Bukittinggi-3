@@ -7,9 +7,11 @@ import {
     bulkActionSchema,
 } from "./notifications.schema";
 import { notificationsController } from "./notifications.controller";
+import { requireAuth } from "@/utils/authGuard";
 
 export async function notificationRoutes(route: FastifyInstance) {
     const server = route.withTypeProvider<ZodTypeProvider>();
+    server.addHook("preHandler", requireAuth);
 
     // GET /api/v1/notifications
     server.get(

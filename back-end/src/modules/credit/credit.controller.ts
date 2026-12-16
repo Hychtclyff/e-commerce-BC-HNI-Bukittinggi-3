@@ -3,18 +3,16 @@ import { creditService } from './credit.service';
 import { responseUtil } from '@/utils/response';
 import { AppError } from '@/utils/AppError';
 import { getLanguageFromRequest, t } from '@/i18n';
+import { assertSelfOrStaff } from '@/utils/authGuard';
 import { ApplyCreditBody, ApproveCreditApplicationBody, GetCreditParams, GetCreditQuery, RejectCreditApplicationBody } from './credit.schema';
 
 export const creditController = {
     getCreditAccount: async (req: FastifyRequest<{ Params: GetCreditParams; Querystring: GetCreditQuery }>, res: FastifyReply) => {
         const lang = getLanguageFromRequest(req);
-        const userId = req.params.userId || (req as any).user?.id || (req.query as any)?.userId;
-
-        if (!userId) {
-            return responseUtil.badRequest(res, t('profile.user_not_found', {}, lang));
-        }
 
         try {
+            const requestedUserId = req.params.userId || (req.query as any)?.userId;
+            const userId = assertSelfOrStaff(req, requestedUserId);
             const data = await creditService.getCreditAccount(userId, lang);
 
             return responseUtil.success({
@@ -32,13 +30,9 @@ export const creditController = {
 
     applyCredit: async (req: FastifyRequest<{ Body: ApplyCreditBody }>, res: FastifyReply) => {
         const lang = getLanguageFromRequest(req);
-        const userId = req.body.userId || (req as any).user?.id;
-
-        if (!userId) {
-            return responseUtil.badRequest(res, t('profile.user_not_found', {}, lang));
-        }
 
         try {
+            const userId = assertSelfOrStaff(req, req.body.userId);
             const data = await creditService.applyCredit(userId, req.body, lang);
 
             return responseUtil.created({
@@ -56,13 +50,10 @@ export const creditController = {
 
     getCreditLedger: async (req: FastifyRequest<{ Params: GetCreditParams; Querystring: GetCreditQuery }>, res: FastifyReply) => {
         const lang = getLanguageFromRequest(req);
-        const userId = req.params.userId || (req as any).user?.id || (req.query as any)?.userId;
-
-        if (!userId) {
-            return responseUtil.badRequest(res, t('profile.user_not_found', {}, lang));
-        }
 
         try {
+            const requestedUserId = req.params.userId || (req.query as any)?.userId;
+            const userId = assertSelfOrStaff(req, requestedUserId);
             const data = await creditService.getCreditLedger(userId, lang);
 
             return responseUtil.success({

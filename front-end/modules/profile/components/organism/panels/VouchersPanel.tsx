@@ -1,9 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { UserVoucher } from "../../../types/profile.types";
 import { useVouchers } from "../../../hooks/useVouchers";
+import { vouchersApi } from "@/modules/vouchers/api/vouchers.api";
+import { showToast, handleApiError } from "@/utils/toast";
 import { TijarahCard } from "@/components/atom/tijarahCard";
 import { TijarahBadge } from "@/components/atom/tijarahBadge";
 import { ClaimVoucherForm } from "../form/claimVoucherForm";
@@ -18,7 +20,25 @@ export function VouchersPanel({ vouchers: propVouchers }: VouchersPanelProps) {
   const locale = useLocale();
   const dateLocale = locale === "en" ? "en-US" : "id-ID";
   const { vouchers: hookVouchers, isLoading, isError, error, refreshVouchers } = useVouchers();
+  const [isClaiming, setIsClaiming] = useState(false);
   const vouchers = propVouchers || hookVouchers;
+
+  const handleClaimVoucher = async (code: string) => {
+    setIsClaiming(true);
+    try {
+      const claimed = await vouchersApi.claimVoucher(code);
+      await refreshVouchers();
+      showToast.success(
+        "Klaim Voucher Berhasil",
+        `Voucher ${claimed?.title || claimed?.code || code} berhasil ditambahkan ke akun Anda.`
+      );
+    } catch (err: any) {
+      handleApiError(err, "Gagal mengklaim voucher");
+      throw err;
+    } finally {
+      setIsClaiming(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-6 max-w-4xl">
@@ -48,7 +68,7 @@ export function VouchersPanel({ vouchers: propVouchers }: VouchersPanelProps) {
 
       {/* Claim Voucher Code Input Form */}
       <TijarahCard tijarahVariant="default" className="p-4 sm:p-5 border border-border-subtle">
-        <ClaimVoucherForm />
+        <ClaimVoucherForm onClaim={handleClaimVoucher} isLoading={isClaiming} />
       </TijarahCard>
 
       {/* Daftar Voucher Aktif */}

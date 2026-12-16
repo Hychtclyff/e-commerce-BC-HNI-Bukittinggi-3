@@ -4,38 +4,10 @@ import { responseUtil } from "@/utils/response";
 import { AppError } from "@/utils/AppError";
 import { getLanguageFromRequest, t } from "@/i18n";
 import { GetNotificationsQuery } from "./notifications.schema";
-import { db } from "@/prisma/db";
-import jwt from "jsonwebtoken";
+import { assertSelfOrStaff } from "@/utils/authGuard";
 
 async function getEffectiveUserId(req: FastifyRequest, queryUserId?: string): Promise<string> {
-    const userFromAuth = (req as any).user?.id;
-    if (userFromAuth) return userFromAuth;
-    if (queryUserId) return queryUserId;
-
-    const headerUserId = req.headers["x-user-id"] as string;
-    if (headerUserId) return headerUserId;
-
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-        try {
-            const token = authHeader.split(" ")[1];
-            const decoded = jwt.decode(token) as any;
-            if (decoded && (decoded.userId || decoded.sub)) {
-                return decoded.userId || decoded.sub;
-            }
-        } catch {
-            // ignore decode error
-        }
-    }
-
-    try {
-        const firstUser = await db.orm.core_auth.User.where({ isActive: true }).first();
-        if (firstUser) return firstUser.id;
-    } catch {
-        // ignore
-    }
-
-    return "504d1d6a-b671-45b9-825c-6619e63003d2";
+    return assertSelfOrStaff(req, queryUserId);
 }
 
 export const notificationsController = {
