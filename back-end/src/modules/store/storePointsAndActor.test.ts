@@ -65,6 +65,8 @@ const mockClient = {
       mockState.insertedOrderParams.push(params);
     } else if (sql.includes('INSERT INTO orders.order_items')) {
       mockState.insertedOrderItemParams.push(params);
+    } else if (sql.includes('UPDATE products.products')) {
+      return { rows: [{ id: params[1] }], rowCount: 1 };
     }
     return { rows: [] };
   },
@@ -78,15 +80,19 @@ mock.module('../../prisma/db', () => ({
       if (sql.includes('FROM products.products') && sql.includes('WHERE COALESCE("isActive", true) = true')) {
         return { rows: mockState.products };
       }
-      if (sql.includes('SELECT id, "tpPoints", allow_agent_price FROM products.products')) {
+      if (sql.includes('FROM products.products') && sql.includes('"tpPoints"') && sql.includes('ANY')) {
         const ids = (params[0] || []) as string[];
         return {
           rows: mockState.products
             .filter((p) => ids.includes(p.id))
             .map((p) => ({
               id: p.id,
+              sku: p.sku,
+              category: 'Herbal',
               tpPoints: p.points,
               allow_agent_price: p.allow_agent_price,
+              normalPrice: p.price,
+              agentPrice: p.agentPrice ?? p.price,
             })),
         };
       }

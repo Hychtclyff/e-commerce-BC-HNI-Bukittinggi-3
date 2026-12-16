@@ -251,6 +251,10 @@ describe("Checkout E2E Flow", () => {
     if (q.startsWith("UPDATE store.non_hni_products")) {
       return { rows: [], rowCount: 0 };
     }
+    if (q.includes("FROM orders.order_items")) {
+      const items = state.orderItems.filter((oi) => oi.orderId === params[0]);
+      return { rows: items, rowCount: items.length };
+    }
     if (q.startsWith("INSERT INTO orders.orders")) {
       const created = {
         id: `ord-${state.orders.length + 1}`,

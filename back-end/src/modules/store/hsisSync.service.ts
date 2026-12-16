@@ -417,85 +417,59 @@ export const hsisSyncService = {
       const slug = generateOrderSlug(orderNumber);
 
       const txClient = await pool.connect();
-      let createdOrderId = "";
       try {
         await txClient.query("BEGIN");
-        const newOrderId = crypto.randomUUID();
-        createdOrderId = newOrderId;
-        const nowIso = new Date().toISOString();
-        await txClient.query(
-          `INSERT INTO orders.orders (
-            id, "orderNumber", slug, "userId", "isAgentPriceApplied",
-            "shippingType", "recipientName", "shippingAddressText", "shippingCourier",
-            subtotal, "shippingCost", "discountAmount", "totalAmount", "totalTpPoints",
-            "paymentMethod", "paymentStatus", "orderStatus",
-            hsis_posting_status, hsis_receipt_no, hsis_posted_at,
-            invoice_id, source_channel, hsis_member_id, hsis_customer_name, hsis_sale_type,
-            "createdAt", "updatedAt"
-          ) VALUES (
-            $1, $2, $3, $4, true,
-            'PICKUP', $5, 'Transaksi Offline Gerai (Sinkronisasi HSIS)', 'OFFLINE_STORE',
-            $6, 0, $7, $8, $9,
-            'CASH_STORE', 'PAID', 'COMPLETED',
-            'POSTED', $10, $11,
-            $10, 'OFFLINE_HSIS', $12, $13, 'MLM',
-            $14, $14
-          )`,
-          [
-            newOrderId,
-            orderNumber,
-            slug,
-            resolvedUserId,
-            row.cn || hniProfile?.hniMemberName || "Pelanggan Walk-In HSIS",
-            subtotal,
-            discountAmount,
-            hsisAmount,
-            totalTpPoints,
-            invoiceId,
-            parseHsisDate(row.sd),
-            hsisMemberId || null,
-            row.cn || null,
-            nowIso,
-          ]
-        );
+        const createdOrder = await db.orm.orders.Order.create({
+          orderNumber,
+          slug,
+          userId: resolvedUserId,
+          isAgentPriceApplied: true,
+          shippingType: "PICKUP",
+          recipientName: row.cn || hniProfile?.hniMemberName || "Pelanggan Walk-In HSIS",
+          shippingAddressText: "Transaksi Offline Gerai (Sinkronisasi HSIS)",
+          shippingCourier: "OFFLINE_STORE",
+          subtotal,
+          shippingCost: 0,
+          discountAmount,
+          totalAmount: hsisAmount,
+          totalTpPoints,
+          paymentMethod: "CASH_STORE",
+          paymentStatus: "PAID",
+          orderStatus: "COMPLETED",
+          hsisPostingStatus: "POSTED",
+          hsisReceiptNo: invoiceId,
+          hsisPostedAt: parseHsisDate(row.sd),
+          invoiceId,
+          sourceChannel: "OFFLINE_HSIS",
+          hsisMemberId: hsisMemberId || undefined,
+          hsisCustomerName: row.cn || undefined,
+          hsisSaleType: "MLM",
+        });
 
         for (const line of lines) {
           const sku = String(line.pc || "").trim();
           const itemQty = Number(line.qty) || 1;
-          const prodRes = sku
-            ? await txClient.query(
-                `SELECT id, stock, COALESCE(physical_stock, stock, 0) AS physical_stock
-                 FROM products.products WHERE sku = $1 LIMIT 1`,
-                [sku]
-              )
-            : { rows: [] as any[] };
-          const product = prodRes.rows[0] || null;
-          await txClient.query(
-            `INSERT INTO orders.order_items (
-              id, "orderId", "productId", sku, "productName", qty, "unitPrice", "tpPoints", "totalPrice"
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-            [
-              crypto.randomUUID(),
-              createdOrderId,
-              product?.id || sku || "HSIS_ITEM",
-              sku || null,
-              String(line.pn || sku || "Produk HSIS"),
-              itemQty,
-              Number(line.up) || 0,
-              Math.round(Number(line.vp) || 0),
-              Number(line.tt) || 0,
-            ]
-          );
+          const product = sku
+            ? await db.orm.products.Product.where({ sku }).first()
+            : null;
+          await db.orm.orders.OrderItem.create({
+            orderId: createdOrder.id,
+            productId: product?.id || sku || "HSIS_ITEM",
+            sku: sku || undefined,
+            productName: String(line.pn || sku || "Produk HSIS"),
+            qty: itemQty,
+            unitPrice: Number(line.up) || 0,
+            tpPoints: Math.round(Number(line.vp) || 0),
+            totalPrice: Number(line.tt) || 0,
+          });
 
           if (options?.deductLocalStock === true && product) {
-            await txClient.query(
-              `UPDATE products.products
-               SET stock = GREATEST(0, COALESCE(stock, 0) - $1),
-                   physical_stock = GREATEST(0, COALESCE(physical_stock, stock, 0) - $1),
-                   "updatedAt" = NOW()
-               WHERE id = $2`,
-              [itemQty, product.id]
-            );
+            const nextStock = Math.max(0, Number(product.stock ?? 0) - itemQty);
+            const nextPhysical = Math.max(0, Number((product as any).physicalStock ?? product.stock ?? 0) - itemQty);
+            await db.orm.products.Product.where({ id: product.id }).update({
+              stock: nextStock,
+              physicalStock: nextPhysical,
+            });
           }
         }
         await txClient.query("COMMIT");
